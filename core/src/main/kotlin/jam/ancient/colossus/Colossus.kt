@@ -4,6 +4,7 @@ import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.RandomXS128
 import com.badlogic.gdx.math.Vector3
+import jam.ancient.world.Terrain
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -42,6 +43,7 @@ class Colossus(seed: Long) {
     private val thigh = IntArray(2)
     private val shin = IntArray(2)
     private val foot = IntArray(2)
+    private val eyeLocal = arrayOf(Vector3(), Vector3())
 
     init {
         val thighLen = rnd.range(4.5f, 6.5f)
@@ -73,8 +75,13 @@ class Colossus(seed: Long) {
         head = bone(chest, 0f, chestLen, 0.6f)
         val headPart = segment(head, 0f, headSize * 2.2f, headSize, headSize * 1.1f, headSize * 0.8f, headSize)
         val eyeY = headPart.sy * 3 / 5
-        core(headPart, headPart.sx / 2 - 2, eyeY, front = true, radius = 0)
-        core(headPart, headPart.sx / 2 + 1, eyeY, front = true, radius = 0)
+        val leftEyeX = headPart.sx / 2 - 2
+        val rightEyeX = headPart.sx / 2 + 1
+        paintSurface(headPart, leftEyeX, eyeY, front = true, radius = 0, material = Material.EYE)
+        paintSurface(headPart, rightEyeX, eyeY, front = true, radius = 0, material = Material.EYE)
+        // Record exact front-surface local coordinates of both eyes for volumetric red eye-glare halos.
+        recordEyeLocal(headPart, leftEyeX, eyeY, eyeLocal[0])
+        recordEyeLocal(headPart, rightEyeX, eyeY, eyeLocal[1])
 
         val legHalf = hipHalf * 0.42f
         for (side in 0..1) {
@@ -93,10 +100,17 @@ class Colossus(seed: Long) {
         }
 
         skeleton = Skeleton(bones)
+        position.set(Terrain.valleyCenterX(0f), Terrain.height(Terrain.valleyCenterX(0f), 0f), 0f)
         update(0f)
     }
 
     val pelvisWorld: Matrix4 get() = bones[pelvis].world
+
+    fun eyeWorldPos(index: Int, out: Vector3): Vector3 =
+        out.set(eyeLocal[index]).mul(bones[head].world)
+
+    fun headForward(out: Vector3): Vector3 =
+        out.set(0f, 0f, 1f).rot(bones[head].world).nor()
 
     private val queryLocal = Vector3()
     private val tmpHit = SurfaceHit()
@@ -162,10 +176,16 @@ class Colossus(seed: Long) {
         if (walking) {
             // Matches the stance foot: the hip moves at legLength * d/dt sin(leg angle).
             val speed = legLength * stride * abs(c) * cadence * cos(stride * s)
-            heading += dt * (0.03f + 0.06f * sin(time * 0.05f))
+            // Gently follow the meandering valley floor so the giant patrols the misty canyon.
+            val targetX = Terrain.valleyCenterX(position.z + 35f)
+            val steer = MathUtils.clamp((targetX - position.x) * 0.004f, -0.14f, 0.14f)
+            val targetHeading = steer * 2.2f
+            val headingErr = targetHeading - heading
+            heading += dt * (MathUtils.clamp(headingErr * 0.35f, -0.18f, 0.18f) + 0.03f * sin(time * 0.08f))
             position.x += sin(heading) * speed * dt
             position.z += cos(heading) * speed * dt
         }
+        position.y = Terrain.height(position.x, position.z)
         root.setToTranslation(position).rotateRad(Vector3.Y, heading)
         skeleton.update(root)
     }
@@ -206,11 +226,21 @@ class Colossus(seed: Long) {
 
     /** Paints a square of glowing core blocks on the front or back surface around column [cx], row [cy]. */
     private fun core(part: VoxelPart, cx: Int, cy: Int, front: Boolean, radius: Int) {
+        paintSurface(part, cx, cy, front, radius, Material.CORE)
+    }
+
+    private fun paintSurface(part: VoxelPart, cx: Int, cy: Int, front: Boolean, radius: Int, material: Int) {
         for (y in cy - radius..cy + radius) for (x in cx - radius..cx + radius) {
             val zs = if (front) (part.sz - 1 downTo 0) else (0 until part.sz)
             val z = zs.firstOrNull { part[x, y, it] != Material.EMPTY } ?: continue
-            part[x, y, z] = Material.CORE
+            part[x, y, z] = material
         }
+    }
+
+    private fun recordEyeLocal(part: VoxelPart, cx: Int, cy: Int, out: Vector3) {
+        val z = (part.sz - 1 downTo 0).firstOrNull { part[cx, cy, it] != Material.EMPTY } ?: (part.sz - 1)
+        part.center(cx, cy, z, out)
+        out.z += part.cell * 0.65f
     }
 }
 

@@ -10,6 +10,7 @@ object Material {
     const val STONE = 1
     const val BRONZE = 2
     const val CORE = 3
+    const val EYE = 4
 }
 
 class SurfaceHit {

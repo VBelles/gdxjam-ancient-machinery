@@ -14,9 +14,16 @@ import jam.ancient.player.Player
 import jam.ancient.player.PlayerInput
 import jam.ancient.player.PlayerState
 import jam.ancient.render.Atmosphere
+import jam.ancient.render.AtmosphereParticlesRenderer
 import jam.ancient.render.ColossusRenderer
+import jam.ancient.render.GroundDetailRenderer
 import jam.ancient.render.GroundRenderer
 import jam.ancient.render.PlayerRenderer
+import jam.ancient.render.PostProcessor
+import jam.ancient.render.RuinsRenderer
+import jam.ancient.render.SkyRenderer
+import jam.ancient.world.Terrain
+import jam.ancient.world.WorldProps
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
@@ -25,10 +32,16 @@ import kotlin.math.sin
 class AncientMachinery : ApplicationAdapter() {
     private lateinit var colossus: Colossus
     private lateinit var colossusRenderer: ColossusRenderer
+    private lateinit var skyRenderer: SkyRenderer
     private lateinit var groundRenderer: GroundRenderer
+    private lateinit var groundDetail: GroundDetailRenderer
+    private lateinit var ruinsRenderer: RuinsRenderer
     private lateinit var playerRenderer: PlayerRenderer
+    private lateinit var atmosphereParticles: AtmosphereParticlesRenderer
+    private lateinit var postProcessor: PostProcessor
     private lateinit var camera: PerspectiveCamera
 
+    private val worldProps = WorldProps()
     private val player = Player()
     private val playerInput = PlayerInput()
 
@@ -38,9 +51,9 @@ class AncientMachinery : ApplicationAdapter() {
     private var overviewCamera = false
 
     private var orbitYaw = 0f
-    private var orbitPitch = 0.22f
-    private var playerDistance = 13f
-    private var overviewDistance = 46f
+    private var orbitPitch = 0.08f
+    private var playerDistance = 11.5f
+    private var overviewDistance = 52f
     private val smoothTarget = Vector3()
     private val desiredTarget = Vector3()
 
@@ -56,11 +69,17 @@ class AncientMachinery : ApplicationAdapter() {
             return
         }
 
+        skyRenderer = SkyRenderer()
         groundRenderer = GroundRenderer()
+        groundDetail = GroundDetailRenderer()
+        ruinsRenderer = RuinsRenderer(worldProps)
         playerRenderer = PlayerRenderer()
+        atmosphereParticles = AtmosphereParticlesRenderer()
+        postProcessor = PostProcessor()
+
         camera = PerspectiveCamera(58f, Gdx.graphics.width.toFloat(), Gdx.graphics.height.toFloat()).apply {
             near = 0.25f
-            far = 1500f
+            far = 255f
         }
         spawnColossus(seed)
         snapCameraToTarget()
@@ -101,7 +120,7 @@ class AncientMachinery : ApplicationAdapter() {
                 if (overviewCamera) {
                     overviewDistance = MathUtils.clamp(overviewDistance * (1f + amountY * 0.1f), 14f, 140f)
                 } else {
-                    playerDistance = MathUtils.clamp(playerDistance * (1f + amountY * 0.1f), 5f, 65f)
+                    playerDistance = MathUtils.clamp(playerDistance * (1f + amountY * 0.1f), 4.5f, 65f)
                 }
                 return true
             }
@@ -120,6 +139,7 @@ class AncientMachinery : ApplicationAdapter() {
                     }
                     Input.Keys.T -> {
                         player.resetInFrontOf(colossus)
+                        playerRenderer.resetCloak(player)
                         snapCameraToTarget()
                     }
                     else -> return false
@@ -134,8 +154,9 @@ class AncientMachinery : ApplicationAdapter() {
         colossus = Colossus(newSeed)
         colossusRenderer = ColossusRenderer(colossus)
         player.resetInFrontOf(colossus)
+        playerRenderer.resetCloak(player)
         orbitYaw = player.facingYaw + MathUtils.PI
-        orbitPitch = 0.18f
+        orbitPitch = 0.08f
         Gdx.app.log("ancient", "Colossus seed=$newSeed, bones=${colossus.skeleton.bones.size}, instances=${colossusRenderer.instances}")
     }
 
@@ -148,7 +169,7 @@ class AncientMachinery : ApplicationAdapter() {
 
     override fun render() {
         if (!::colossusRenderer.isInitialized) {
-            ScreenUtils.clear(0.4f, 0.05f, 0.05f, 1f)
+            ScreenUtils.clear(0.15f, 0.02f, 0.02f, 1f)
             return
         }
 
@@ -158,9 +179,10 @@ class AncientMachinery : ApplicationAdapter() {
         handleCameraKeys(dt)
         readPlayerInput()
 
-        // Update colossus skeleton first so player rides bone transforms with zero 1-frame lag.
+        // Update colossus skeleton first so player and cloak follow moving bones with zero lag.
         colossus.update(dt)
-        player.update(dt, colossus, camera, playerInput)
+        player.update(dt, colossus, worldProps, camera, playerInput)
+        playerRenderer.update(dt, player, time)
         updateCamera(dt)
         updateWindowTitle()
 
@@ -173,10 +195,19 @@ class AncientMachinery : ApplicationAdapter() {
             )
         }
 
+        postProcessor.beginScene()
         ScreenUtils.clear(Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b, 1f, true)
-        groundRenderer.render(camera)
+        groundRenderer.render(camera, colossus.position, time)
+        groundDetail.render(camera, colossus.position, time)
+        ruinsRenderer.render(camera, colossus.position, time)
         colossusRenderer.render(camera, time)
-        playerRenderer.render(camera, player)
+        playerRenderer.render(camera, player, time)
+        // Draw sky AFTER opaque geometry so hardware Early-Z skips cloud FBM behind terrain/ruins/colossus.
+        skyRenderer.render(camera, time)
+        atmosphereParticles.render(camera, time)
+        // Render eye glare after mist so the dark-red eyes burn menacingly through the fog.
+        colossusRenderer.renderEyeGlow(camera, time)
+        postProcessor.endAndComposite(camera, time)
     }
 
     private fun readPlayerInput() {
@@ -206,21 +237,21 @@ class AncientMachinery : ApplicationAdapter() {
         }
         if (Gdx.input.isKeyPressed(Input.Keys.Q) || Gdx.input.isKeyPressed(Input.Keys.MINUS)) {
             if (overviewCamera) overviewDistance = MathUtils.clamp(overviewDistance * (1f + 0.9f * dt), 14f, 140f)
-            else playerDistance = MathUtils.clamp(playerDistance * (1f + 0.9f * dt), 5f, 65f)
+            else playerDistance = MathUtils.clamp(playerDistance * (1f + 0.9f * dt), 4.5f, 65f)
         }
         if (Gdx.input.isKeyPressed(Input.Keys.E) || Gdx.input.isKeyPressed(Input.Keys.EQUALS)) {
             if (overviewCamera) overviewDistance = MathUtils.clamp(overviewDistance * (1f - 0.9f * dt), 14f, 140f)
-            else playerDistance = MathUtils.clamp(playerDistance * (1f - 0.9f * dt), 5f, 65f)
+            else playerDistance = MathUtils.clamp(playerDistance * (1f - 0.9f * dt), 4.5f, 65f)
         }
     }
 
     private fun computeDesiredTarget(out: Vector3): Vector3 {
         if (overviewCamera) {
             colossus.pelvisWorld.getTranslation(out)
-            out.y += 2.5f
+            out.y += 3.0f
         } else {
             out.set(player.position)
-            out.y += 0.9f
+            out.y += 1.0f
         }
         return out
     }
@@ -241,8 +272,9 @@ class AncientMachinery : ApplicationAdapter() {
         val dist = if (overviewCamera) overviewDistance else playerDistance
         val horiz = dist * cos(orbitPitch)
         val camX = smoothTarget.x + horiz * sin(orbitYaw)
-        val camY = max(1.1f, smoothTarget.y + dist * sin(orbitPitch))
         val camZ = smoothTarget.z + horiz * cos(orbitYaw)
+        val minY = Terrain.height(camX, camZ) + 1.15f
+        val camY = max(minY, smoothTarget.y + dist * sin(orbitPitch))
         camera.position.set(camX, camY, camZ)
         camera.up.set(Vector3.Y)
         camera.lookAt(smoothTarget)
@@ -254,6 +286,7 @@ class AncientMachinery : ApplicationAdapter() {
             Material.BRONZE -> "BRONZE"
             Material.STONE -> "STONE"
             Material.CORE -> "CORE"
+            Material.EYE -> "EYE"
             else -> ""
         }
         val stateLabel = when (player.state) {
@@ -271,7 +304,12 @@ class AncientMachinery : ApplicationAdapter() {
 
     override fun dispose() {
         if (::colossusRenderer.isInitialized) colossusRenderer.dispose()
+        if (::skyRenderer.isInitialized) skyRenderer.dispose()
         if (::groundRenderer.isInitialized) groundRenderer.dispose()
+        if (::groundDetail.isInitialized) groundDetail.dispose()
+        if (::ruinsRenderer.isInitialized) ruinsRenderer.dispose()
         if (::playerRenderer.isInitialized) playerRenderer.dispose()
+        if (::atmosphereParticles.isInitialized) atmosphereParticles.dispose()
+        if (::postProcessor.isInitialized) postProcessor.dispose()
     }
 }

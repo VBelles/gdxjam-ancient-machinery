@@ -6,6 +6,8 @@ import com.badlogic.gdx.math.Vector3
 import jam.ancient.colossus.Colossus
 import jam.ancient.colossus.Material
 import jam.ancient.colossus.SurfaceHit
+import jam.ancient.world.Terrain
+import jam.ancient.world.WorldProps
 import kotlin.math.atan2
 import kotlin.math.max
 import kotlin.math.min
@@ -71,6 +73,7 @@ class Player {
     private val queryPos = Vector3()
     private val prevPos = Vector3()
     private val targetUp = Vector3()
+    private val propNormal = Vector3()
     private val hit = SurfaceHit()
     private val wallHit = SurfaceHit()
 
@@ -85,31 +88,29 @@ class Player {
         grabCooldown = 0f
         val sinH = MathUtils.sin(colossus.heading)
         val cosH = MathUtils.cos(colossus.heading)
-        position.set(
-            colossus.position.x + sinH * 22f + cosH * 5f,
-            HALF_HEIGHT,
-            colossus.position.z + cosH * 22f - sinH * 5f,
-        )
+        val px = colossus.position.x + sinH * 28f + cosH * 6f
+        val pz = colossus.position.z + cosH * 28f - sinH * 6f
+        position.set(px, Terrain.height(px, pz) + HALF_HEIGHT, pz)
         facingYaw = atan2(colossus.position.x - position.x, colossus.position.z - position.z)
         worldNormal.set(Vector3.Y)
         renderNormal.set(Vector3.Y)
         climbUp.set(Vector3.Y)
     }
 
-    fun update(dt: Float, colossus: Colossus, camera: Camera, input: PlayerInput) {
+    fun update(dt: Float, colossus: Colossus, worldProps: WorldProps, camera: Camera, input: PlayerInput) {
         if (input.jumpJustPressed) jumpBuffer = JUMP_BUFFER_TIME
         else jumpBuffer = max(0f, jumpBuffer - dt)
         grabCooldown = max(0f, grabCooldown - dt)
         coyoteTimer = max(0f, coyoteTimer - dt)
 
         when (state) {
-            PlayerState.FREE -> updateFree(dt, colossus, camera, input)
+            PlayerState.FREE -> updateFree(dt, colossus, worldProps, camera, input)
             PlayerState.STANDING -> updateStanding(dt, colossus, camera, input)
             PlayerState.CLIMBING -> updateClimbing(dt, colossus, camera, input)
         }
     }
 
-    private fun updateFree(dt: Float, colossus: Colossus, camera: Camera, input: PlayerInput) {
+    private fun updateFree(dt: Float, colossus: Colossus, worldProps: WorldProps, camera: Camera, input: PlayerInput) {
         computeHorizontalWish(camera, input, wishDir)
         val accel = if (onGround) GROUND_ACCEL else AIR_ACCEL
         val targetVx = wishDir.x * RUN_SPEED
@@ -131,8 +132,9 @@ class Player {
         velocity.y -= GRAVITY * dt
         position.mulAdd(velocity, dt)
 
-        if (position.y <= HALF_HEIGHT) {
-            position.y = HALF_HEIGHT
+        val groundY = Terrain.height(position.x, position.z) + HALF_HEIGHT
+        if (position.y <= groundY) {
+            position.y = groundY
             if (velocity.y < 0f) velocity.y = 0f
             onGround = true
             coyoteTimer = COYOTE_TIME
@@ -153,8 +155,24 @@ class Player {
             }
         }
 
-        // Collide 2 spheres (feet & upper torso) against the colossus' voxel parts.
+        // Collide 2 spheres (feet & upper torso) against solid world props (boulders, ruins, plinths, arches).
         val feetOffset = HALF_HEIGHT - RADIUS
+        for (pass in 0..1) {
+            val isFeet = pass == 0
+            val yOff = if (isFeet) -feetOffset else feetOffset
+            queryPos.set(position.x, position.y + yOff, position.z)
+            if (worldProps.resolveSphere(queryPos, RADIUS, propNormal)) {
+                position.set(queryPos.x, queryPos.y - yOff, queryPos.z)
+                val vn = velocity.dot(propNormal)
+                if (vn < 0f) velocity.mulAdd(propNormal, -vn)
+                if (isFeet && propNormal.y > 0.55f) {
+                    onGround = true
+                    coyoteTimer = COYOTE_TIME
+                }
+            }
+        }
+
+        // Collide 2 spheres (feet & upper torso) against the colossus' voxel parts.
         for (pass in 0..1) {
             val isFeet = pass == 0
             queryPos.set(position.x, position.y + if (isFeet) -feetOffset else feetOffset, position.z)
@@ -175,8 +193,9 @@ class Player {
             if (vn < 0f) {
                 velocity.mulAdd(hit.worldNormal, -vn)
             }
-            if (position.y < HALF_HEIGHT) {
-                position.y = HALF_HEIGHT
+            val groundFloor = Terrain.height(position.x, position.z) + HALF_HEIGHT
+            if (position.y < groundFloor) {
+                position.y = groundFloor
                 onGround = true
                 coyoteTimer = COYOTE_TIME
             }
@@ -194,8 +213,9 @@ class Player {
         worldNormal.set(localNormal).rot(bone.world).nor()
         colossus.skeleton.pointVelocity(attachedBone, position, dt, boneVel)
 
-        if (position.y < HALF_HEIGHT) {
-            position.y = HALF_HEIGHT
+        val groundFloor = Terrain.height(position.x, position.z) + HALF_HEIGHT
+        if (position.y < groundFloor) {
+            position.y = groundFloor
         }
 
         // Grabbing while standing smoothly transitions to climbing right here.
@@ -244,7 +264,8 @@ class Player {
         // Re-query support under feet.
         queryPos.set(position.x, position.y - (HALF_HEIGHT - 0.15f), position.z)
         if (colossus.findClosestSurface(queryPos, 0.78f, attachedBone, hit) && hit.worldNormal.y > 0.52f) {
-            position.set(hit.worldPoint.x, max(HALF_HEIGHT, hit.worldPoint.y + HALF_HEIGHT), hit.worldPoint.z)
+            val groundFloor = Terrain.height(hit.worldPoint.x, hit.worldPoint.z) + HALF_HEIGHT
+            position.set(hit.worldPoint.x, max(groundFloor, hit.worldPoint.y + HALF_HEIGHT), hit.worldPoint.z)
             attachToHit(colossus, hit)
             onGround = true
             coyoteTimer = COYOTE_TIME
@@ -309,7 +330,8 @@ class Player {
         // Re-snap to closest surface (automatically wraps around 90° edges and crosses bone joints!).
         if (colossus.findClosestSurface(queryPos, 1.45f, attachedBone, hit)) {
             position.set(hit.worldPoint).mulAdd(hit.worldNormal, CLIMB_OFFSET)
-            if (position.y < CLIMB_OFFSET) position.y = CLIMB_OFFSET
+            val climbFloor = Terrain.height(position.x, position.z) + CLIMB_OFFSET
+            if (position.y < climbFloor) position.y = climbFloor
             attachToHit(colossus, hit)
         } else {
             // Reached empty space past an edge: stay clinging safely at previous spot.
@@ -339,7 +361,8 @@ class Player {
         velocity.setZero()
         onGround = true
         coyoteTimer = COYOTE_TIME
-        position.set(hit.worldPoint.x, max(HALF_HEIGHT, hit.worldPoint.y + HALF_HEIGHT), hit.worldPoint.z)
+        val groundFloor = Terrain.height(hit.worldPoint.x, hit.worldPoint.z) + HALF_HEIGHT
+        position.set(hit.worldPoint.x, max(groundFloor, hit.worldPoint.y + HALF_HEIGHT), hit.worldPoint.z)
         attachToHit(colossus, hit)
     }
 
@@ -349,7 +372,8 @@ class Player {
         onGround = false
         coyoteTimer = 0f
         position.set(hit.worldPoint).mulAdd(hit.worldNormal, CLIMB_OFFSET)
-        if (position.y < CLIMB_OFFSET) position.y = CLIMB_OFFSET
+        val climbFloor = Terrain.height(position.x, position.z) + CLIMB_OFFSET
+        if (position.y < climbFloor) position.y = climbFloor
         attachToHit(colossus, hit)
         renderNormal.set(worldNormal)
         projectOntoPlane(Vector3.Y, renderNormal, climbUp)
