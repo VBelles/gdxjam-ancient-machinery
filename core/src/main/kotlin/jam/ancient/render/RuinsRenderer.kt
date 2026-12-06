@@ -3,13 +3,18 @@ package jam.ancient.render
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.Camera
 import com.badlogic.gdx.graphics.GL20
+import com.badlogic.gdx.graphics.Mesh
 import com.badlogic.gdx.graphics.VertexAttribute
 import com.badlogic.gdx.graphics.VertexAttributes.Usage
+import com.badlogic.gdx.math.MathUtils
+import com.badlogic.gdx.math.RandomXS128
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
 import jam.ancient.world.Terrain
 import jam.ancient.world.WorldProps
+import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.sin
 
 /**
  * Instanced renderer for all solid [WorldProps] structures and rock formations around the camera:
@@ -20,20 +25,24 @@ import kotlin.math.floor
  * Instance buffers only rebuild when the camera crosses into a new [WorldProps.CELL_SIZE] cell.
  */
 class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
-    private val boxMesh = cubeMesh()
+    private val boxMesh = weatheredStoneMesh()
     private val cylMesh = cylinderMesh(12)
     private val boulderMesh = facetedRockMesh()
+    private val treeMesh = buildGnarledTreeMesh()
 
     private val structShader = shader(STRUCT_VERTEX, STRUCT_FRAGMENT)
     private val boulderShader = shader(BOULDER_VERTEX, BOULDER_FRAGMENT)
+    private val treeShader = shader(TREE_VERTEX, TREE_FRAGMENT)
 
     private val boxData = FloatArray(MAX_BOXES * 12)
     private val cylData = FloatArray(MAX_CYLS * 12)
     private val boulderData = FloatArray(MAX_BOULDERS * 12)
+    private val treeData = FloatArray(MAX_TREES * 8)
 
     private var boxCount = 0
     private var cylCount = 0
     private var boulderCount = 0
+    private var treeCount = 0
     private var lastCellX = Int.MIN_VALUE
     private var lastCellZ = Int.MIN_VALUE
 
@@ -55,6 +64,11 @@ class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
             VertexAttribute(Usage.Generic, 4, "a_inst0"), // cx, cy, cz, yaw
             VertexAttribute(Usage.Generic, 4, "a_inst1"), // rx, ry, rz, tilt
             VertexAttribute(Usage.Generic, 4, "a_inst2"), // seed, 0, 0, 0
+        )
+        treeMesh.enableInstancedRendering(
+            false, MAX_TREES,
+            VertexAttribute(Usage.Generic, 4, "a_inst0"), // x, y, z, scale
+            VertexAttribute(Usage.Generic, 4, "a_inst1"), // yaw, tilt, seed, unused
         )
     }
 
@@ -93,12 +107,24 @@ class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
             boulderShader.setUniformf("u_time", time)
             boulderMesh.render(boulderShader, GL20.GL_TRIANGLES)
         }
+
+        if (treeCount > 0) {
+            treeShader.bind()
+            treeShader.setUniformMatrix("u_projView", camera.combined)
+            treeShader.setUniformf("u_camPos", camera.position)
+            treeShader.setUniformf("u_wind", Atmosphere.windDir)
+            treeShader.setUniformf("u_lightDir", Atmosphere.lightDir)
+            treeShader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
+            treeShader.setUniformf("u_time", time)
+            treeMesh.render(treeShader, GL20.GL_TRIANGLES)
+        }
     }
 
     private fun rebuildAround(cgx: Int, cgz: Int) {
         var bo = 0
         var co = 0
         var ro = 0
+        var to = 0
 
         for (dz in -VIEW_RADIUS..VIEW_RADIUS) for (dx in -VIEW_RADIUS..VIEW_RADIUS) {
             if (dx * dx + dz * dz > VIEW_RADIUS_SQ) continue
@@ -121,22 +147,31 @@ class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
                 boulderData[ro++] = r.rx; boulderData[ro++] = r.ry; boulderData[ro++] = r.rz; boulderData[ro++] = r.tilt
                 boulderData[ro++] = r.seed; boulderData[ro++] = 0f; boulderData[ro++] = 0f; boulderData[ro++] = 0f
             }
+            for (t in cell.trees) {
+                if (to + 8 > treeData.size) break
+                treeData[to++] = t.x; treeData[to++] = t.y; treeData[to++] = t.z; treeData[to++] = t.scale
+                treeData[to++] = t.yaw; treeData[to++] = t.tilt; treeData[to++] = t.seed; treeData[to++] = 0f
+            }
         }
 
         boxCount = bo / 12
         cylCount = co / 12
         boulderCount = ro / 12
+        treeCount = to / 8
         if (boxCount > 0) boxMesh.setInstanceData(boxData, 0, bo)
         if (cylCount > 0) cylMesh.setInstanceData(cylData, 0, co)
         if (boulderCount > 0) boulderMesh.setInstanceData(boulderData, 0, ro)
+        if (treeCount > 0) treeMesh.setInstanceData(treeData, 0, to)
     }
 
     override fun dispose() {
         boxMesh.dispose()
         cylMesh.dispose()
         boulderMesh.dispose()
+        treeMesh.dispose()
         structShader.dispose()
         boulderShader.dispose()
+        treeShader.dispose()
     }
 
     private companion object {
@@ -146,6 +181,121 @@ class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
         const val MAX_BOXES = 4800
         const val MAX_CYLS = 1400
         const val MAX_BOULDERS = 1800
+        const val MAX_TREES = 450
+
+        /**
+         * Procedural twisted gnarled dead tree with curving trunk + 5 crooked spreading boughs.
+         * Vertex layout: pos(3), normal(3), swayHeight(1).
+         */
+        fun buildGnarledTreeMesh(): Mesh {
+            val vertsList = ArrayList<Float>(2048)
+            val idxList = ArrayList<Short>(1024)
+            val sides = 6
+
+            fun addTaperedBranch(
+                pts: List<Vector3>,
+                rStart: Float,
+                rEnd: Float,
+                swayBase: Float,
+            ) {
+                val baseVert = vertsList.size / 7
+                val segs = pts.size - 1
+                val tangent = Vector3()
+                val side = Vector3()
+                val binorm = Vector3()
+                for (i in 0..segs) {
+                    val t = i.toFloat() / segs
+                    val p = pts[i]
+                    when (i) {
+                        0 -> tangent.set(pts[1]).sub(pts[0])
+                        segs -> tangent.set(pts[segs]).sub(pts[segs - 1])
+                        else -> tangent.set(pts[i + 1]).sub(pts[i - 1])
+                    }.nor()
+                    if (kotlin.math.abs(tangent.y) < 0.9f) side.set(tangent).crs(Vector3.Y).nor()
+                    else side.set(tangent).crs(Vector3.X).nor()
+                    binorm.set(tangent).crs(side).nor()
+
+                    val rad = MathUtils.lerp(rStart, rEnd, t)
+                    val sway = (swayBase + t * (1f - swayBase)).coerceIn(0f, 1f)
+                    for (s in 0 until sides) {
+                        val a = s * (MathUtils.PI2 / sides)
+                        val ca = cos(a); val sa = sin(a)
+                        val nx = side.x * ca + binorm.x * sa
+                        val ny = side.y * ca + binorm.y * sa
+                        val nz = side.z * ca + binorm.z * sa
+                        vertsList.add(p.x + nx * rad)
+                        vertsList.add(p.y + ny * rad)
+                        vertsList.add(p.z + nz * rad)
+                        vertsList.add(nx)
+                        vertsList.add(ny)
+                        vertsList.add(nz)
+                        vertsList.add(sway)
+                    }
+                }
+                for (i in 0 until segs) {
+                    val rowA = baseVert + i * sides
+                    val rowB = baseVert + (i + 1) * sides
+                    for (s in 0 until sides) {
+                        val sn = (s + 1) % sides
+                        val a = (rowA + s).toShort()
+                        val b = (rowA + sn).toShort()
+                        val c = (rowB + s).toShort()
+                        val d = (rowB + sn).toShort()
+                        idxList.add(a); idxList.add(b); idxList.add(c)
+                        idxList.add(b); idxList.add(d); idxList.add(c)
+                    }
+                }
+            }
+
+            // Curved twisted main trunk
+            val trunk = listOf(
+                Vector3(0f, 0f, 0f),
+                Vector3(0.18f, 1.35f, 0.12f),
+                Vector3(-0.08f, 2.75f, 0.25f),
+                Vector3(-0.35f, 4.10f, 0.05f),
+                Vector3(-0.15f, 5.20f, -0.25f),
+            )
+            addTaperedBranch(trunk, 0.42f, 0.10f, 0f)
+
+            // 5 crooked spreading dead limbs + secondary forks
+            val rnd = RandomXS128(404L)
+            for (b in 0 until 5) {
+                val anchor = trunk[2 + (b % 3)]
+                val ang = b * (MathUtils.PI2 / 5f) + 0.35f
+                val dx = cos(ang); val dz = sin(ang)
+                val reach = 1.6f + rnd.nextFloat() * 1.4f
+                val rise = 1.1f + rnd.nextFloat() * 1.3f
+                val limb = listOf(
+                    Vector3(anchor),
+                    Vector3(anchor.x + dx * reach * 0.42f, anchor.y + rise * 0.55f, anchor.z + dz * reach * 0.42f),
+                    Vector3(anchor.x + dx * reach * 0.78f - dz * 0.3f, anchor.y + rise * 0.92f, anchor.z + dz * reach * 0.78f + dx * 0.3f),
+                    Vector3(anchor.x + dx * reach, anchor.y + rise * 0.78f, anchor.z + dz * reach),
+                )
+                addTaperedBranch(limb, 0.16f, 0.03f, 0.45f)
+
+                // Sub-twig fork
+                val forkStart = limb[1]
+                val ang2 = ang + (if (b % 2 == 0) 0.65f else -0.65f)
+                val sub = listOf(
+                    Vector3(forkStart),
+                    Vector3(forkStart.x + cos(ang2) * 0.7f, forkStart.y + 0.65f, forkStart.z + sin(ang2) * 0.7f),
+                    Vector3(forkStart.x + cos(ang2) * 1.25f, forkStart.y + 0.95f, forkStart.z + sin(ang2) * 1.25f),
+                )
+                addTaperedBranch(sub, 0.09f, 0.02f, 0.65f)
+            }
+
+            val verts = FloatArray(vertsList.size) { vertsList[it] }
+            val idx = ShortArray(idxList.size) { idxList[it] }
+            return Mesh(
+                true, verts.size / 7, idx.size,
+                VertexAttribute.Position(),
+                VertexAttribute.Normal(),
+                VertexAttribute(Usage.Generic, 1, "a_sway"),
+            ).apply {
+                setVertices(verts)
+                setIndices(idx)
+            }
+        }
 
         val STRUCT_VERTEX = """
 in vec3 a_position;
@@ -175,9 +325,15 @@ void main() {
 
     vec3 scaled = a_position * a_inst1.xyz;
     vec3 world = a_inst0.xyz + rot * scaled;
+    vec3 wn = normalize(rot * a_normal);
+    // Subtle organic millennia-erosion warp on stone blocks so edges never look laser-straight.
+    if (a_inst2.y < 0.5) {
+        float erode = sin(world.x * 1.15 + world.y * 0.85) * cos(world.z * 1.05 - world.y * 0.75) * 0.085;
+        world += wn * erode;
+    }
 
     v_world = world;
-    v_normal = normalize(rot * a_normal);
+    v_normal = wn;
     v_local = a_position;
     v_size = a_inst1.xyz;
     v_mat = a_inst2.yz;
@@ -365,6 +521,71 @@ void main() {
 
     vec3 color = rock * (diff * vec3(1.12, 0.94, 0.76) * (0.6 + 0.4 * contactAO) + sky * vec3(0.36, 0.42, 0.50) * contactAO) * colShadow;
     color += vec3(0.20, 0.21, 0.24) * rim * contactAO;
+    color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
+    fragColor = vec4(color, 1.0);
+}
+"""
+
+        val TREE_VERTEX = """
+in vec3 a_position;
+in vec3 a_normal;
+in float a_sway;
+in vec4 a_inst0;
+in vec4 a_inst1;
+uniform mat4 u_projView;
+uniform vec3 u_wind;
+uniform float u_time;
+out vec3 v_normal;
+out vec3 v_world;
+out float v_sway;
+out float v_seed;
+
+void main() {
+    float yaw = a_inst1.x;
+    float tilt = a_inst1.y;
+    float cy = cos(yaw), sy = sin(yaw);
+    float ct = cos(tilt), st = sin(tilt);
+    mat3 rot = mat3(cy, 0.0, sy, 0.0, 1.0, 0.0, -sy, 0.0, cy) *
+               mat3(1.0, 0.0, 0.0, 0.0, ct, -st, 0.0, st, ct);
+
+    vec3 world = a_inst0.xyz + rot * (a_position * a_inst0.w);
+    float windWave = sin(u_time * 1.7 + a_inst0.x * 0.12 + a_inst0.z * 0.09 + a_inst1.z * 6.28);
+    world.xz += u_wind.xz * (a_sway * a_sway * a_inst0.w * (0.14 + 0.08 * windWave));
+
+    v_world = world;
+    v_normal = normalize(rot * a_normal);
+    v_sway = a_sway;
+    v_seed = a_inst1.z;
+    gl_Position = u_projView * vec4(world, 1.0);
+}
+"""
+
+        val TREE_FRAGMENT = """
+in vec3 v_normal;
+in vec3 v_world;
+in float v_sway;
+in float v_seed;
+uniform vec3 u_camPos;
+uniform vec3 u_lightDir;
+uniform vec3 u_fog;
+uniform float u_time;
+out vec4 fragColor;
+
+${Atmosphere.GLSL_FOG}
+
+void main() {
+    vec3 n = normalize(v_normal);
+    vec3 viewDir = normalize(u_camPos - v_world);
+    // Dark weathered petrified bark with subtle pale grey-olive lichen on upper branches.
+    float barkRidge = 0.82 + 0.28 * sin(v_world.x * 9.0 + v_world.z * 9.0 + v_world.y * 2.5);
+    vec3 bark = mix(vec3(0.14, 0.115, 0.095), vec3(0.20, 0.165, 0.13), v_seed) * barkRidge;
+    bark = mix(bark, vec3(0.17, 0.21, 0.14), smoothstep(0.45, 0.85, n.y) * 0.45);
+
+    float diff = max(dot(n, u_lightDir), 0.0);
+    float sky = 0.5 + 0.5 * n.y;
+    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.8) * 0.22;
+
+    vec3 color = bark * (diff * vec3(1.08, 0.90, 0.72) + sky * vec3(0.32, 0.38, 0.45)) + vec3(0.20, 0.21, 0.24) * rim;
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);
 }

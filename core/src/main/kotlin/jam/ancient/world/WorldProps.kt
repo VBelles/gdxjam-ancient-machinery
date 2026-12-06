@@ -34,6 +34,13 @@ class PropBoulder(
     val seed: Float,
 )
 
+/** Solid gnarled dead tree primitive (rendered & trunk-collided). */
+class PropTree(
+    val x: Float, val y: Float, val z: Float,
+    val scale: Float, val yaw: Float, val tilt: Float,
+    val seed: Float,
+)
+
 /** Collision OBB (vertical yaw) used for solid architectural walls, plinths, and columns. */
 class SolidBox(
     val cx: Float, val cy: Float, val cz: Float,
@@ -46,6 +53,7 @@ class WorldCell(val gx: Int, val gz: Int) {
     val boxes = mutableListOf<PropBox>()
     val cylinders = mutableListOf<PropCylinder>()
     val boulders = mutableListOf<PropBoulder>()
+    val trees = mutableListOf<PropTree>()
     val solidBoxes = mutableListOf<SolidBox>()
 }
 
@@ -259,6 +267,22 @@ class WorldProps {
             addFallenWaystone(cell, sx, sz, rng.nextFloat() * MathUtils.PI2, rng)
         }
 
+        // 3. Gnarled ancient dead trees framing the valley edges & rocky outcrops (solid trunks!)
+        val treeAttempts = 2
+        for (t in 0 until treeAttempts) {
+            if (rng.nextFloat() > 0.58f) continue
+            val tx = baseX + (0.12f + rng.nextFloat() * 0.76f) * CELL_SIZE
+            val tz = baseZ + (0.12f + rng.nextFloat() * 0.76f) * CELL_SIZE
+            val tDist = abs(tx - Terrain.valleyCenterX(tz))
+            if (tDist < 17f) continue
+            val ty = Terrain.height(tx, tz) - 0.12f
+            val scale = 0.85f + rng.nextFloat() * 1.15f
+            val yaw = rng.nextFloat() * MathUtils.PI2
+            val tilt = (rng.nextFloat() - 0.5f) * 0.22f
+            cell.trees += PropTree(tx, ty, tz, scale, yaw, tilt, rng.nextFloat())
+            cell.solidBoxes += SolidBox(tx, ty + scale * 1.8f, tz, 0.35f * scale, scale * 1.8f, 0.35f * scale, yaw)
+        }
+
         return cell
     }
 
@@ -335,10 +359,26 @@ class WorldProps {
         }
 
         if (!brokenRight) {
-            // Intact massive stone architrave / lintel spanning both columns with bronze inlay strip
-            val lintelY = topPlinthY + 0.6f + colH + 1.2f
-            addBox(cell, x, lintelY, z, span + 2.8f, 1.15f, 1.85f, yaw, 0f, 0f, MAT_STONE, rng.nextFloat(), solid = true)
-            addBox(cell, x, lintelY + 0.72f, z, span + 3.4f, 0.42f, 2.2f, yaw, 0f, 0f, MAT_BRONZE, rng.nextFloat(), solid = false)
+            // Curved ancient stone arch composed of 5 angled voussoirs spanning both columns + bronze keystone
+            val archBaseY = topPlinthY + 0.6f + colH + 0.65f
+            val archR = span * 0.5f
+            val segs = 5
+            for (k in 0 until segs) {
+                val frac = (k + 0.5f) / segs
+                val ang = MathUtils.PI * (1f - frac) // pi -> 0 across the arch
+                val ox = cos(ang) * archR
+                val oy = sin(ang) * (archR * 0.58f)
+                val px = x + ox * cosY
+                val pz = z + ox * sinY
+                val tiltZ = ang - MathUtils.HALF_PI
+                val isKeystone = k == segs / 2
+                val mat = if (isKeystone) MAT_BRONZE else MAT_STONE
+                addBox(
+                    cell, px, archBaseY + oy, pz,
+                    span * 0.30f, if (isKeystone) 1.35f else 1.05f, 1.75f,
+                    yaw, 0f, tiltZ, mat, rng.nextFloat(), solid = true,
+                )
+            }
         } else {
             // Fallen broken column drum resting beside the ruin on the desert floor
             val fx = x + (span * 0.7f) * cosY - 2.6f * sinY

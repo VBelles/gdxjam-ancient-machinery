@@ -25,7 +25,7 @@ class GroundDetailRenderer : Disposable {
     private val grassMesh = buildGrassTuftMesh()
     private val grassShader = shader(GRASS_VERTEX, GRASS_FRAGMENT)
 
-    private val rockMesh = buildFacetedRockMesh()
+    private val rockMesh = facetedRockMesh()
     private val rockShader = shader(ROCK_VERTEX, ROCK_FRAGMENT)
 
     private val shrubMesh = buildGnarledShrubMesh()
