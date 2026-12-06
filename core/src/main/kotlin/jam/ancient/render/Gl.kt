@@ -254,6 +254,63 @@ fun facetedRockMesh(): Mesh {
 }
 
 /**
+ * Fast 20-face organically displaced rock mesh with smooth-chiseled normals — turns colossus
+ * voxels into living eroded stone crags instead of square cubes at less than half the triangles.
+ */
+fun organicRockMesh(): Mesh {
+    val t = (1f + kotlin.math.sqrt(5f)) * 0.5f
+    val pts = arrayOf(
+        Vector3(-1f, t, 0f), Vector3(1f, t, 0f), Vector3(-1f, -t, 0f), Vector3(1f, -t, 0f),
+        Vector3(0f, -1f, t), Vector3(0f, 1f, t), Vector3(0f, -1f, -t), Vector3(0f, 1f, -t),
+        Vector3(t, 0f, -1f), Vector3(t, 0f, 1f), Vector3(-t, 0f, -1f), Vector3(-t, 0f, 1f),
+    )
+    for (p in pts) {
+        p.nor()
+        val lump = 0.54f + 0.12f * kotlin.math.sin(p.x * 3.8f + p.y * 2.6f) + 0.08f * kotlin.math.cos(p.z * 4.1f - p.x * 2.9f)
+        p.scl(lump)
+    }
+    val faces = intArrayOf(
+        0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11,
+        1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+        3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9,
+        4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1,
+    )
+    val smoothN = Array(pts.size) { Vector3() }
+    val e1 = Vector3(); val e2 = Vector3(); val fn = Vector3()
+    val triCount = faces.size / 3
+    for (f in 0 until triCount) {
+        val i0 = faces[f * 3]; val i1 = faces[f * 3 + 1]; val i2 = faces[f * 3 + 2]
+        e1.set(pts[i1]).sub(pts[i0]); e2.set(pts[i2]).sub(pts[i0])
+        fn.set(e1).crs(e2)
+        smoothN[i0].add(fn); smoothN[i1].add(fn); smoothN[i2].add(fn)
+    }
+    for (n in smoothN) n.nor()
+
+    val verts = FloatArray(triCount * 3 * 6)
+    val idx = ShortArray(triCount * 3)
+    val mixed = Vector3()
+    var v = 0
+    for (f in 0 until triCount) {
+        val i0 = faces[f * 3]; val i1 = faces[f * 3 + 1]; val i2 = faces[f * 3 + 2]
+        e1.set(pts[i1]).sub(pts[i0]); e2.set(pts[i2]).sub(pts[i0])
+        fn.set(e1).crs(e2).nor()
+        for (vi in intArrayOf(i0, i1, i2)) {
+            val p = pts[vi]
+            mixed.set(smoothN[vi]).scl(0.55f).mulAdd(fn, 0.45f).nor()
+            verts[v++] = p.x; verts[v++] = p.y; verts[v++] = p.z
+            verts[v++] = mixed.x; verts[v++] = mixed.y; verts[v++] = mixed.z
+        }
+        idx[f * 3] = (f * 3).toShort()
+        idx[f * 3 + 1] = (f * 3 + 1).toShort()
+        idx[f * 3 + 2] = (f * 3 + 2).toShort()
+    }
+    return Mesh(true, triCount * 3, idx.size, VertexAttribute.Position(), VertexAttribute.Normal()).apply {
+        setVertices(verts)
+        setIndices(idx)
+    }
+}
+
+/**
  * Chamfered, slightly irregular weathered stone block (radius ~0.55) that breaks up rigid
  * 90-degree voxel staircases into organic ancient cyclopean stonework.
  */

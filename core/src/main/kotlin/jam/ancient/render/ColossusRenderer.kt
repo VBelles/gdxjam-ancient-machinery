@@ -16,12 +16,14 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Draws the colossus as organic weathered ancient stonework (overlapping chamfered stone slabs
- * with subtle per-block tilt/jitter and baked 3D voxel AO), draped wind-swaying mossy fur/vines,
- * turning bronze clockwork gears inside its joints, and fog-piercing dark-red eyes + glare halos.
+ * Draws the towering fortress-colossus using two distinct instanced surface layers:
+ * 1. Sculpted organic rocks (`organicRockMesh`) for all craggy stone anatomy (zero Minecraft cubes!)
+ * 2. Flat beveled stone-bronze slabs (`weatheredStoneMesh`) for walkable platform terraces, eyes & head sigil
+ * Plus wind-swaying mossy fur/vines, turning bronze joint gears, and fog-piercing dark-red eyes.
  */
 class ColossusRenderer(private val colossus: Colossus) : Disposable {
-    private val mesh = weatheredStoneMesh()
+    private val rockMesh = organicRockMesh()
+    private val ledgeMesh = weatheredStoneMesh()
     private val shader = shader(VERTEX, FRAGMENT)
 
     private val furMesh = buildColossusFurMesh()
@@ -37,7 +39,12 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
     private val eyeShader = shader(EYE_VERTEX, EYE_FRAGMENT)
 
     private val boneMatrices = FloatArray(MAX_BONES * 16)
-    private val instanceData = FloatArray(colossus.parts.sumOf { it.cells.size } * FLOATS)
+    private val maxCells = colossus.parts.sumOf { it.cells.size }
+    private val rockData = FloatArray(maxCells * FLOATS)
+    private val ledgeData = FloatArray(maxCells * FLOATS)
+    private var rockCount = 0
+    private var ledgeCount = 0
+
     private val eyePos0 = Vector3()
     private val eyePos1 = Vector3()
     private val eyeMid = Vector3()
@@ -46,13 +53,17 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
     private val camUp = Vector3()
     private val toCam = Vector3()
 
-    var instances = 0
-        private set
+    val instances: Int get() = rockCount + ledgeCount
 
     init {
         check(colossus.skeleton.bones.size <= MAX_BONES) { "too many bones: ${colossus.skeleton.bones.size}" }
-        mesh.enableInstancedRendering(
-            true, instanceData.size / FLOATS,
+        rockMesh.enableInstancedRendering(
+            true, maxCells,
+            VertexAttribute(Usage.Generic, 4, "a_inst0"),
+            VertexAttribute(Usage.Generic, 4, "a_inst1"),
+        )
+        ledgeMesh.enableInstancedRendering(
+            true, maxCells,
             VertexAttribute(Usage.Generic, 4, "a_inst0"),
             VertexAttribute(Usage.Generic, 4, "a_inst1"),
         )
@@ -65,35 +76,30 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
         rebuild()
     }
 
-    /** Places exposed turning ancient bronze gears right inside the colossus' joints & torso. */
+    /** Places huge exposed turning bronze clockwork gears inside the ~48m colossus' joints & torso. */
     private fun buildJointGears() {
-        // Bones order in Colossus: 0=pelvis, 1=spine, 2=chest, 3=head,
-        // 4=upperArmL, 5=forearmL, 6=thighL, 7=shinL, 8=footL,
-        // 9=upperArmR, 10=forearmR, 11=thighR, 12=shinR, 13=footR
         val specs = arrayOf(
             // bone, lx, ly, lz, radius, speed, axisMode (0=Z face, 1=X side)
-            floatArrayOf(1f, 0f, 1.5f, 2.0f, 1.85f, 0.45f, 0f),   // spine front clockwork
-            floatArrayOf(1f, 0f, 1.6f, -2.0f, 2.1f, -0.35f, 0f),  // spine back clockwork
-            floatArrayOf(2f, 0f, 2.2f, -2.8f, 2.4f, 0.30f, 0f),   // upper back giant gear
-            floatArrayOf(4f, 0.4f, -0.1f, 0f, 1.65f, 0.55f, 1f),  // left shoulder gear
-            floatArrayOf(9f, -0.4f, -0.1f, 0f, 1.65f, -0.55f, 1f), // right shoulder gear
-            floatArrayOf(5f, 0.3f, 0f, 0f, 1.25f, -0.75f, 1f),    // left elbow gear
-            floatArrayOf(10f, -0.3f, 0f, 0f, 1.25f, 0.75f, 1f),   // right elbow gear
-            floatArrayOf(7f, 0.45f, 0f, 0f, 1.45f, 0.65f, 1f),    // left knee gear
-            floatArrayOf(12f, -0.45f, 0f, 0f, 1.45f, -0.65f, 1f), // right knee gear
-            floatArrayOf(8f, 0.3f, 0.1f, 0f, 1.05f, -0.85f, 1f),  // left ankle gear
-            floatArrayOf(13f, -0.3f, 0.1f, 0f, 1.05f, 0.85f, 1f), // right ankle gear
+            floatArrayOf(1f, 0f, 3.0f, 3.8f, 3.4f, 0.36f, 0f),     // spine front clockwork
+            floatArrayOf(1f, 0f, 3.2f, -3.8f, 3.8f, -0.30f, 0f),   // spine back clockwork
+            floatArrayOf(2f, 0f, 4.4f, -5.2f, 4.4f, 0.24f, 0f),    // upper back giant gear
+            floatArrayOf(4f, 1.0f, -0.2f, 0f, 3.1f, 0.42f, 1f),    // left shoulder gear
+            floatArrayOf(9f, -1.0f, -0.2f, 0f, 3.1f, -0.42f, 1f),  // right shoulder gear
+            floatArrayOf(5f, 0.8f, 0f, 0f, 2.3f, -0.58f, 1f),      // left elbow gear
+            floatArrayOf(10f, -0.8f, 0f, 0f, 2.3f, 0.58f, 1f),     // right elbow gear
+            floatArrayOf(7f, 1.1f, 0f, 0f, 2.7f, 0.48f, 1f),       // left knee gear
+            floatArrayOf(12f, -1.1f, 0f, 0f, 2.7f, -0.48f, 1f),    // right knee gear
+            floatArrayOf(8f, 0.8f, 0.2f, 0f, 2.0f, -0.65f, 1f),    // left ankle gear
+            floatArrayOf(13f, -0.8f, 0.2f, 0f, 2.0f, 0.65f, 1f),   // right ankle gear
         )
-        gearCount = specs.size.coerceAtMost(colossus.skeleton.bones.size)
+        gearCount = specs.size
         gearMesh.enableInstancedRendering(
             true, specs.size,
-            VertexAttribute(Usage.Generic, 4, "a_inst0"), // lx, ly, lz, bone
-            VertexAttribute(Usage.Generic, 4, "a_inst1"), // radius, speed, axisMode, phase
+            VertexAttribute(Usage.Generic, 4, "a_inst0"),
+            VertexAttribute(Usage.Generic, 4, "a_inst1"),
         )
         val gData = FloatArray(specs.size * 8)
         for ((i, sp) in specs.withIndex()) {
-            val bone = sp[0].toInt()
-            if (bone >= colossus.skeleton.bones.size) continue
             val o = i * 8
             gData[o] = sp[1]; gData[o + 1] = sp[2]; gData[o + 2] = sp[3]; gData[o + 3] = sp[0]
             gData[o + 4] = sp[4]; gData[o + 5] = sp[5]; gData[o + 6] = sp[6]; gData[o + 7] = i * 1.17f
@@ -103,7 +109,8 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
 
     /** Call after changing any voxel part. */
     fun rebuild() {
-        var o = 0
+        var ro = 0
+        var lo = 0
         var fo = 0
         val p = Vector3()
         for (part in colossus.parts) {
@@ -112,51 +119,64 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
                 part.center(x, y, z, p)
                 val mat = part[x, y, z]
                 val seed = ((x * 73856093) xor (y * 19349663) xor (z * 83492791) xor (part.bone * 2654435)).and(0xffff) / 65535f
-                instanceData[o] = p.x
-                instanceData[o + 1] = p.y
-                instanceData[o + 2] = p.z
-                instanceData[o + 3] = part.bone.toFloat()
-                instanceData[o + 4] = mat.toFloat()
-                instanceData[o + 5] = seed
 
-                // Baked 3D voxel neighborhood ambient occlusion (26 neighbors) for deep joints & recessed cavities.
+                // Baked 3D voxel neighborhood ambient occlusion (26 neighbors) for deep joints & cavities.
                 var occ = 0
                 for (dz in -1..1) for (dy in -1..1) for (dx in -1..1) {
                     if (dx == 0 && dy == 0 && dz == 0) continue
                     if (part[x + dx, y + dy, z + dz] != Material.EMPTY) occ++
                 }
-                val ao = (1.18f - (occ / 26f) * 0.88f).coerceIn(0.28f, 1.0f)
-                instanceData[o + 6] = ao
-                instanceData[o + 7] = 0f
-                o += FLOATS
+                val ao = (1.18f - (occ / 26f) * 0.88f).coerceIn(0.26f, 1.0f)
 
-                // Grow wind-swaying dark mossy fur / hanging vines on exposed tops, back, shoulders & forearms.
-                if (mat != Material.EYE && mat != Material.CORE && fo + 8 <= furData.size) {
+                if (mat == Material.STONE) {
+                    rockData[ro++] = p.x
+                    rockData[ro++] = p.y
+                    rockData[ro++] = p.z
+                    rockData[ro++] = part.bone.toFloat()
+                    rockData[ro++] = mat.toFloat()
+                    rockData[ro++] = seed
+                    rockData[ro++] = ao
+                    rockData[ro++] = 1f // rockMode = organic rock crag
+                } else {
+                    ledgeData[lo++] = p.x
+                    ledgeData[lo++] = p.y
+                    ledgeData[lo++] = p.z
+                    ledgeData[lo++] = part.bone.toFloat()
+                    ledgeData[lo++] = mat.toFloat()
+                    ledgeData[lo++] = seed
+                    ledgeData[lo++] = ao
+                    ledgeData[lo++] = 0f // ledgeMode = crisp flat platform / eye / core
+                }
+
+                // Grow wind-swaying dark mossy fur & hanging vines on stone ridges, shoulders, and back.
+                if (mat == Material.STONE && fo + 8 <= furData.size) {
                     val topExposed = part[x, y + 1, z] == Material.EMPTY
                     val backExposed = part[x, y, z - 1] == Material.EMPTY
                     val onUpper = part.bone in 1..5 || part.bone == 9 || part.bone == 10
                     val chance = when {
-                        topExposed -> 0.58f
-                        backExposed && onUpper -> 0.30f
-                        onUpper -> 0.10f
-                        else -> 0.05f
+                        topExposed -> 0.42f
+                        backExposed && onUpper -> 0.22f
+                        onUpper -> 0.08f
+                        else -> 0.04f
                     }
                     if (seed < chance) {
                         furData[fo++] = p.x
-                        furData[fo++] = p.y + (if (topExposed) part.cell * 0.42f else 0f)
+                        furData[fo++] = p.y + (if (topExposed) part.cell * 0.45f else 0f)
                         furData[fo++] = p.z + (if (backExposed) -part.cell * 0.45f else 0f)
                         furData[fo++] = part.bone.toFloat()
-                        furData[fo++] = 0.52f + (seed / chance) * 0.48f
+                        furData[fo++] = 0.72f + (seed / chance) * 0.65f
                         furData[fo++] = seed * MathUtils.PI2 * 7f
                         furData[fo++] = seed
-                        furData[fo++] = if (topExposed) 0.72f + seed * 0.65f else 0.95f + seed * 0.85f
+                        furData[fo++] = if (topExposed) 1.05f + seed * 0.95f else 1.35f + seed * 1.15f
                     }
                 }
             }
         }
-        instances = o / FLOATS
-        mesh.setInstanceData(instanceData, 0, o)
+        rockCount = ro / FLOATS
+        ledgeCount = lo / FLOATS
         furCount = fo / 8
+        if (rockCount > 0) rockMesh.setInstanceData(rockData, 0, ro)
+        if (ledgeCount > 0) ledgeMesh.setInstanceData(ledgeData, 0, lo)
         if (furCount > 0) furMesh.setInstanceData(furData, 0, fo)
     }
 
@@ -171,7 +191,7 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
 
-        // 1. Organic weathered stone & bronze blocks
+        // 1. Sculpted organic rock anatomy + flat bronze platform terraces & glowing weak point
         shader.bind()
         shader.setUniformMatrix("u_projView", camera.combined)
         shader.setUniformMatrix4fv("u_bones[0]", boneMatrices, 0, bones.size * 16)
@@ -181,7 +201,8 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
         shader.setUniformf("u_lightDir", Atmosphere.lightDir)
         shader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
         shader.setUniformf("u_eyeMid", eyeMid)
-        mesh.render(shader, GL20.GL_TRIANGLES)
+        if (rockCount > 0) rockMesh.render(shader, GL20.GL_TRIANGLES)
+        if (ledgeCount > 0) ledgeMesh.render(shader, GL20.GL_TRIANGLES)
 
         // 2. Exposed turning bronze clockwork gears inside joints & torso
         if (gearCount > 0) {
@@ -240,8 +261,8 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
         for (i in 0..1) {
             val pos = if (i == 0) eyePos0 else eyePos1
             val dist = camera.position.dst(pos)
-            val size = 3.2f + (dist * 0.045f).coerceIn(0f, 5.5f)
-            eyeShader.setUniformf("u_center", pos.x + headFwd.x * 0.35f, pos.y + headFwd.y * 0.35f, pos.z + headFwd.z * 0.35f)
+            val size = 5.2f + (dist * 0.055f).coerceIn(0f, 8.5f)
+            eyeShader.setUniformf("u_center", pos.x + headFwd.x * 0.55f, pos.y + headFwd.y * 0.55f, pos.z + headFwd.z * 0.55f)
             eyeShader.setUniformf("u_size", size)
             eyeQuad.render(eyeShader, GL20.GL_TRIANGLES)
         }
@@ -252,7 +273,8 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
     }
 
     override fun dispose() {
-        mesh.dispose()
+        rockMesh.dispose()
+        ledgeMesh.dispose()
         shader.dispose()
         furMesh.dispose()
         furShader.dispose()
@@ -265,7 +287,7 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
     private companion object {
         const val MAX_BONES = 32
         const val FLOATS = 8
-        const val MAX_FUR = 2600
+        const val MAX_FUR = 3200
 
         /** 3 drooping tapered mossy fur / vine strands per tuft (pos3, normal3, tipFactor1). */
         fun buildColossusFurMesh(): Mesh {
@@ -352,29 +374,27 @@ mat3 smallRot(float rx, float ry, float rz) {
 
 void main() {
     mat4 bone = u_bones[int(a_inst0.w + 0.5)];
-    float mat = a_inst1.x;
     float seed = a_inst1.y;
+    bool isRock = a_inst1.w > 0.5;
 
-    // Keep eyes & cores clean; apply subtle organic tilt & snug overlap to stone/bronze slabs (no wild clipping).
-    bool isEmissive = mat > ${Material.CORE - 0.5f};
     float h1 = fract(seed * 13.71);
     float h2 = fract(seed * 29.13);
     float h3 = fract(seed * 47.37);
 
-    float jitterAmt = isEmissive ? 0.0 : 1.0;
-    mat3 organicRot = smallRot(
-        (h1 - 0.5) * 0.14 * jitterAmt,
-        (h2 - 0.5) * 0.16 * jitterAmt,
-        (h3 - 0.5) * 0.14 * jitterAmt
-    );
-    vec3 slabScale = isEmissive
-        ? vec3(u_cell * 1.04)
-        : u_cell * vec3(1.01 + 0.09 * h1, 1.01 + 0.09 * h2, 1.01 + 0.09 * h3);
-    vec3 offsetJitter = (vec3(h1, h2, h3) - 0.5) * (u_cell * 0.07 * jitterAmt);
+    // Organic stone crags get varied boulder rotation & overlapping scale; flat bronze ledges & eyes stay crisp!
+    mat3 rot = isRock
+        ? smallRot(h1 * 6.28, h2 * 6.28, h3 * 6.28)
+        : smallRot((h1 - 0.5) * 0.04, (h2 - 0.5) * 0.05, (h3 - 0.5) * 0.04);
+    vec3 scale = isRock
+        ? u_cell * vec3(1.18 + 0.34 * h1, 1.15 + 0.34 * h2, 1.18 + 0.34 * h3)
+        : vec3(u_cell * 1.03, u_cell * 0.98, u_cell * 1.03);
+    vec3 jitter = isRock
+        ? (vec3(h1, h2, h3) - 0.5) * (u_cell * 0.24)
+        : vec3(0.0);
 
-    vec3 localPos = a_inst0.xyz + offsetJitter + organicRot * (a_position * slabScale);
+    vec3 localPos = a_inst0.xyz + jitter + rot * (a_position * scale);
     vec4 world = bone * vec4(localPos, 1.0);
-    v_normal = normalize(mat3(bone) * (organicRot * a_normal));
+    v_normal = normalize(mat3(bone) * (rot * a_normal));
     v_world = world.xyz;
     v_local = a_position;
     v_mat = a_inst1.xyz;
@@ -415,24 +435,24 @@ void main() {
     vec3 toCam = u_camPos - v_world;
     float camDist = length(toCam);
     vec3 viewDir = toCam / max(camDist, 0.0001);
-    float detailFade = 1.0 - smoothstep(18.0, 75.0, camDist);
+    float detailFade = 1.0 - smoothstep(22.0, 95.0, camDist);
     float material = v_mat.x;
     float seed = v_mat.y;
     float voxelAO = v_mat.z;
 
-    // Seamless local-space stone grain (no branching on world normal -> zero mid-face seams or sliding artifacts).
-    vec2 uvA = v_local.xy * 3.6 + vec2(seed * 17.3, seed * 11.1);
-    vec2 uvB = v_local.zy * 3.6 + vec2(seed * 23.7, seed * 7.9);
+    vec2 uvA = v_local.xy * 3.2 + vec2(seed * 17.3, seed * 11.1);
+    vec2 uvB = v_local.zy * 3.2 + vec2(seed * 23.7, seed * 7.9);
     float grain = 0.5 * (snoise(uvA) + snoise(uvB));
     float fineMod = mix(1.0, 0.84 + 0.30 * grain, detailFade);
 
-    vec3 darkStone = mix(vec3(0.19, 0.195, 0.205), vec3(0.225, 0.205, 0.18), hash(seed + 1.7));
+    vec3 darkStone = mix(vec3(0.185, 0.19, 0.20), vec3(0.22, 0.20, 0.175), hash(seed + 1.7));
     vec3 stone = darkStone * (0.80 + 0.26 * hash(seed)) * fineMod;
-    float moss = smoothstep(0.50, 0.88, n.y) * smoothstep(0.22, 0.78, grain * 0.55 + hash(seed + 9.2) * 0.45);
-    stone = mix(stone, vec3(0.14, 0.18, 0.125), moss * 0.65);
+    float moss = smoothstep(0.48, 0.88, n.y) * smoothstep(0.22, 0.78, grain * 0.55 + hash(seed + 9.2) * 0.45);
+    stone = mix(stone, vec3(0.14, 0.18, 0.125), moss * 0.68);
 
-    float patinaMask = smoothstep(0.28, 0.80, hash(seed + 3.1) * 0.65 + grain * 0.35);
-    vec3 bronze = mix(vec3(0.30, 0.22, 0.145), vec3(0.165, 0.235, 0.21), patinaMask) * fineMod;
+    // Ancient tarnished bronze terraces stand out subtly as clear walkable platforming ledges.
+    float patinaMask = smoothstep(0.28, 0.82, hash(seed + 3.1) * 0.65 + grain * 0.35);
+    vec3 bronze = mix(vec3(0.32, 0.235, 0.155), vec3(0.17, 0.24, 0.215), patinaMask) * fineMod;
     bool isBronze = material >= ${Material.BRONZE - 0.5f} && material < ${Material.CORE - 0.5f};
     vec3 base = material < ${Material.BRONZE - 0.5f} ? stone : bronze;
 
@@ -445,25 +465,26 @@ void main() {
     float specStr = isBronze ? (0.42 * (1.0 - patinaMask * 0.6)) : (0.05 * grain);
     float spec = pow(max(dot(n, halfVec), 0.0), specPow) * specStr;
 
-    vec3 color = base * (diffuse * vec3(1.06, 0.90, 0.74) * (0.50 + 0.50 * voxelAO) + sky * vec3(0.32, 0.37, 0.44) * voxelAO);
+    vec3 color = base * (diffuse * vec3(1.06, 0.90, 0.74) * (0.48 + 0.52 * voxelAO) + sky * vec3(0.32, 0.37, 0.44) * voxelAO);
     color += vec3(0.90, 0.76, 0.58) * spec * voxelAO;
     color += vec3(0.24, 0.26, 0.30) * rim * (0.45 + 0.55 * sky) * (0.5 + 0.5 * voxelAO);
 
     vec3 toEye = u_eyeMid - v_world;
     float eyeDist = length(toEye);
-    float eyeAtten = 1.0 / (1.0 + eyeDist * eyeDist * 0.22);
+    float eyeAtten = 1.0 / (1.0 + eyeDist * eyeDist * 0.12);
     float eyeDot = max(dot(n, toEye / max(eyeDist, 0.001)), 0.0);
-    color += vec3(1.10, 0.06, 0.03) * eyeAtten * (0.38 + 0.62 * eyeDot);
+    color += vec3(1.15, 0.06, 0.03) * eyeAtten * (0.38 + 0.62 * eyeDot);
 
     float fogScale = 1.0;
     if (material > ${Material.EYE - 0.5f}) {
         float pulse = 0.88 + 0.22 * sin(u_time * 1.9 + seed * 3.14);
-        color = vec3(2.6, 0.08, 0.03) * pulse;
+        color = vec3(2.8, 0.08, 0.03) * pulse;
         fogScale = 0.05;
     } else if (material > ${Material.CORE - 0.5f}) {
-        float pulse = 0.88 + 0.32 * sin(u_time * 2.3 + seed * 6.28);
-        color = vec3(1.65, 0.34, 0.07) * pulse;
-        fogScale = 0.18;
+        // Glowing head sanctum weak-point sigil!
+        float pulse = 0.85 + 0.35 * sin(u_time * 2.4 + seed * 6.28);
+        color = vec3(2.2, 0.24, 0.07) * pulse;
+        fogScale = 0.14;
     }
 
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, fogScale);
@@ -488,7 +509,6 @@ void main() {
     float rad = a_inst1.x;
     float ang = u_time * a_inst1.y + a_inst1.w;
     float ca = cos(ang), sa = sin(ang);
-    // Spin gear in XY plane around Z axle, optionally flip 90 deg to X axle for shoulder/knee side gears.
     vec3 p = vec3(a_position.x * ca - a_position.y * sa, a_position.x * sa + a_position.y * ca, a_position.z);
     vec3 n = vec3(a_normal.x * ca - a_normal.y * sa, a_normal.x * sa + a_normal.y * ca, a_normal.z);
     if (a_inst1.z > 0.5) {
@@ -522,9 +542,9 @@ void main() {
     float diff = max(dot(n, u_lightDir), 0.0);
     float sky = 0.5 + 0.5 * n.y;
     vec3 halfVec = normalize(u_lightDir + viewDir);
-    float spec = pow(max(dot(n, halfVec), 0.0), 26.0) * 0.55;
+    float spec = pow(max(dot(n, halfVec), 0.0), 26.0) * 0.45;
 
-    vec3 color = bronze * (diff * vec3(1.12, 0.94, 0.74) + sky * vec3(0.32, 0.38, 0.46)) + vec3(0.95, 0.80, 0.58) * spec;
+    vec3 color = bronze * (diff * vec3(1.08, 0.90, 0.72) + sky * vec3(0.32, 0.38, 0.45)) + vec3(0.90, 0.76, 0.56) * spec;
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);
 }
@@ -554,10 +574,9 @@ void main() {
     vec3 local = rotY * (a_position * vec3(a_inst1.x, a_inst1.w, a_inst1.x));
     vec4 world = bone * vec4(a_inst0.xyz + local, 1.0);
 
-    // Wind flutter rippling through the colossus' shaggy mossy fur and hanging vines.
     float flutter = sin(u_time * 3.4 + world.x * 0.5 + world.y * 0.4 + a_inst1.z * 6.28)
         + 0.45 * cos(u_time * 6.8 + world.z * 0.7);
-    world.xyz += u_wind * (a_tip * a_tip * (0.28 + 0.18 * flutter));
+    world.xyz += u_wind * (a_tip * a_tip * (0.34 + 0.22 * flutter));
 
     v_world = world.xyz;
     v_normal = normalize(mat3(bone) * (rotY * a_normal));
@@ -581,7 +600,6 @@ out vec4 fragColor;
 ${Atmosphere.GLSL_FOG}
 
 void main() {
-    // Dark shaggy ancient fur & hanging moss (darker roots, olive-ochre windswept tips).
     vec3 rootCol = vec3(0.08, 0.088, 0.075);
     vec3 mossTip = mix(vec3(0.145, 0.18, 0.125), vec3(0.20, 0.185, 0.135), fract(v_seed * 9.3));
     vec3 base = mix(rootCol, mossTip, v_tip);
@@ -591,7 +609,7 @@ void main() {
     vec3 viewDir = normalize(v_world - u_camPos);
     float rim = pow(max(dot(viewDir, u_lightDir), 0.0), 3.0) * v_tip * 0.45;
 
-    vec3 color = base * (diff * vec3(1.08, 0.90, 0.72) + vec3(0.28, 0.34, 0.40)) + vec3(0.35, 0.28, 0.18) * rim;
+    vec3 color = base * (diff * vec3(1.06, 0.88, 0.72) + vec3(0.28, 0.34, 0.40)) + vec3(0.32, 0.26, 0.18) * rim;
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);
 }
