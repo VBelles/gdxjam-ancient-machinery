@@ -62,6 +62,15 @@ class AncientMachinery : ApplicationAdapter() {
     private var lastY = 0
     private var lastTitleState = ""
 
+    // Optional scripted input & post-render hook used by the desktop debug inspector (TeaVM-safe).
+    var onAfterRender: (() -> Unit)? = null
+    private var scriptTimer = 0f
+    private var scriptMx = 0f
+    private var scriptMy = 0f
+    private var scriptJump = false
+    private var scriptJumpConsumed = false
+    private var scriptSprint = false
+
     override fun create() {
         if (Gdx.gl30 == null) {
             Gdx.app.error("ancient", "GL30 / WebGL2 is required for instanced rendering")
@@ -168,7 +177,7 @@ class AncientMachinery : ApplicationAdapter() {
         time += dt
 
         handleCameraKeys(dt)
-        readPlayerInput()
+        readPlayerInput(dt)
 
         // Update colossus skeleton first so player and cloak follow moving bones with zero lag.
         colossus.update(dt)
@@ -199,9 +208,20 @@ class AncientMachinery : ApplicationAdapter() {
         // Render eye glare after mist so the dark-red eyes burn menacingly through the fog.
         colossusRenderer.renderEyeGlow(camera, time)
         postProcessor.endAndComposite(camera, time)
+        onAfterRender?.invoke()
     }
 
-    private fun readPlayerInput() {
+    private fun readPlayerInput(dt: Float) {
+        if (scriptTimer > 0f) {
+            scriptTimer = max(0f, scriptTimer - dt)
+            playerInput.moveX = scriptMx
+            playerInput.moveY = scriptMy
+            playerInput.jumpJustPressed = scriptJump && !scriptJumpConsumed
+            scriptJumpConsumed = true
+            playerInput.jumpHeld = scriptJump
+            playerInput.sprintHeld = scriptSprint
+            return
+        }
         var mx = 0f
         var my = 0f
         if (Gdx.input.isKeyPressed(Input.Keys.A)) mx -= 1f
@@ -215,6 +235,145 @@ class AncientMachinery : ApplicationAdapter() {
         playerInput.sprintHeld =
             Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) ||
             Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)
+    }
+
+    fun setCameraControl(yaw: Float? = null, pitch: Float? = null, dist: Float? = null, overview: Boolean? = null) {
+        if (overview != null) overviewCamera = overview
+        if (yaw != null) orbitYaw = yaw
+        if (pitch != null) orbitPitch = MathUtils.clamp(pitch, -0.35f, 1.35f)
+        if (dist != null) {
+            if (overviewCamera) overviewDistance = MathUtils.clamp(dist, 14f, 140f)
+            else playerDistance = MathUtils.clamp(dist, 2.5f, 70f)
+        }
+        snapCameraToTarget()
+    }
+
+    fun applyPreset(name: String) {
+        val sinH = MathUtils.sin(colossus.heading)
+        val cosH = MathUtils.cos(colossus.heading)
+        when (name) {
+            "front" -> {
+                overviewCamera = false
+                player.resetInFrontOf(colossus)
+                playerRenderer.resetCloak(player)
+                orbitYaw = player.facingYaw + MathUtils.PI
+                orbitPitch = 0.06f
+                playerDistance = 13.5f
+            }
+            "close_leg" -> {
+                overviewCamera = false
+                val px = colossus.position.x + sinH * 14f + cosH * 10f
+                val pz = colossus.position.z + cosH * 14f - sinH * 10f
+                setPlayerPos(px, null, pz)
+                orbitYaw = colossus.heading + 0.65f
+                orbitPitch = 0.14f
+                playerDistance = 11f
+            }
+            "rogue" -> {
+                overviewCamera = false
+                orbitYaw = player.facingYaw + 0.35f
+                orbitPitch = 0.08f
+                playerDistance = 3.2f
+            }
+            "overview" -> {
+                overviewCamera = true
+                orbitYaw = colossus.heading + 0.55f
+                orbitPitch = 0.18f
+                overviewDistance = 78f
+            }
+            "back" -> {
+                overviewCamera = true
+                orbitYaw = colossus.heading + MathUtils.PI + 0.35f
+                orbitPitch = 0.22f
+                overviewDistance = 68f
+            }
+            "head" -> {
+                val wp = Vector3()
+                colossus.weakPointWorldPos(wp)
+                overviewCamera = false
+                setPlayerPos(wp.x, wp.y + 1.5f, wp.z)
+                orbitYaw = colossus.heading + 0.6f
+                orbitPitch = 0.25f
+                playerDistance = 12f
+            }
+        }
+        snapCameraToTarget()
+    }
+
+    fun setPlayerPos(x: Float, y: Float?, z: Float) {
+        val py = y ?: (Terrain.height(x, z) + Player.HALF_HEIGHT)
+        player.position.set(x, py, z)
+        player.velocity.setZero()
+        playerRenderer.resetCloak(player)
+        snapCameraToTarget()
+    }
+
+    fun resetPlayer() {
+        player.resetInFrontOf(colossus)
+        playerRenderer.resetCloak(player)
+        snapCameraToTarget()
+    }
+
+    fun setColossusControl(walking: Boolean? = null, newSeed: Long? = null) {
+        if (newSeed != null && newSeed != seed) {
+            seed = newSeed
+            spawnColossus(seed)
+            snapCameraToTarget()
+        }
+        if (walking != null) colossus.walking = walking
+    }
+
+    fun setScriptedInput(mx: Float, my: Float, jump: Boolean, sprint: Boolean, duration: Float) {
+        scriptMx = mx
+        scriptMy = my
+        scriptJump = jump
+        scriptJumpConsumed = false
+        scriptSprint = sprint
+        scriptTimer = duration.coerceIn(0f, 10f)
+    }
+
+    fun stateJson(): String {
+        val wp = Vector3()
+        colossus.weakPointWorldPos(wp)
+        fun f(v: Float) = ((v * 100f).toInt() / 100f).toString()
+        val mat = when (player.surfaceMaterial) {
+            Material.BRONZE -> "BRONZE"
+            Material.STONE -> "STONE"
+            Material.CORE -> "CORE"
+            Material.EYE -> "EYE"
+            else -> "NONE"
+        }
+        return buildString {
+            append("{")
+            append("\"fps\":${Gdx.graphics.framesPerSecond},")
+            append("\"time\":${f(time)},")
+            append("\"seed\":$seed,")
+            append("\"colossus\":{")
+            append("\"pos\":[${f(colossus.position.x)},${f(colossus.position.y)},${f(colossus.position.z)}],")
+            append("\"heading\":${f(colossus.heading)},")
+            append("\"walking\":${colossus.walking},")
+            append("\"instances\":${colossusRenderer.instances},")
+            append("\"weakPoint\":[${f(wp.x)},${f(wp.y)},${f(wp.z)}]")
+            append("},")
+            append("\"player\":{")
+            append("\"pos\":[${f(player.position.x)},${f(player.position.y)},${f(player.position.z)}],")
+            append("\"vel\":[${f(player.velocity.x)},${f(player.velocity.y)},${f(player.velocity.z)}],")
+            append("\"state\":\"${player.state}\",")
+            append("\"onGround\":${player.onGround},")
+            append("\"airTime\":${f(player.airTime)},")
+            append("\"sprinting\":${player.sprinting},")
+            append("\"attachedBone\":${player.attachedBone},")
+            append("\"surface\":\"$mat\",")
+            append("\"nearWeakPoint\":${player.nearWeakPoint}")
+            append("},")
+            append("\"camera\":{")
+            append("\"pos\":[${f(camera.position.x)},${f(camera.position.y)},${f(camera.position.z)}],")
+            append("\"yaw\":${f(orbitYaw)},")
+            append("\"pitch\":${f(orbitPitch)},")
+            append("\"dist\":${f(if (overviewCamera) overviewDistance else playerDistance)},")
+            append("\"overview\":$overviewCamera")
+            append("}}")
+        }
     }
 
     private fun handleCameraKeys(dt: Float) {
