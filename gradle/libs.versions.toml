@@ -1,0 +1,13 @@
+[versions]
+gdx = "1.14.2"
+gdxTeavm = "006cd25-SNAPSHOT"
+kotlin = "2.5.0"
+
+[libraries]
+gdx = { module = "com.badlogicgames.gdx:gdx", version.ref = "gdx" }
+gdx-backend-lwjgl3 = { module = "com.badlogicgames.gdx:gdx-backend-lwjgl3", version.ref = "gdx" }
+gdx-platform = { module = "com.badlogicgames.gdx:gdx-platform", version.ref = "gdx" }
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+gdx-teavm = { id = "com.github.xpenatan.gdx-teavm", version.ref = "gdxTeavm" }
