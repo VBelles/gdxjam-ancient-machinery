@@ -355,7 +355,7 @@ void main() {
     float mat = a_inst1.x;
     float seed = a_inst1.y;
 
-    // Keep eyes and glowing cores sharp; overlap & organically jitter stone/bronze slabs to erase grid staircases.
+    // Keep eyes & cores clean; apply subtle organic tilt & snug overlap to stone/bronze slabs (no wild clipping).
     bool isEmissive = mat > ${Material.CORE - 0.5f};
     float h1 = fract(seed * 13.71);
     float h2 = fract(seed * 29.13);
@@ -363,14 +363,14 @@ void main() {
 
     float jitterAmt = isEmissive ? 0.0 : 1.0;
     mat3 organicRot = smallRot(
-        (h1 - 0.5) * 0.28 * jitterAmt,
-        (h2 - 0.5) * 0.34 * jitterAmt,
-        (h3 - 0.5) * 0.28 * jitterAmt
+        (h1 - 0.5) * 0.14 * jitterAmt,
+        (h2 - 0.5) * 0.16 * jitterAmt,
+        (h3 - 0.5) * 0.14 * jitterAmt
     );
     vec3 slabScale = isEmissive
-        ? vec3(u_cell * 0.96)
-        : u_cell * vec3(1.14 + 0.24 * h1, 1.12 + 0.24 * h2, 1.14 + 0.24 * h3);
-    vec3 offsetJitter = (vec3(h1, h2, h3) - 0.5) * (u_cell * 0.18 * jitterAmt);
+        ? vec3(u_cell * 1.04)
+        : u_cell * vec3(1.01 + 0.09 * h1, 1.01 + 0.09 * h2, 1.01 + 0.09 * h3);
+    vec3 offsetJitter = (vec3(h1, h2, h3) - 0.5) * (u_cell * 0.07 * jitterAmt);
 
     vec3 localPos = a_inst0.xyz + offsetJitter + organicRot * (a_position * slabScale);
     vec4 world = bone * vec4(localPos, 1.0);
@@ -412,33 +412,29 @@ float snoise(vec2 p) {
 
 void main() {
     vec3 n = normalize(v_normal);
-    vec3 viewDir = normalize(u_camPos - v_world);
+    vec3 toCam = u_camPos - v_world;
+    float camDist = length(toCam);
+    vec3 viewDir = toCam / max(camDist, 0.0001);
+    float detailFade = 1.0 - smoothstep(18.0, 75.0, camDist);
     float material = v_mat.x;
     float seed = v_mat.y;
     float voxelAO = v_mat.z;
 
-    vec2 texUv = (abs(n.y) > 0.6 ? v_local.xz : (abs(n.x) > 0.6 ? v_local.zy : v_local.xy)) * 4.5 + vec2(seed * 19.3, seed * 11.7);
-    float grain = snoise(texUv) * 0.65 + snoise(texUv * 2.7 + 4.1) * 0.35;
-    float crack = smoothstep(0.04, 0.14, abs(snoise(texUv * 1.4 - 2.3) - 0.5));
-    float chisel = 0.92 + 0.08 * sin(texUv.y * 8.0 + grain * 2.5);
+    // Seamless local-space stone grain (no branching on world normal -> zero mid-face seams or sliding artifacts).
+    vec2 uvA = v_local.xy * 3.6 + vec2(seed * 17.3, seed * 11.1);
+    vec2 uvB = v_local.zy * 3.6 + vec2(seed * 23.7, seed * 7.9);
+    float grain = 0.5 * (snoise(uvA) + snoise(uvB));
+    float fineMod = mix(1.0, 0.84 + 0.30 * grain, detailFade);
 
     vec3 darkStone = mix(vec3(0.19, 0.195, 0.205), vec3(0.225, 0.205, 0.18), hash(seed + 1.7));
-    vec3 stone = darkStone * (0.76 + 0.32 * hash(seed)) * (0.80 + 0.34 * grain) * chisel;
-    stone *= mix(0.62, 1.0, crack);
-    float moss = smoothstep(0.48, 0.88, n.y) * smoothstep(0.20, 0.76, grain * 0.6 + hash(seed + 9.2) * 0.4);
-    stone = mix(stone, vec3(0.14, 0.18, 0.125), moss * 0.68);
+    vec3 stone = darkStone * (0.80 + 0.26 * hash(seed)) * fineMod;
+    float moss = smoothstep(0.50, 0.88, n.y) * smoothstep(0.22, 0.78, grain * 0.55 + hash(seed + 9.2) * 0.45);
+    stone = mix(stone, vec3(0.14, 0.18, 0.125), moss * 0.65);
 
     float patinaMask = smoothstep(0.28, 0.80, hash(seed + 3.1) * 0.65 + grain * 0.35);
-    vec3 bronze = mix(vec3(0.30, 0.22, 0.145), vec3(0.165, 0.235, 0.21), patinaMask) * (0.84 + 0.26 * grain);
+    vec3 bronze = mix(vec3(0.30, 0.22, 0.145), vec3(0.165, 0.235, 0.21), patinaMask) * fineMod;
     bool isBronze = material >= ${Material.BRONZE - 0.5f} && material < ${Material.CORE - 0.5f};
     vec3 base = material < ${Material.BRONZE - 0.5f} ? stone : bronze;
-
-    // Gentle organic stone crevice darkening + baked 3D voxel AO.
-    vec3 a = abs(v_local) * 2.0;
-    float second = a.x + a.y + a.z - max(a.x, max(a.y, a.z)) - min(a.x, min(a.y, a.z));
-    float bevelAO = 1.0 - 0.32 * smoothstep(0.80, 1.0, second);
-    float ao = voxelAO * bevelAO;
-    base *= bevelAO;
 
     float diffuse = max(dot(n, u_lightDir), 0.0);
     float sky = 0.5 + 0.5 * n.y;
@@ -446,12 +442,12 @@ void main() {
 
     vec3 halfVec = normalize(u_lightDir + viewDir);
     float specPow = isBronze ? 22.0 : 8.0;
-    float specStr = isBronze ? (0.48 * (1.0 - patinaMask * 0.6)) : (0.06 * grain);
+    float specStr = isBronze ? (0.42 * (1.0 - patinaMask * 0.6)) : (0.05 * grain);
     float spec = pow(max(dot(n, halfVec), 0.0), specPow) * specStr;
 
-    vec3 color = base * (diffuse * vec3(1.10, 0.92, 0.74) * (0.52 + 0.48 * voxelAO) + sky * vec3(0.32, 0.38, 0.46) * voxelAO);
-    color += vec3(0.95, 0.80, 0.60) * spec * voxelAO;
-    color += vec3(0.26, 0.28, 0.32) * rim * (0.45 + 0.55 * sky) * (0.5 + 0.5 * ao);
+    vec3 color = base * (diffuse * vec3(1.06, 0.90, 0.74) * (0.50 + 0.50 * voxelAO) + sky * vec3(0.32, 0.37, 0.44) * voxelAO);
+    color += vec3(0.90, 0.76, 0.58) * spec * voxelAO;
+    color += vec3(0.24, 0.26, 0.30) * rim * (0.45 + 0.55 * sky) * (0.5 + 0.5 * voxelAO);
 
     vec3 toEye = u_eyeMid - v_world;
     float eyeDist = length(toEye);
