@@ -177,9 +177,9 @@ out vec4 fragColor;
 void main() {
     vec3 c = texture(u_scene, v_uv).rgb;
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    float bright = smoothstep(0.56, 0.94, luma);
+    float bright = smoothstep(0.64, 0.96, luma);
     // Boost saturated crimson/ember pixels so the colossus' dark-red eyes & runes bloom richly.
-    float crimson = max(0.0, c.r - max(c.g, c.b) * 1.45 - 0.25) * 1.9;
+    float crimson = max(0.0, c.r - max(c.g, c.b) * 1.45 - 0.25) * 2.0;
     vec3 outCol = c * bright + vec3(c.r, c.g * 0.4, c.b * 0.25) * crimson;
     fragColor = vec4(outCol, 1.0);
 }
@@ -238,10 +238,10 @@ void main() {
         weight *= decay;
     }
 
-    // Soft radial falloff around the sun direction so rays stay natural and moody.
+    // Soft radial falloff tightly around the sun so rays stream sharply around silhouettes without washing out the scene.
     float distSun = length(v_uv - u_sunUv);
-    float radial = 1.0 - smoothstep(0.25, 1.35, distSun);
-    fragColor = vec4(accum * u_strength * (0.45 + 0.55 * radial), 1.0);
+    float radial = 1.0 - smoothstep(0.14, 0.95, distSun);
+    fragColor = vec4(accum * u_strength * (0.28 + 0.72 * radial), 1.0);
 }
 """
 
@@ -267,8 +267,8 @@ void main() {
     vec3 bloom = texture(u_bloom, v_uv).rgb;
     vec3 rays = texture(u_rays, v_uv).rgb;
 
-    // Combine scene with wide bloom and dusty warm-amber volumetric god rays.
-    vec3 color = scene * 1.12 + bloom * 0.68 + rays * vec3(1.05, 0.86, 0.66) * 0.62;
+    // Combine moody scene with wide bloom and focused warm-amber volumetric god rays.
+    vec3 color = scene * 0.95 + bloom * 0.55 + rays * vec3(1.05, 0.84, 0.60) * 0.48;
 
     // Cinematic ACES filmic roll-off for rich shadows & luminous highlights.
     color = acesToneMap(color);

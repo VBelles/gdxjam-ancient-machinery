@@ -100,36 +100,36 @@ void main() {
     vec3 dir = normalize(farWorld.xyz / farWorld.w - u_camPos);
 
     float elev = clamp(dir.y, 0.0, 1.0);
-    vec3 zenith = vec3(0.085, 0.115, 0.165);
-    vec3 midSky = vec3(0.165, 0.195, 0.235);
+    vec3 zenith = vec3(0.060, 0.082, 0.122);
+    vec3 midSky = vec3(0.125, 0.150, 0.185);
     vec3 sky = mix(u_fog, midSky, smoothstep(0.0, 0.28, elev));
     sky = mix(sky, zenith, smoothstep(0.24, 0.88, elev));
 
-    // Drifting stormy overcast cloud deck with warm bruised-amber underlighting near the sun.
+    // Drifting stormy overcast cloud deck with moody amber underlighting near the sun.
     if (dir.y > 0.01) {
         vec2 cloudUv = dir.xz / (dir.y + 0.18) * 1.45 + vec2(u_time * 0.018, u_time * 0.011);
         float c1 = fbm(cloudUv);
         float c2 = fbm(cloudUv * 2.1 - vec2(u_time * 0.012, -u_time * 0.008));
         float clouds = smoothstep(0.30, 0.78, c1 * 0.68 + c2 * 0.32);
         float horizonFade = smoothstep(0.01, 0.20, dir.y);
-        vec3 darkCloud = vec3(0.095, 0.110, 0.135);
-        vec3 coolRim = vec3(0.27, 0.31, 0.36);
-        vec3 warmRim = vec3(0.46, 0.35, 0.25);
+        vec3 darkCloud = vec3(0.070, 0.082, 0.105);
+        vec3 coolRim = vec3(0.20, 0.23, 0.28);
+        vec3 warmRim = vec3(0.36, 0.26, 0.18);
         float sunAlign = max(dot(dir, u_lightDir), 0.0);
-        vec3 litEdge = mix(coolRim, warmRim, pow(sunAlign, 2.2));
-        vec3 cloudCol = mix(darkCloud, litEdge, pow(sunAlign, 2.6) * 0.65 + (1.0 - clouds) * 0.32);
-        sky = mix(sky, cloudCol, clouds * 0.78 * horizonFade);
+        vec3 litEdge = mix(coolRim, warmRim, pow(sunAlign, 2.5));
+        vec3 cloudCol = mix(darkCloud, litEdge, pow(sunAlign, 3.0) * 0.58 + (1.0 - clouds) * 0.26);
+        sky = mix(sky, cloudCol, clouds * 0.80 * horizonFade);
     }
 
-    // Radiant overcast sun break feeding volumetric crepuscular god rays around the colossus & arches.
+    // Tight, focused overcast sun break so outside stays moody while god rays stream past silhouettes.
     float sunDot = max(dot(dir, u_lightDir), 0.0);
-    sky += vec3(0.45, 0.31, 0.18) * pow(sunDot, 5.0) * 0.78;
-    sky += vec3(0.95, 0.80, 0.60) * pow(sunDot, 28.0) * 0.85;
-    sky += vec3(1.0, 0.95, 0.85) * pow(sunDot, 140.0) * 0.95;
+    sky += vec3(0.30, 0.20, 0.12) * pow(sunDot, 7.0) * 0.65;
+    sky += vec3(0.85, 0.68, 0.48) * pow(sunDot, 45.0) * 0.80;
+    sky += vec3(1.0, 0.92, 0.78) * pow(sunDot, 180.0) * 0.90;
 
     // Horizon mist band matching the 100% fog dissolve color at the far horizon.
     float horizonMist = exp(-abs(dir.y) * 8.5);
-    vec3 horizonCol = u_fog + vec3(0.32, 0.22, 0.14) * pow(sunDot, 4.0) + vec3(0.04, 0.055, 0.06);
+    vec3 horizonCol = u_fog + vec3(0.24, 0.16, 0.10) * pow(sunDot, 4.5) + vec3(0.03, 0.04, 0.045);
     sky = mix(sky, horizonCol, horizonMist * 0.92);
 
     fragColor = vec4(sky, 1.0);

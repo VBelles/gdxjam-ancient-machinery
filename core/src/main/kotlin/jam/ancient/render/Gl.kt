@@ -10,8 +10,8 @@ import com.badlogic.gdx.math.Vector3
 
 /** Shared moody Shadow-of-the-Colossus overcast-dusk atmosphere & volumetric fog constants/GLSL. */
 object Atmosphere {
-    /** Desaturated cool slate-mist horizon (dark & moody, not pitch-black night). */
-    val fog = Color(0.19f, 0.215f, 0.235f, 1f)
+    /** Desaturated cool slate-mist horizon (moody dusk, not washed-out bright). */
+    val fog = Color(0.145f, 0.165f, 0.185f, 1f)
     /** Warm muted amber-ochre break through overcast storm clouds. */
     val lightColor = Color(0.95f, 0.80f, 0.62f, 1f)
     /** Cool steel-blue overcast sky fill for strong warm/cool contrast. */
@@ -48,8 +48,8 @@ vec3 applyVolumetricFog(vec3 color, vec3 worldPos, vec3 camPos, vec3 lightDir, v
 
     // Warm bruised-amber haze toward the overcast sun vs cool slate-teal mist away from it.
     float sunDot = max(dot(viewDir, lightDir), 0.0);
-    vec3 warmHaze = vec3(0.32, 0.22, 0.14) * pow(sunDot, 4.0) * (0.45 + 0.55 * fogAmount);
-    vec3 lowMistTint = vec3(0.04, 0.055, 0.06) * heightFactor;
+    vec3 warmHaze = vec3(0.24, 0.16, 0.10) * pow(sunDot, 4.5) * (0.45 + 0.55 * fogAmount);
+    vec3 lowMistTint = vec3(0.03, 0.04, 0.045) * heightFactor;
     vec3 fogColor = fogBase + warmHaze + lowMistTint;
 
     return mix(color, fogColor, fogAmount);

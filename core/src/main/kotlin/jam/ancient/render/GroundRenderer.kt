@@ -132,26 +132,21 @@ float vnoise(vec2 p) {
 void main() {
     vec3 n = normalize(v_normal);
 
-    // Multi-biome dark earth palette with fine micro-detail & wind-ripple normal bump.
-    float ripplePhase = v_world.x * 1.9 + v_world.z * 0.8 + sin(v_world.z * 0.22) * 2.4;
-    float ripple = sin(ripplePhase) * 0.5 + 0.5;
-    float grain = vnoise(v_world.xz * 0.65) * 0.62 + vnoise(v_world.xz * 2.8) * 0.38;
+    // Clean smooth multi-biome valley floor: dark umber, ochre sand, mossy loam & slate/rust canyon slopes.
+    float ripple = sin(v_world.x * 1.9 + v_world.z * 0.8 + sin(v_world.z * 0.22) * 2.4) * 0.5 + 0.5;
+    float grain = vnoise(v_world.xz * 0.65);
     float biome = 0.5 + 0.5 * sin(v_world.x * 0.025 + cos(v_world.z * 0.021) * 1.6);
     float mossPatch = smoothstep(0.32, 0.76, 0.5 + 0.5 * cos(v_world.x * 0.041 - v_world.z * 0.036 + sin(v_world.x * 0.017) * 1.4));
-    float strata = 0.5 + 0.5 * sin(v_world.y * 0.85 + (v_world.x + v_world.z) * 0.07 + grain * 1.2);
+    float strata = 0.5 + 0.5 * sin(v_world.y * 0.85 + (v_world.x + v_world.z) * 0.07);
 
-    // Subtle procedural micro-normal perturbation so sand ripples & rocks catch grazing dusk light.
-    float bump = cos(ripplePhase) * 0.08 + (grain - 0.5) * 0.16;
-    n = normalize(n + vec3(bump, 0.0, bump * 0.65));
-
-    vec3 ochreDirt = vec3(0.29, 0.23, 0.165) * (0.80 + 0.30 * grain + 0.08 * ripple);
-    vec3 darkUmber = vec3(0.20, 0.17, 0.14) * (0.82 + 0.28 * grain);
-    vec3 mossyLoam = vec3(0.155, 0.215, 0.13) * (0.78 + 0.34 * grain);
+    vec3 ochreDirt = vec3(0.27, 0.215, 0.155) * (0.84 + 0.24 * grain + 0.07 * ripple);
+    vec3 darkUmber = vec3(0.185, 0.16, 0.135) * (0.86 + 0.22 * grain);
+    vec3 mossyLoam = vec3(0.145, 0.20, 0.125) * (0.82 + 0.26 * grain);
     vec3 valleyFloor = mix(darkUmber, ochreDirt, smoothstep(0.25, 0.75, biome));
     valleyFloor = mix(valleyFloor, mossyLoam, mossPatch * 0.72);
 
-    vec3 slateCliff = vec3(0.18, 0.195, 0.22) * (0.74 + 0.42 * strata);
-    vec3 rustRock = vec3(0.28, 0.185, 0.135) * (0.76 + 0.38 * strata);
+    vec3 slateCliff = vec3(0.165, 0.18, 0.205) * (0.78 + 0.34 * strata);
+    vec3 rustRock = vec3(0.25, 0.17, 0.125) * (0.80 + 0.32 * strata);
     vec3 cliff = mix(slateCliff, rustRock, smoothstep(0.35, 0.75, strata));
 
     float slope = smoothstep(0.13, 0.40, 1.0 - n.y);
@@ -159,21 +154,19 @@ void main() {
 
     // Subtle weathered stone flagstones peeking through along the valley floor.
     float tile = smoothstep(0.02, 0.06, min(fract(v_world.x * 0.25), fract(v_world.z * 0.25)));
-    base *= mix(0.89, 1.0, tile);
+    base *= mix(0.90, 1.0, tile);
 
     // Soft looming shadow pool cast on the ground beneath the giant colossus.
     float dCol = length(v_world.xz - u_colossusPos.xz);
-    float colShadow = mix(0.38, 1.0, smoothstep(5.0, 20.0, dCol));
+    float colShadow = mix(0.40, 1.0, smoothstep(5.0, 20.0, dCol));
 
     float diff = max(dot(n, u_lightDir), 0.0);
     float sky = 0.5 + 0.5 * n.y;
     vec3 viewDir = normalize(u_camPos - v_world);
-    vec3 halfVec = normalize(u_lightDir + viewDir);
-    float spec = pow(max(dot(n, halfVec), 0.0), 14.0) * (0.10 * (1.0 - mossPatch * 0.6)) * colShadow;
-    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * 0.14;
+    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * 0.12;
 
-    vec3 color = base * (diff * vec3(1.15, 0.96, 0.76) + sky * vec3(0.36, 0.42, 0.50)) * colShadow;
-    color += vec3(0.85, 0.70, 0.52) * spec + vec3(0.16, 0.17, 0.20) * rim;
+    vec3 color = base * (diff * vec3(1.05, 0.88, 0.70) + sky * vec3(0.30, 0.36, 0.44)) * colShadow;
+    color += vec3(0.13, 0.14, 0.17) * rim;
 
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);
