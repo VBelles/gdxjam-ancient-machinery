@@ -2,7 +2,7 @@ package jam.ancient.lwjgl3
 
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration
-import jam.ancient.InstancingSpike
+import jam.ancient.AncientMachinery
 
 fun main() {
     val config = Lwjgl3ApplicationConfiguration().apply {
@@ -11,5 +11,5 @@ fun main() {
         useVsync(false)
         setOpenGLEmulation(Lwjgl3ApplicationConfiguration.GLEmulation.GL30, 3, 2)
     }
-    Lwjgl3Application(InstancingSpike(), config)
+    Lwjgl3Application(AncientMachinery(), config)
 }

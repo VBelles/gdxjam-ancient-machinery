@@ -2,7 +2,7 @@ package jam.ancient.web
 
 import com.github.xpenatan.gdx.teavm.backends.web.WebApplication
 import com.github.xpenatan.gdx.teavm.backends.web.WebApplicationConfiguration
-import jam.ancient.InstancingSpike
+import jam.ancient.AncientMachinery
 
 fun main() {
     val config = WebApplicationConfiguration().apply {
@@ -10,5 +10,5 @@ fun main() {
         height = 0
         useGL30 = true
     }
-    WebApplication(InstancingSpike(), config)
+    WebApplication(AncientMachinery(), config)
 }
