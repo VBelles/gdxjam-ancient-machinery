@@ -1,9 +1,10 @@
 # Ancient Machinery
 
-libGDX Game Jam, December 2026. Theme: *ancient machinery*.
+Entry for the libGDX Game Jam, December 2026. Theme: *ancient machinery*.
 
-Kotlin only. Desktop runs on LWJGL3, web is compiled by [gdx-teavm](https://github.com/xpenatan/gdx-teavm)
-(TeaVM compiles JVM bytecode, so Kotlin works there, unlike the old GWT backend).
+Written in Kotlin only. Desktop runs on LWJGL3. Web is compiled to JavaScript or WebAssembly by
+[gdx-teavm](https://github.com/xpenatan/gdx-teavm). TeaVM compiles JVM bytecode, so Kotlin works there,
+unlike the old GWT backend.
 
 | Module   | What                                      |
 |----------|-------------------------------------------|
@@ -12,29 +13,37 @@ Kotlin only. Desktop runs on LWJGL3, web is compiled by [gdx-teavm](https://gith
 | `web`    | TeaVM web launcher                        |
 | `assets` | Shared assets, working dir for desktop    |
 
-Versions live in `gradle/libs.versions.toml`: libGDX 1.14.2, gdx-teavm 1.6.2 (TeaVM 0.15), Kotlin 2.5.0, Gradle 9.9.3.
+Versions: libGDX 1.14.2, gdx-teavm `006cd25-SNAPSHOT` (pre 1.7.0, TeaVM 0.17.1), Kotlin 2.5.0, Gradle 9.9.3.
+The snapshot is pinned to a commit so builds don't change under us. To move it, pick a newer one from
+[the snapshot repo](https://central.sonatype.com/repository/maven-snapshots/com/github/xpenatan/gdx-teavm/backend-web/maven-metadata.xml)
+and update both `gradle/libs.versions.toml` and `build.main.kts`.
 
-## Run
+## Build with Gradle
 
 ```bash
-./gradlew :lwjgl3:run                    # desktop
-./gradlew :web:gdx_teavm_web_js_run      # web, serves on http://localhost:8080
-./gradlew :web:gdx_teavm_web_js_release_build   # optimized web build -> web/build/dist/js/release/webapp
+./gradlew :lwjgl3:run                      # desktop
+./gradlew :web:gdx_teavm_web_js_run        # JS,   http://localhost:8080
+./gradlew :web:gdx_teavm_web_wasm_run      # Wasm, http://localhost:8081
+./gradlew :web:gdx_teavm_web_js_release_build
 ```
 
-## Kotlin on TeaVM: things to avoid
+## Build without Gradle
 
-- `kotlin-reflect` / `::class.members` and friends. Plain `::class.java` style is fine-ish, but anything reflective must be
-  registered via `reflection(...)` in `web/build.gradle.kts`.
-- Coroutines, threads, blocking calls: the browser is single-threaded.
-- JVM-only APIs (`java.io.File`, `ProcessBuilder`, ...). Use `Gdx.files`.
+`build.main.kts` is a Kotlin script that needs nothing but `kotlinc` and a JDK. It pulls dependencies from Maven
+with `@file:DependsOn`, compiles the game with `kotlinc`, then runs it or hands it to the TeaVM builder
+(`web/builder/BuildWeb.kt`). Output goes to `out/`.
 
-## Next iteration: no Gradle, just `kotlinc`
+```bash
+kotlinc -script build.main.kts desktop
+kotlinc -script build.main.kts js serve      # http://localhost:8080
+kotlinc -script build.main.kts wasm serve
+```
 
-The pieces all exist as plain jars, so Gradle is only a dependency downloader + task runner here:
+Drop `serve` to only build.
 
-1. Fetch jars (gdx, gdx-backend-lwjgl3 + lwjgl natives, backend-web + TeaVM, kotlin-stdlib) into `lib/` with a small
-   script (`curl` from Maven Central, or `coursier fetch` to resolve transitive deps).
-2. `kotlinc core/src lwjgl3/src -cp lib/... -d out/desktop.jar` and `java -XstartOnFirstThread -cp ... jam.ancient.lwjgl3.Lwjgl3LauncherKt`.
-3. For web, compile `core` + `web` + a `BuildWeb.kt` that calls gdx-teavm's builder API (`TeaBuilder` + `WebBackend`,
-   see their usage docs, "Manual Builder API"), then `java -cp ... BuildWebKt` writes `build/dist/webapp`.
+## Kotlin on TeaVM
+
+- No `kotlin-reflect`. Anything reflective must be registered with `reflection(...)` in `web/build.gradle.kts`.
+- Threads work as green threads (`asyncEnabled`, on by default): `Thread.start`, `Thread.sleep`, `synchronized`.
+  There's still only one real thread in the browser, so heavy work blocks rendering.
+- No JVM-only APIs (`java.io.File`, `ProcessBuilder`, ...). Use `Gdx.files`.
