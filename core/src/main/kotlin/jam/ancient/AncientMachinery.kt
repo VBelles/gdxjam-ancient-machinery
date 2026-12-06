@@ -51,14 +51,13 @@ class AncientMachinery : ApplicationAdapter() {
     private var overviewCamera = false
 
     private var orbitYaw = 0f
-    private var orbitPitch = 0.08f
-    private var playerDistance = 11.5f
-    private var overviewDistance = 52f
+    private var orbitPitch = 0.06f
+    private var playerDistance = 13.5f
+    private var overviewDistance = 88f
     private val smoothTarget = Vector3()
     private val desiredTarget = Vector3()
 
     private var dragging = false
-    private var rightButtonHeld = false
     private var lastX = 0
     private var lastY = 0
     private var lastTitleState = ""
@@ -86,10 +85,6 @@ class AncientMachinery : ApplicationAdapter() {
 
         Gdx.input.inputProcessor = object : InputAdapter() {
             override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
-                if (button == Input.Buttons.RIGHT) {
-                    rightButtonHeld = true
-                    return true
-                }
                 dragging = true
                 lastX = screenX
                 lastY = screenY
@@ -97,10 +92,6 @@ class AncientMachinery : ApplicationAdapter() {
             }
 
             override fun touchUp(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
-                if (button == Input.Buttons.RIGHT) {
-                    rightButtonHeld = false
-                    return true
-                }
                 dragging = false
                 return true
             }
@@ -220,7 +211,8 @@ class AncientMachinery : ApplicationAdapter() {
         playerInput.moveX = mx
         playerInput.moveY = my
         playerInput.jumpJustPressed = Gdx.input.isKeyJustPressed(Input.Keys.SPACE)
-        playerInput.grabHeld = rightButtonHeld ||
+        playerInput.jumpHeld = Gdx.input.isKeyPressed(Input.Keys.SPACE)
+        playerInput.sprintHeld =
             Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) ||
             Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)
     }
@@ -289,10 +281,11 @@ class AncientMachinery : ApplicationAdapter() {
             Material.EYE -> "EYE"
             else -> ""
         }
-        val stateLabel = when (player.state) {
-            PlayerState.FREE -> if (player.onGround) "GROUND" else "AIR"
-            PlayerState.STANDING -> "STANDING ($mat)"
-            PlayerState.CLIMBING -> "CLIMBING ($mat)"
+        val stateLabel = when {
+            player.nearWeakPoint -> "HEAD WEAK POINT!"
+            player.state == PlayerState.STANDING -> "ON COLOSSUS ($mat)"
+            player.onGround -> if (player.sprinting) "SPRINT" else "GROUND"
+            else -> "AIR"
         }
         val walkLabel = if (colossus.walking) "WALK" else "PAUSED"
         val key = "$stateLabel|$walkLabel|$seed"

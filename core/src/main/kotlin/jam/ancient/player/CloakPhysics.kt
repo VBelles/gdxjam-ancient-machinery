@@ -9,24 +9,25 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Real-time Verlet cloth simulation for the adventurer's tattered cloak.
- * Top row is pinned around the shoulders/collar; lower rows billow in the valley storm wind,
- * trail behind motion, collide against the torso, and stay above the desert floor.
+ * Real-time Verlet cloth simulation for the mysterious rogue's full travel cloak.
+ * Higher resolution (9x12) wrapping around the shoulders/cowl so it envelops the silhouette,
+ * billowing dramatically in the valley wind and trailing behind sprints and leaps.
  */
 class CloakPhysics {
     val pos = Array(COUNT) { Vector3() }
     private val prev = Array(COUNT) { Vector3() }
     val normals = Array(COUNT) { Vector3(0f, 0f, -1f) }
 
+    // Wraps broadly around the rogue's shoulders & upper chest beneath the deep cowl.
     private val pinLocal = Array(COLS) { c ->
         val u = c.toFloat() / (COLS - 1) - 0.5f // -0.5..0.5
-        val angle = u * 2.2f // wraps gently around shoulders
-        Vector3(sin(angle) * 0.25f, 0.36f - u * u * 0.08f, -cos(angle) * 0.15f - 0.02f)
+        val angle = u * 3.05f // wraps ~175 deg around shoulders/back
+        Vector3(sin(angle) * 0.30f, 0.42f - u * u * 0.12f, -cos(angle) * 0.20f - 0.01f)
     }
 
     private val restHoriz = FloatArray(ROWS) { r ->
         val t = r.toFloat() / (ROWS - 1)
-        (0.46f + 0.52f * t) / (COLS - 1)
+        (0.58f + 0.64f * t) / (COLS - 1)
     }
     private val restVert = CLOAK_LENGTH / (ROWS - 1)
 
@@ -34,7 +35,6 @@ class CloakPhysics {
     private val sphere0 = Vector3()
     private val sphere1 = Vector3()
     private val tmpPin = Vector3()
-    private val tmpPrevPin = Vector3()
     private val e1 = Vector3()
     private val e2 = Vector3()
     private val faceN = Vector3()
@@ -46,13 +46,12 @@ class CloakPhysics {
             val t = r.toFloat() / (ROWS - 1)
             for (c in 0 until COLS) {
                 val idx = r * COLS + c
-                val u = c.toFloat() / (COLS - 1) - 0.5f
                 tmpPin.set(pinLocal[c])
-                tmpPin.x *= (1f + t * 0.9f)
+                tmpPin.x *= (1f + t * 0.85f)
                 tmpPin.mul(bodyTransform)
                 pos[idx].set(tmpPin)
                     .mulAdd(down, r * restVert)
-                    .mulAdd(back, t * 0.22f)
+                    .mulAdd(back, t * 0.28f)
                 prev[idx].set(pos[idx])
             }
         }
@@ -66,9 +65,8 @@ class CloakPhysics {
             return
         }
 
-        // Guard against teleports (e.g. pressing R or T) by resetting if collar jumped far.
         tmpPin.set(pinLocal[COLS / 2]).mul(bodyTransform)
-        if (tmpPin.dst2(pos[COLS / 2]) > 9f) {
+        if (tmpPin.dst2(pos[COLS / 2]) > 10f) {
             reset(bodyTransform)
             return
         }
@@ -76,16 +74,13 @@ class CloakPhysics {
         val stepDt = dt.coerceAtMost(0.025f)
         val dt2 = stepDt * stepDt
 
-        // Pin top collar row to the player's animated shoulders.
         for (c in 0 until COLS) {
-            tmpPrevPin.set(pos[c])
             pos[c].set(pinLocal[c]).mul(bodyTransform)
             prev[c].set(pos[c])
         }
 
-        val windBase = 7.5f + 4.0f * sin(time * 1.45f) + 2.2f * cos(time * 3.1f)
+        val windBase = 8.2f + 4.4f * sin(time * 1.45f) + 2.4f * cos(time * 3.1f)
 
-        // Verlet integration with gravity + gusting storm wind + hem flutter.
         for (r in 1 until ROWS) {
             val vFrac = r.toFloat() / (ROWS - 1)
             for (c in 0 until COLS) {
@@ -97,11 +92,11 @@ class CloakPhysics {
                 val vz = (p.z - old.z) * DAMPING
                 old.set(p)
 
-                val flutter = sin(time * 6.2f + r * 0.85f + c * 1.3f) * (1.8f + 3.2f * vFrac)
-                val gust = windBase * (0.45f + 0.75f * vFrac)
-                val ax = Atmosphere.windDir.x * gust + flutter * 0.6f
-                val ay = -16.5f + Atmosphere.windDir.y * gust + cos(time * 4.7f + c * 1.1f) * 1.4f * vFrac
-                val az = Atmosphere.windDir.z * gust + flutter * 0.8f
+                val flutter = sin(time * 6.0f + r * 0.75f + c * 1.15f) * (1.8f + 3.4f * vFrac)
+                val gust = windBase * (0.40f + 0.80f * vFrac)
+                val ax = Atmosphere.windDir.x * gust + flutter * 0.65f
+                val ay = -16.5f + Atmosphere.windDir.y * gust + cos(time * 4.5f + c * 0.9f) * 1.4f * vFrac
+                val az = Atmosphere.windDir.z * gust + flutter * 0.85f
 
                 p.x += vx + ax * dt2
                 p.y += vy + ay * dt2
@@ -109,11 +104,9 @@ class CloakPhysics {
             }
         }
 
-        // Body collision spheres (torso + pelvis) in world space.
-        sphere0.set(0f, 0.08f, 0.06f).mul(bodyTransform)
-        sphere1.set(0f, -0.32f, 0.05f).mul(bodyTransform)
+        sphere0.set(0f, 0.08f, 0.05f).mul(bodyTransform)
+        sphere1.set(0f, -0.34f, 0.04f).mul(bodyTransform)
 
-        // Relax structural + diagonal distance constraints and body/ground collisions.
         for (iter in 0 until ITERATIONS) {
             for (r in 0 until ROWS) {
                 val horizDist = restHoriz[r]
@@ -130,12 +123,11 @@ class CloakPhysics {
                 }
             }
 
-            // Keep cloak outside torso spheres and above terrain surface.
             for (r in 1 until ROWS) {
                 for (c in 0 until COLS) {
                     val p = pos[r * COLS + c]
-                    pushOutSphere(p, sphere0, 0.27f)
-                    pushOutSphere(p, sphere1, 0.25f)
+                    pushOutSphere(p, sphere0, 0.28f)
+                    pushOutSphere(p, sphere1, 0.28f)
                     val floor = Terrain.height(p.x, p.z) + 0.06f
                     if (p.y < floor) p.y = floor
                 }
@@ -157,14 +149,10 @@ class CloakPhysics {
         val diff = (dist - rest) / dist
         when {
             pinA -> {
-                b.x -= dx * diff
-                b.y -= dy * diff
-                b.z -= dz * diff
+                b.x -= dx * diff; b.y -= dy * diff; b.z -= dz * diff
             }
             pinB -> {
-                a.x += dx * diff
-                a.y += dy * diff
-                a.z += dz * diff
+                a.x += dx * diff; a.y += dy * diff; a.z += dz * diff
             }
             else -> {
                 val half = diff * 0.5f
@@ -182,9 +170,7 @@ class CloakPhysics {
         if (d2 < radius * radius && d2 > 1e-7f) {
             val d = sqrt(d2)
             val push = (radius - d) / d
-            p.x += dx * push
-            p.y += dy * push
-            p.z += dz * push
+            p.x += dx * push; p.y += dy * push; p.z += dz * push
         }
     }
 
@@ -200,16 +186,12 @@ class CloakPhysics {
                 e1.set(pos[i01]).sub(pos[i00])
                 e2.set(pos[i10]).sub(pos[i00])
                 faceN.set(e1).crs(e2)
-                normals[i00].add(faceN)
-                normals[i10].add(faceN)
-                normals[i01].add(faceN)
+                normals[i00].add(faceN); normals[i10].add(faceN); normals[i01].add(faceN)
 
                 e1.set(pos[i01]).sub(pos[i10])
                 e2.set(pos[i11]).sub(pos[i10])
                 faceN.set(e1).crs(e2)
-                normals[i10].add(faceN)
-                normals[i11].add(faceN)
-                normals[i01].add(faceN)
+                normals[i10].add(faceN); normals[i11].add(faceN); normals[i01].add(faceN)
             }
         }
         for (n in normals) {
@@ -218,11 +200,11 @@ class CloakPhysics {
     }
 
     companion object {
-        const val COLS = 7
-        const val ROWS = 10
+        const val COLS = 9
+        const val ROWS = 12
         const val COUNT = COLS * ROWS
-        const val CLOAK_LENGTH = 1.28f
-        private const val DAMPING = 0.965f
+        const val CLOAK_LENGTH = 1.42f
+        private const val DAMPING = 0.966f
         private const val ITERATIONS = 4
     }
 }

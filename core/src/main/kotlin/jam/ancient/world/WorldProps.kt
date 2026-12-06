@@ -253,7 +253,7 @@ class WorldProps {
         val sz = baseZ + (0.22f + rng.nextFloat() * 0.56f) * CELL_SIZE
         val valleyDist = abs(sx - Terrain.valleyCenterX(sz))
 
-        if (valleyDist > 15f && rng.nextFloat() < 0.72f) {
+        if (valleyDist > 21f && rng.nextFloat() < 0.72f) {
             val yaw = rng.nextFloat() * MathUtils.PI2
             val roll = rng.nextFloat()
             when {
@@ -262,7 +262,7 @@ class WorldProps {
                 roll < 0.85f -> addRuinedSanctuaryWall(cell, sx, sz, yaw, rng)
                 else -> addBrokenObeliskPlinth(cell, sx, sz, yaw, rng)
             }
-        } else if (valleyDist in 11f..15f && rng.nextFloat() < 0.35f) {
+        } else if (valleyDist in 15f..21f && rng.nextFloat() < 0.35f) {
             // Smaller ancient waystones / fallen column drums near the valley path
             addFallenWaystone(cell, sx, sz, rng.nextFloat() * MathUtils.PI2, rng)
         }
@@ -274,7 +274,7 @@ class WorldProps {
             val tx = baseX + (0.12f + rng.nextFloat() * 0.76f) * CELL_SIZE
             val tz = baseZ + (0.12f + rng.nextFloat() * 0.76f) * CELL_SIZE
             val tDist = abs(tx - Terrain.valleyCenterX(tz))
-            if (tDist < 17f) continue
+            if (tDist < 22f) continue
             val ty = Terrain.height(tx, tz) - 0.12f
             val scale = 0.85f + rng.nextFloat() * 1.15f
             val yaw = rng.nextFloat() * MathUtils.PI2

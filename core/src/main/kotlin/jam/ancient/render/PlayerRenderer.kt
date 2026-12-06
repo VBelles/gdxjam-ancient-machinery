@@ -10,21 +10,25 @@ import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
-import jam.ancient.colossus.Material
 import jam.ancient.player.CloakPhysics
 import jam.ancient.player.Player
 import jam.ancient.player.PlayerState
 import jam.ancient.world.Terrain
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
- * Smooth sculpted adventurer (capsules + spheres, no cubes) paired with a real-time
- * Verlet cloth cloak that billows in the storm wind and reacts to running, jumping, and climbing.
+ * Mysterious, organic hooded rogue silhouette:
+ * - Sculpted deep pointed cowl/hood completely shrouding the face in shadow
+ * - Draped pleated traveling robe & enveloping shoulder mantle (no rigid doll torso)
+ * - High-res 9x12 Verlet cloth travel cloak billowing in the valley wind
  */
 class PlayerRenderer : Disposable {
+    private val hood = buildRogueHoodMesh()
+    private val robe = buildDrapedRobeMesh()
     private val sphere = sphereMesh(10, 14)
-    private val capsule = capsuleMesh(12, 5)
+    private val limbCapsule = capsuleMesh(10, 4)
     private val bodyShader = shader(BODY_VERTEX, BODY_FRAGMENT)
 
     private val cloak = CloakPhysics()
@@ -34,9 +38,6 @@ class PlayerRenderer : Disposable {
 
     private val bodyTransform = Matrix4()
     private val partTransform = Matrix4()
-    private val basisRight = Vector3()
-    private val basisUp = Vector3()
-    private val basisFwd = Vector3()
 
     fun resetCloak(player: Player) {
         buildBodyMatrix(player)
@@ -51,7 +52,7 @@ class PlayerRenderer : Disposable {
     fun render(camera: Camera, player: Player, time: Float) {
         buildBodyMatrix(player)
 
-        // 1. Sculpted character body
+        // 1. Mysterious hooded rogue figure
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
         bodyShader.bind()
@@ -62,62 +63,47 @@ class PlayerRenderer : Disposable {
         bodyShader.setUniformf("u_time", time)
 
         val swing = sin(player.animPhase) * 0.62f * player.moveRatio
-        val climbing = player.state == PlayerState.CLIMBING
         val airborne = player.state == PlayerState.FREE && !player.onGround
-        val gripBoost = if (climbing && player.surfaceMaterial == Material.BRONZE) 1.35f else 1.0f
+        val bob = if (!airborne) kotlin.math.abs(sin(player.animPhase)) * 0.045f * player.moveRatio else 0f
 
-        // Sleek dark tunic torso & waist
-        drawMesh(capsule, 0f, 0.08f, 0f, 0.17f, 0.34f, 0.13f, 0f, 0.13f, 0.12f, 0.13f)
-        // Shoulder cowl / collar under the cloak
-        drawMesh(sphere, 0f, 0.35f, -0.02f, 0.25f, 0.11f, 0.19f, 0f, 0.26f, 0.08f, 0.07f)
-        // Head + subtle hood silhouette
-        drawMesh(sphere, 0f, 0.57f, 0.01f, 0.155f, 0.175f, 0.165f, 0f, 0.34f, 0.30f, 0.27f)
-        drawMesh(sphere, 0f, 0.60f, -0.04f, 0.17f, 0.17f, 0.18f, 0f, 0.24f, 0.07f, 0.065f)
+        // Draped pleated dark traveler's robe & shoulder mantle
+        drawPart(robe, 0f, -0.02f + bob, 0f, 1f, 1f, 1f, 0f, 0.12f, 0.115f, 0.12f)
+        // Enveloping cowl mantle draped around shoulders & chest (matches cloak fabric)
+        drawPart(sphere, 0f, 0.37f + bob, 0.01f, 0.32f, 0.17f, 0.25f, 0f, 0.23f, 0.075f, 0.07f)
 
-        // Arms (glowing amber-gold grip highlights when clinging)
-        val leftArmPitch = when {
-            climbing -> -2.25f + sin(player.animPhase) * 0.45f * player.moveRatio
-            airborne -> -2.35f
-            else -> -swing
-        }
-        val rightArmPitch = when {
-            climbing -> -2.25f - sin(player.animPhase) * 0.45f * player.moveRatio
-            airborne -> -2.35f
-            else -> swing
-        }
-        val armR = if (climbing) 0.72f * gripBoost else 0.16f
-        val armG = if (climbing) 0.44f * gripBoost else 0.15f
-        val armB = if (climbing) 0.18f * gripBoost else 0.15f
-        drawLimb(-0.22f, 0.32f, 0f, 0.068f, 0.27f, leftArmPitch, armR, armG, armB)
-        drawLimb(0.22f, 0.32f, 0f, 0.068f, 0.27f, rightArmPitch, armR, armG, armB)
+        // Deep pointed rogue hood shrouding the entire head & face!
+        Gdx.gl.glDisable(GL20.GL_CULL_FACE)
+        drawPart(hood, 0f, 0.44f + bob, 0.02f, 1f, 1f, 1f, 0f, 0.24f, 0.078f, 0.072f)
+        Gdx.gl.glEnable(GL20.GL_CULL_FACE)
 
-        // Legs
-        val leftLegPitch = when {
-            climbing -> -0.35f - sin(player.animPhase) * 0.4f * player.moveRatio
-            airborne -> -0.38f
-            else -> swing
-        }
-        val rightLegPitch = when {
-            climbing -> -0.35f + sin(player.animPhase) * 0.4f * player.moveRatio
-            airborne -> 0.22f
-            else -> -swing
-        }
-        drawLimb(-0.105f, -0.20f, 0f, 0.078f, 0.31f, leftLegPitch, 0.10f, 0.10f, 0.11f)
-        drawLimb(0.105f, -0.20f, 0f, 0.078f, 0.31f, rightLegPitch, 0.10f, 0.10f, 0.11f)
+        // Shadowed void hidden deep inside the hood opening (mysterious faceless silhouette)
+        drawPart(sphere, 0f, 0.57f + bob, 0.02f, 0.135f, 0.155f, 0.14f, 0f, 0.015f, 0.015f, 0.02f)
 
-        // Subtle dark ground shadow directly below player when airborne.
+        // Subtle cloaked sleeves tucked near the silhouette
+        val leftArmPitch = if (airborne) -1.1f else -swing * 0.65f
+        val rightArmPitch = if (airborne) -1.1f else swing * 0.65f
+        drawLimb(-0.22f, 0.30f + bob, 0.02f, 0.068f, 0.25f, leftArmPitch, 0.13f, 0.12f, 0.125f)
+        drawLimb(0.22f, 0.30f + bob, 0.02f, 0.068f, 0.25f, rightArmPitch, 0.13f, 0.12f, 0.125f)
+
+        // Dark boots striding beneath the swaying robe hem
+        val leftLegPitch = if (airborne) -0.45f else swing * 0.85f
+        val rightLegPitch = if (airborne) 0.25f else -swing * 0.85f
+        drawLimb(-0.11f, -0.26f + bob, 0f, 0.072f, 0.28f, leftLegPitch, 0.08f, 0.08f, 0.085f)
+        drawLimb(0.11f, -0.26f + bob, 0f, 0.072f, 0.28f, rightLegPitch, 0.08f, 0.08f, 0.085f)
+
+        // Soft ground shadow directly below player when airborne so jumps onto colossus ledges are easy to judge
         val groundY = Terrain.height(player.position.x, player.position.z)
         if (player.state == PlayerState.FREE && player.position.y > groundY + Player.HALF_HEIGHT + 0.08f) {
             val h = player.position.y - (groundY + Player.HALF_HEIGHT)
-            val s = (1f - h * 0.04f).coerceIn(0.3f, 1f)
+            val s = (1f - h * 0.03f).coerceIn(0.3f, 1f)
             partTransform.setToTranslation(player.position.x, groundY + 0.05f, player.position.z)
-                .scale(0.45f * s, 0.02f, 0.45f * s)
+                .scale(0.50f * s, 0.02f, 0.50f * s)
             bodyShader.setUniformMatrix("u_model", partTransform)
             bodyShader.setUniformf("u_color", 0.03f, 0.03f, 0.035f)
             sphere.render(bodyShader, GL20.GL_TRIANGLES)
         }
 
-        // 2. Dynamic Verlet physics cloak (double-sided woven cloth with tattered hem)
+        // 2. Dynamic Verlet physics travel cloak (double-sided woven cloth with tattered hem)
         uploadCloakVertices()
         Gdx.gl.glDisable(GL20.GL_CULL_FACE)
         cloakShader.bind()
@@ -139,38 +125,23 @@ class PlayerRenderer : Disposable {
                 val u = c.toFloat() / (CloakPhysics.COLS - 1)
                 val p = cloak.pos[idx]
                 val n = cloak.normals[idx]
-                cloakVerts[o++] = p.x
-                cloakVerts[o++] = p.y
-                cloakVerts[o++] = p.z
-                cloakVerts[o++] = n.x
-                cloakVerts[o++] = n.y
-                cloakVerts[o++] = n.z
-                cloakVerts[o++] = u
-                cloakVerts[o++] = v
+                cloakVerts[o++] = p.x; cloakVerts[o++] = p.y; cloakVerts[o++] = p.z
+                cloakVerts[o++] = n.x; cloakVerts[o++] = n.y; cloakVerts[o++] = n.z
+                cloakVerts[o++] = u; cloakVerts[o++] = v
             }
         }
         cloakMesh.setVertices(cloakVerts)
     }
 
     private fun buildBodyMatrix(player: Player) {
-        if (player.state == PlayerState.CLIMBING) {
-            basisFwd.set(player.renderNormal).scl(-1f).nor()
-            basisUp.set(player.climbUp).nor()
-            basisRight.set(basisUp).crs(basisFwd)
-            if (basisRight.len2() < 1e-5f) basisRight.set(1f, 0f, 0f) else basisRight.nor()
-            basisUp.set(basisFwd).crs(basisRight).nor()
-
-            val m = bodyTransform.`val`
-            m[Matrix4.M00] = basisRight.x; m[Matrix4.M10] = basisRight.y; m[Matrix4.M20] = basisRight.z; m[Matrix4.M30] = 0f
-            m[Matrix4.M01] = basisUp.x; m[Matrix4.M11] = basisUp.y; m[Matrix4.M21] = basisUp.z; m[Matrix4.M31] = 0f
-            m[Matrix4.M02] = basisFwd.x; m[Matrix4.M12] = basisFwd.y; m[Matrix4.M22] = basisFwd.z; m[Matrix4.M32] = 0f
-            m[Matrix4.M03] = player.position.x; m[Matrix4.M13] = player.position.y; m[Matrix4.M23] = player.position.z; m[Matrix4.M33] = 1f
-        } else {
-            bodyTransform.setToTranslation(player.position).rotateRad(Vector3.Y, player.facingYaw)
-        }
+        // Lean organically forward into runs and sprints!
+        val forwardLean = (player.moveRatio * 0.16f).coerceIn(0f, 0.24f)
+        bodyTransform.setToTranslation(player.position)
+            .rotateRad(Vector3.Y, player.facingYaw)
+            .rotateRad(Vector3.X, forwardLean)
     }
 
-    private fun drawMesh(
+    private fun drawPart(
         mesh: Mesh,
         ox: Float, oy: Float, oz: Float,
         sx: Float, sy: Float, sz: Float,
@@ -196,18 +167,167 @@ class PlayerRenderer : Disposable {
             .scale(radius, halfLen, radius)
         bodyShader.setUniformMatrix("u_model", partTransform)
         bodyShader.setUniformf("u_color", r, g, b)
-        capsule.render(bodyShader, GL20.GL_TRIANGLES)
+        limbCapsule.render(bodyShader, GL20.GL_TRIANGLES)
     }
 
     override fun dispose() {
+        hood.dispose()
+        robe.dispose()
         sphere.dispose()
-        capsule.dispose()
+        limbCapsule.dispose()
         bodyShader.dispose()
         cloakMesh.dispose()
         cloakShader.dispose()
     }
 
     private companion object {
+        /**
+         * Sculpted draped rogue hood: pulls forward over the brow to conceal the face,
+         * tapers backward into a mysterious pointed cowl tail, and flares down onto the shoulders.
+         */
+        fun buildRogueHoodMesh(): Mesh {
+            val rings = 10
+            val slices = 16
+            val vCount = (rings + 1) * (slices + 1)
+            val verts = FloatArray(vCount * 6)
+            val idx = ShortArray(rings * slices * 6)
+            val pts = Array(rings + 1) { Array(slices + 1) { Vector3() } }
+
+            // Profile from collar base (r=0) up over crown (r=6) back to pointed cowl tip (r=10)
+            for (r in 0..rings) {
+                val t = r.toFloat() / rings
+                // Spine path of the hood: rises from neck, arches forward over brow, tapers to pointed tip behind head
+                val cy = when {
+                    t < 0.55f -> t / 0.55f * 0.30f
+                    else -> 0.30f + (t - 0.55f) / 0.45f * 0.08f
+                }
+                val cz = when {
+                    t < 0.45f -> 0.01f + sin(t / 0.45f * MathUtils.PI) * 0.04f
+                    else -> 0.01f - ((t - 0.45f) / 0.55f) * 0.30f
+                }
+                val radX = when {
+                    t < 0.25f -> MathUtils.lerp(0.26f, 0.22f, t / 0.25f)
+                    t < 0.65f -> MathUtils.lerp(0.22f, 0.16f, (t - 0.25f) / 0.40f)
+                    else -> MathUtils.lerp(0.16f, 0.015f, (t - 0.65f) / 0.35f)
+                }
+                val radZ = when {
+                    t < 0.25f -> MathUtils.lerp(0.24f, 0.25f, t / 0.25f)
+                    t < 0.65f -> MathUtils.lerp(0.25f, 0.20f, (t - 0.25f) / 0.40f)
+                    else -> MathUtils.lerp(0.20f, 0.02f, (t - 0.65f) / 0.35f)
+                }
+
+                for (s in 0..slices) {
+                    val theta = MathUtils.PI2 * s / slices // theta=0 is +X, pi/2 is +Z (front face)
+                    val cx = cos(theta) * radX
+                    var zz = sin(theta) * radZ
+                    var yy = cy
+                    // Pull the front brow lip forward & slightly down so it completely shrouds the face!
+                    val frontFactor = kotlin.math.max(0f, sin(theta))
+                    if (t in 0.15f..0.72f) {
+                        val brow = sin(((t - 0.15f) / 0.57f) * MathUtils.PI)
+                        zz += frontFactor * brow * 0.075f
+                        yy -= frontFactor * brow * 0.045f
+                    }
+                    // Organic fabric folds along the hood sides
+                    val fold = 1f + 0.05f * sin(theta * 5f + t * 4f)
+                    pts[r][s].set(cx * fold, yy, cz + zz * fold)
+                }
+            }
+
+            // Compute smooth normals & pack mesh
+            val e1 = Vector3(); val e2 = Vector3(); val n = Vector3()
+            var v = 0
+            for (r in 0..rings) {
+                for (s in 0..slices) {
+                    val p = pts[r][s]
+                    val rPrev = (r - 1).coerceAtLeast(0)
+                    val rNext = (r + 1).coerceAtMost(rings)
+                    val sPrev = (s - 1 + slices) % slices
+                    val sNext = (s + 1) % slices
+                    e1.set(pts[r][sNext]).sub(pts[r][sPrev])
+                    e2.set(pts[rNext][s]).sub(pts[rPrev][s])
+                    n.set(e2).crs(e1)
+                    if (n.len2() < 1e-6f) n.set(0f, 1f, 0f) else n.nor()
+                    verts[v++] = p.x; verts[v++] = p.y; verts[v++] = p.z
+                    verts[v++] = n.x; verts[v++] = n.y; verts[v++] = n.z
+                }
+            }
+
+            var ii = 0
+            val stride = slices + 1
+            for (r in 0 until rings) {
+                for (s in 0 until slices) {
+                    val a = (r * stride + s).toShort()
+                    val b = (a + 1).toShort()
+                    val c = ((r + 1) * stride + s).toShort()
+                    val d = (c + 1).toShort()
+                    idx[ii++] = a; idx[ii++] = c; idx[ii++] = b
+                    idx[ii++] = b; idx[ii++] = c; idx[ii++] = d
+                }
+            }
+            return Mesh(true, vCount, idx.size, VertexAttribute.Position(), VertexAttribute.Normal()).apply {
+                setVertices(verts)
+                setIndices(idx)
+            }
+        }
+
+        /** Draped conical traveling robe with subtle vertical cloth pleats (Y from -0.58 to +0.42). */
+        fun buildDrapedRobeMesh(): Mesh {
+            val rings = 8
+            val slices = 16
+            val vCount = (rings + 1) * (slices + 1)
+            val verts = FloatArray(vCount * 6)
+            val idx = ShortArray(rings * slices * 6)
+            val pts = Array(rings + 1) { Array(slices + 1) { Vector3() } }
+
+            for (r in 0..rings) {
+                val t = r.toFloat() / rings // 0 = hem, 1 = shoulders
+                val y = MathUtils.lerp(-0.56f, 0.42f, t)
+                val radX = MathUtils.lerp(0.32f, 0.22f, t) * (1f + 0.08f * sin(t * MathUtils.PI))
+                val radZ = MathUtils.lerp(0.28f, 0.18f, t) * (1f + 0.08f * sin(t * MathUtils.PI))
+                for (s in 0..slices) {
+                    val theta = MathUtils.PI2 * s / slices
+                    val pleat = 1f + (1f - t) * 0.075f * sin(theta * 6f)
+                    pts[r][s].set(cos(theta) * radX * pleat, y, sin(theta) * radZ * pleat)
+                }
+            }
+
+            val e1 = Vector3(); val e2 = Vector3(); val n = Vector3()
+            var v = 0
+            for (r in 0..rings) {
+                for (s in 0..slices) {
+                    val p = pts[r][s]
+                    val rPrev = (r - 1).coerceAtLeast(0)
+                    val rNext = (r + 1).coerceAtMost(rings)
+                    val sPrev = (s - 1 + slices) % slices
+                    val sNext = (s + 1) % slices
+                    e1.set(pts[r][sNext]).sub(pts[r][sPrev])
+                    e2.set(pts[rNext][s]).sub(pts[rPrev][s])
+                    n.set(e2).crs(e1)
+                    if (n.len2() < 1e-6f) n.set(0f, 1f, 0f) else n.nor()
+                    verts[v++] = p.x; verts[v++] = p.y; verts[v++] = p.z
+                    verts[v++] = n.x; verts[v++] = n.y; verts[v++] = n.z
+                }
+            }
+
+            var ii = 0
+            val stride = slices + 1
+            for (r in 0 until rings) {
+                for (s in 0 until slices) {
+                    val a = (r * stride + s).toShort()
+                    val b = (a + 1).toShort()
+                    val c = ((r + 1) * stride + s).toShort()
+                    val d = (c + 1).toShort()
+                    idx[ii++] = a; idx[ii++] = c; idx[ii++] = b
+                    idx[ii++] = b; idx[ii++] = c; idx[ii++] = d
+                }
+            }
+            return Mesh(true, vCount, idx.size, VertexAttribute.Position(), VertexAttribute.Normal()).apply {
+                setVertices(verts)
+                setIndices(idx)
+            }
+        }
+
         fun buildCloakMesh(): Mesh {
             val cols = CloakPhysics.COLS
             val rows = CloakPhysics.ROWS
@@ -233,7 +353,6 @@ class PlayerRenderer : Disposable {
             }
         }
 
-        /** Smooth unit sphere centered at origin (radius 1). */
         fun sphereMesh(rings: Int, slices: Int): Mesh {
             val vCount = (rings + 1) * (slices + 1)
             val verts = FloatArray(vCount * 6)
@@ -270,7 +389,6 @@ class PlayerRenderer : Disposable {
             }
         }
 
-        /** Smooth unit capsule spanning Y in [-1, 1] with radius 1 (scaled cleanly per limb). */
         fun capsuleMesh(slices: Int, capRings: Int): Mesh {
             val totalRings = capRings * 2 + 1
             val vCount = (totalRings + 1) * (slices + 1)
@@ -290,15 +408,10 @@ class PlayerRenderer : Disposable {
                 }
                 for (s in 0..slices) {
                     val theta = MathUtils.PI2 * s / slices
-                    val cx = cos(theta)
-                    val cz = sin(theta)
-                    verts[v++] = rad * cx
-                    verts[v++] = y
-                    verts[v++] = rad * cz
-                    val nLen = kotlin.math.sqrt(rad * rad + ny * ny).coerceAtLeast(1e-4f)
-                    verts[v++] = (rad * cx) / nLen
-                    verts[v++] = ny / nLen
-                    verts[v++] = (rad * cz) / nLen
+                    val cx = cos(theta); val cz = sin(theta)
+                    verts[v++] = rad * cx; verts[v++] = y; verts[v++] = rad * cz
+                    val nLen = sqrt(rad * rad + ny * ny).coerceAtLeast(1e-4f)
+                    verts[v++] = (rad * cx) / nLen; verts[v++] = ny / nLen; verts[v++] = (rad * cz) / nLen
                 }
             }
             val idx = ShortArray(totalRings * slices * 6)
@@ -348,13 +461,13 @@ out vec4 fragColor;
 ${Atmosphere.GLSL_FOG}
 
 void main() {
-    vec3 n = normalize(v_normal);
+    vec3 n = normalize(gl_FrontFacing ? v_normal : -v_normal);
     vec3 viewDir = normalize(u_camPos - v_world);
     float diff = max(dot(n, u_lightDir), 0.0);
     float sky = 0.5 + 0.5 * n.y;
-    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.5);
-    vec3 color = u_color * (diff * vec3(1.12, 0.96, 0.78) + sky * vec3(0.42, 0.48, 0.56));
-    color += vec3(0.28, 0.28, 0.30) * rim;
+    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.6);
+    vec3 color = u_color * (diff * vec3(1.05, 0.90, 0.74) + sky * vec3(0.36, 0.42, 0.50));
+    color += vec3(0.22, 0.22, 0.25) * rim * step(0.05, dot(u_color, vec3(1.0)));
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 0.9);
     fragColor = vec4(color, 1.0);
 }
@@ -389,32 +502,30 @@ out vec4 fragColor;
 ${Atmosphere.GLSL_FOG}
 
 void main() {
-    // Tattered wind-worn hem cutout along the bottom edge of the cloak.
-    float tear = 0.89 + 0.08 * sin(v_uv.x * 23.0 + 0.7) * cos(v_uv.x * 11.0 - 0.4) + 0.04 * sin(v_uv.x * 47.0);
+    // Tattered wind-worn hem cutout along the bottom edge of the rogue's cloak.
+    float tear = 0.88 + 0.08 * sin(v_uv.x * 23.0 + 0.7) * cos(v_uv.x * 11.0 - 0.4) + 0.04 * sin(v_uv.x * 47.0);
     if (v_uv.y > tear) discard;
 
     vec3 n = normalize(gl_FrontFacing ? v_normal : -v_normal);
     vec3 viewDir = normalize(u_camPos - v_world);
 
-    // Deep weathered burgundy-crimson cloth with warm gold-ochre ancient trim band near hem.
-    vec3 upperCloth = vec3(0.50, 0.125, 0.11);
-    vec3 hemDust = vec3(0.20, 0.16, 0.14);
-    vec3 base = mix(upperCloth, hemDust, smoothstep(0.55, 0.95, v_uv.y));
+    // Muted weathered charcoal-wine cloth darkening into storm-stained ash near the hem.
+    vec3 upperCloth = vec3(0.25, 0.08, 0.075);
+    vec3 hemDust = vec3(0.10, 0.095, 0.095);
+    vec3 base = mix(upperCloth, hemDust, smoothstep(0.50, 0.94, v_uv.y));
 
-    float trimBand = smoothstep(0.028, 0.0, abs(v_uv.y - 0.77)) * (0.55 + 0.45 * sin(v_uv.x * 48.0));
-    base = mix(base, vec3(0.68, 0.56, 0.38), trimBand * 0.75);
+    float trimBand = smoothstep(0.025, 0.0, abs(v_uv.y - 0.78)) * (0.55 + 0.45 * sin(v_uv.x * 48.0));
+    base = mix(base, vec3(0.46, 0.39, 0.28), trimBand * 0.65);
 
-    // Subtle fabric weave grain.
     float weave = 0.92 + 0.08 * sin(v_uv.x * 90.0) * sin(v_uv.y * 120.0);
     base *= weave;
 
-    // Wrap diffuse + cloth sheen rim lighting.
     float diff = max(dot(n, u_lightDir) * 0.7 + 0.3, 0.0);
     float sky = 0.5 + 0.5 * n.y;
-    float sheen = pow(1.0 - max(dot(n, viewDir), 0.0), 2.2);
+    float sheen = pow(1.0 - max(dot(n, viewDir), 0.0), 2.3);
 
-    vec3 color = base * (diff * vec3(1.12, 0.96, 0.78) + sky * vec3(0.40, 0.46, 0.54));
-    color += vec3(0.32, 0.22, 0.18) * sheen;
+    vec3 color = base * (diff * vec3(1.05, 0.90, 0.74) + sky * vec3(0.36, 0.42, 0.48));
+    color += vec3(0.22, 0.16, 0.15) * sheen;
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 0.9);
     fragColor = vec4(color, 1.0);
 }
