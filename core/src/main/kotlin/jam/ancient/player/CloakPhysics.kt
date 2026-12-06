@@ -79,7 +79,7 @@ class CloakPhysics {
             prev[c].set(pos[c])
         }
 
-        val windBase = 8.2f + 4.4f * sin(time * 1.45f) + 2.4f * cos(time * 3.1f)
+        val windBase = 3.8f + 2.4f * sin(time * 1.45f) + 1.4f * cos(time * 3.1f)
 
         for (r in 1 until ROWS) {
             val vFrac = r.toFloat() / (ROWS - 1)
@@ -92,11 +92,11 @@ class CloakPhysics {
                 val vz = (p.z - old.z) * DAMPING
                 old.set(p)
 
-                val flutter = sin(time * 6.0f + r * 0.75f + c * 1.15f) * (1.8f + 3.4f * vFrac)
-                val gust = windBase * (0.40f + 0.80f * vFrac)
-                val ax = Atmosphere.windDir.x * gust + flutter * 0.65f
-                val ay = -16.5f + Atmosphere.windDir.y * gust + cos(time * 4.5f + c * 0.9f) * 1.4f * vFrac
-                val az = Atmosphere.windDir.z * gust + flutter * 0.85f
+                val flutter = sin(time * 5.6f + r * 0.75f + c * 1.15f) * (1.4f + 2.6f * vFrac)
+                val gust = windBase * (0.35f + 0.75f * vFrac)
+                val ax = Atmosphere.windDir.x * gust + flutter * 0.55f
+                val ay = -19.5f + Atmosphere.windDir.y * gust + cos(time * 4.2f + c * 0.9f) * 1.1f * vFrac
+                val az = Atmosphere.windDir.z * gust + flutter * 0.70f
 
                 p.x += vx + ax * dt2
                 p.y += vy + ay * dt2

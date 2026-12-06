@@ -228,11 +228,14 @@ void main() {
     for (int i = 0; i < SAMPLES; i++) {
         coord -= delta;
         if (coord.x >= 0.0 && coord.x <= 1.0 && coord.y >= 0.0 && coord.y <= 1.0) {
+            // Smooth viewport edge taper prevents any horizontal cutoff band when the sun sits near/above top edge.
+            float edge = smoothstep(0.0, 0.09, coord.x) * smoothstep(1.0, 0.91, coord.x) *
+                         smoothstep(0.0, 0.09, coord.y) * smoothstep(1.0, 0.91, coord.y);
             vec3 s = texture(u_scene, coord).rgb;
             float luma = dot(s, vec3(0.2126, 0.7152, 0.0722));
             // Only bright overcast sky/sun pixels cast god rays (ignore dark silhouettes & red eyes).
             float notRedEye = 1.0 - smoothstep(0.25, 0.55, s.r - max(s.g, s.b) * 1.4);
-            float skyLight = smoothstep(0.54, 0.92, luma) * notRedEye;
+            float skyLight = smoothstep(0.54, 0.92, luma) * notRedEye * edge;
             accum += s * skyLight * weight;
         }
         weight *= decay;

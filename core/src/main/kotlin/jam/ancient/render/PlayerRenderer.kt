@@ -66,10 +66,10 @@ class PlayerRenderer : Disposable {
         val airborne = player.state == PlayerState.FREE && (player.velocity.y > 1.5f || player.airTime > 0.12f)
         val bob = if (!airborne) kotlin.math.abs(sin(player.animPhase)) * 0.045f * player.moveRatio else 0f
 
-        // Draped pleated dark traveler's robe & shoulder mantle
-        drawPart(robe, 0f, -0.02f + bob, 0f, 1f, 1f, 1f, 0f, 0.12f, 0.115f, 0.12f)
-        // Enveloping cowl mantle draped around shoulders & chest (matches cloak fabric)
-        drawPart(sphere, 0f, 0.37f + bob, 0.01f, 0.32f, 0.17f, 0.25f, 0f, 0.23f, 0.075f, 0.07f)
+        // Draped pleated dark burgundy-charcoal traveler's robe reaching cleanly to the boots
+        drawPart(robe, 0f, -0.02f + bob, 0f, 1f, 1f, 1f, 0f, 0.14f, 0.085f, 0.082f)
+        // Enveloping cowl mantle draped broadly around shoulders & upper back (seamlessly joins hood & cloak)
+        drawPart(sphere, 0f, 0.36f + bob, -0.01f, 0.34f, 0.19f, 0.27f, 0f, 0.23f, 0.075f, 0.07f)
 
         // Deep pointed rogue hood shrouding the entire head & face!
         Gdx.gl.glDisable(GL20.GL_CULL_FACE)
@@ -282,12 +282,12 @@ class PlayerRenderer : Disposable {
 
             for (r in 0..rings) {
                 val t = r.toFloat() / rings // 0 = hem, 1 = shoulders
-                val y = MathUtils.lerp(-0.56f, 0.42f, t)
-                val radX = MathUtils.lerp(0.32f, 0.22f, t) * (1f + 0.08f * sin(t * MathUtils.PI))
-                val radZ = MathUtils.lerp(0.28f, 0.18f, t) * (1f + 0.08f * sin(t * MathUtils.PI))
+                val y = MathUtils.lerp(-0.74f, 0.42f, t)
+                val radX = MathUtils.lerp(0.35f, 0.23f, t) * (1f + 0.07f * sin(t * MathUtils.PI))
+                val radZ = MathUtils.lerp(0.31f, 0.19f, t) * (1f + 0.07f * sin(t * MathUtils.PI))
                 for (s in 0..slices) {
                     val theta = MathUtils.PI2 * s / slices
-                    val pleat = 1f + (1f - t) * 0.075f * sin(theta * 6f)
+                    val pleat = 1f + (1f - t) * 0.10f * sin(theta * 7f)
                     pts[r][s].set(cos(theta) * radX * pleat, y, sin(theta) * radZ * pleat)
                 }
             }

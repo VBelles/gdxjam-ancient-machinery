@@ -148,26 +148,25 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
                     ledgeData[lo++] = 0f // ledgeMode = crisp flat platform / eye / core
                 }
 
-                // Grow wind-swaying dark mossy fur & hanging vines on stone ridges, shoulders, and back.
-                if (mat == Material.STONE && fo + 8 <= furData.size) {
+                // Grow wind-swaying dark mossy fur & hanging vines only on upper body (shoulders, back, chest, arms).
+                val onUpperBody = part.bone in 1..5 || part.bone == 9 || part.bone == 10
+                if (mat == Material.STONE && onUpperBody && fo + 8 <= furData.size) {
                     val topExposed = part[x, y + 1, z] == Material.EMPTY
                     val backExposed = part[x, y, z - 1] == Material.EMPTY
-                    val onUpper = part.bone in 1..5 || part.bone == 9 || part.bone == 10
                     val chance = when {
-                        topExposed -> 0.42f
-                        backExposed && onUpper -> 0.22f
-                        onUpper -> 0.08f
-                        else -> 0.04f
+                        topExposed -> 0.45f
+                        backExposed -> 0.24f
+                        else -> 0.06f
                     }
                     if (seed < chance) {
                         furData[fo++] = p.x
                         furData[fo++] = p.y + (if (topExposed) part.cell * 0.45f else 0f)
                         furData[fo++] = p.z + (if (backExposed) -part.cell * 0.45f else 0f)
                         furData[fo++] = part.bone.toFloat()
-                        furData[fo++] = 0.72f + (seed / chance) * 0.65f
+                        furData[fo++] = 0.72f + (seed / chance) * 0.60f
                         furData[fo++] = seed * MathUtils.PI2 * 7f
                         furData[fo++] = seed
-                        furData[fo++] = if (topExposed) 1.05f + seed * 0.95f else 1.35f + seed * 1.15f
+                        furData[fo++] = if (topExposed) 1.05f + seed * 0.90f else 1.30f + seed * 1.10f
                     }
                 }
             }
@@ -261,7 +260,8 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
         for (i in 0..1) {
             val pos = if (i == 0) eyePos0 else eyePos1
             val dist = camera.position.dst(pos)
-            val size = 5.2f + (dist * 0.055f).coerceIn(0f, 8.5f)
+            // Keep each eye halo tight enough that both dark-red eyes stay sharply distinct even from far away.
+            val size = 2.0f + (dist * 0.022f).coerceIn(0f, 3.2f)
             eyeShader.setUniformf("u_center", pos.x + headFwd.x * 0.55f, pos.y + headFwd.y * 0.55f, pos.z + headFwd.z * 0.55f)
             eyeShader.setUniformf("u_size", size)
             eyeQuad.render(eyeShader, GL20.GL_TRIANGLES)
@@ -600,16 +600,16 @@ out vec4 fragColor;
 ${Atmosphere.GLSL_FOG}
 
 void main() {
-    vec3 rootCol = vec3(0.08, 0.088, 0.075);
-    vec3 mossTip = mix(vec3(0.145, 0.18, 0.125), vec3(0.20, 0.185, 0.135), fract(v_seed * 9.3));
+    vec3 rootCol = vec3(0.065, 0.075, 0.062);
+    vec3 mossTip = mix(vec3(0.12, 0.155, 0.105), vec3(0.16, 0.15, 0.11), fract(v_seed * 9.3));
     vec3 base = mix(rootCol, mossTip, v_tip);
 
     vec3 n = normalize(gl_FrontFacing ? v_normal : -v_normal);
     float diff = max(dot(n, u_lightDir) * 0.65 + 0.35, 0.0);
     vec3 viewDir = normalize(v_world - u_camPos);
-    float rim = pow(max(dot(viewDir, u_lightDir), 0.0), 3.0) * v_tip * 0.45;
+    float rim = pow(max(dot(viewDir, u_lightDir), 0.0), 3.5) * v_tip * 0.25;
 
-    vec3 color = base * (diff * vec3(1.06, 0.88, 0.72) + vec3(0.28, 0.34, 0.40)) + vec3(0.32, 0.26, 0.18) * rim;
+    vec3 color = base * (diff * vec3(1.02, 0.86, 0.70) + vec3(0.26, 0.31, 0.37)) + vec3(0.24, 0.20, 0.14) * rim;
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);
 }
@@ -642,12 +642,12 @@ void main() {
     if (r > 1.0) discard;
     float pulse = 0.88 + 0.16 * sin(u_time * 2.1);
 
-    float core = exp(-r * r * 26.0);
-    float halo = exp(-r * r * 4.5) * 0.65;
-    float streak = exp(-abs(v_uv.y) * 14.0) * exp(-abs(v_uv.x) * 2.6) * 0.45;
+    float core = exp(-r * r * 38.0);
+    float halo = exp(-r * r * 7.5) * 0.52;
+    float streak = exp(-abs(v_uv.y) * 18.0) * exp(-abs(v_uv.x) * 3.6) * 0.35;
 
     float intensity = (core + halo + streak) * pulse * u_facing;
-    vec3 col = mix(vec3(0.55, 0.02, 0.01), vec3(1.0, 0.22, 0.12), core);
+    vec3 col = mix(vec3(0.48, 0.01, 0.006), vec3(1.0, 0.10, 0.04), core);
     fragColor = vec4(col, clamp(intensity, 0.0, 1.0));
 }
 """

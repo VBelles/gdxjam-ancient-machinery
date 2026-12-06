@@ -126,10 +126,10 @@ class Colossus(seed: Long) {
         paintTopCore(headPart, crownY + 0.1f, radius = 1.25f)
         weakPointLocal.set(0f, crownY + 0.6f, 0f)
 
-        // Recessed menacing red eyes beneath the overhanging brow
+        // Recessed menacing red eyes spaced cleanly apart beneath the overhanging brow
         val eyeY = ((headSize * 1.12f - headPart.origin.y) / cell).toInt().coerceIn(2, headPart.sy - 3)
-        val leftEyeX = headPart.sx / 2 - 2
-        val rightEyeX = headPart.sx / 2 + 1
+        val leftEyeX = (headPart.sx / 2 - 3).coerceAtLeast(1)
+        val rightEyeX = (headPart.sx / 2 + 2).coerceAtMost(headPart.sx - 2)
         paintSurface(headPart, leftEyeX, eyeY, front = true, radius = 0, material = Material.EYE)
         paintSurface(headPart, rightEyeX, eyeY, front = true, radius = 0, material = Material.EYE)
         recordEyeLocal(headPart, leftEyeX, eyeY, eyeLocal[0])
