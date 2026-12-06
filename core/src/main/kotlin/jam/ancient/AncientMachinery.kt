@@ -71,8 +71,8 @@ class AncientMachinery : ApplicationAdapter() {
 
     private var orbitYaw = 0f
     private var orbitPitch = 0.06f
-    private var playerDistance = 13.5f
-    private var overviewDistance = 88f
+    private var playerDistance = 14.5f
+    private var overviewDistance = 108f
     private val smoothTarget = Vector3()
     private val desiredTarget = Vector3()
     private var cameraShake = 0f
@@ -238,13 +238,13 @@ class AncientMachinery : ApplicationAdapter() {
         // Update world systems before player so floating platforms & colossus bones have zero lag.
         colossus.update(dt)
         if (colossus.justStepped) {
-            stepBurstPos.set(colossus.stepOrigin).add(0f, 0.45f, 0f)
-            debris.burst(stepBurstPos, count = 14, baseSpeed = 8.5f, emberRatio = 0.08f, scaleMul = 0.72f)
+            stepBurstPos.set(colossus.stepOrigin).add(0f, 0.55f, 0f)
+            debris.burst(stepBurstPos, count = 16, baseSpeed = 9.0f, emberRatio = 0.06f, scaleMul = 0.85f)
             val dist = camera.position.dst(colossus.stepOrigin)
-            val prox = (1f - dist / 90f).coerceIn(0f, 1f)
-            cameraShake = max(cameraShake, 0.52f * prox * prox)
+            val prox = (1f - dist / 115f).coerceIn(0f, 1f)
+            cameraShake = max(cameraShake, 0.36f * prox * prox)
         }
-        floatingPlatforms.update(time, colossus.position, colossus.heading)
+        floatingPlatforms.update(time, colossus.position, colossus.heading, colossus.stepAge, colossus.stepStrength)
         if (lockedTarget != null && (!lockedTarget!!.alive || lockedTarget!!.pos.dst(player.position) > 34f)) {
             lockedTarget = if (rightButtonHeld || lockToggled) sentinels.findLockTarget(player.position, camera.direction) else null
             if (lockedTarget == null) lockToggled = false
@@ -276,7 +276,7 @@ class AncientMachinery : ApplicationAdapter() {
         groundRenderer.render(camera, colossus.position, time)
         groundDetail.render(camera, colossus.position, time)
         ruinsRenderer.render(camera, colossus.position, time)
-        floatingRenderer.render(camera, floatingPlatforms, colossus.position, time)
+        floatingRenderer.render(camera, floatingPlatforms, colossus, time)
         colossusRenderer.render(camera, time)
         combatRenderer.render(camera, sentinels, debris, lockedTarget, time)
         playerRenderer.render(camera, player, time)
@@ -350,12 +350,12 @@ class AncientMachinery : ApplicationAdapter() {
             }
             "close_leg" -> {
                 overviewCamera = false
-                val px = colossus.position.x + sinH * 14f + cosH * 10f
-                val pz = colossus.position.z + cosH * 14f - sinH * 10f
+                val px = colossus.position.x + sinH * 19f + cosH * 13f
+                val pz = colossus.position.z + cosH * 19f - sinH * 13f
                 setPlayerPos(px, null, pz)
                 orbitYaw = colossus.heading + 0.65f
                 orbitPitch = 0.14f
-                playerDistance = 11f
+                playerDistance = 13f
             }
             "rogue" -> {
                 overviewCamera = false
@@ -367,13 +367,13 @@ class AncientMachinery : ApplicationAdapter() {
                 overviewCamera = true
                 orbitYaw = colossus.heading + 0.55f
                 orbitPitch = 0.18f
-                overviewDistance = 78f
+                overviewDistance = 98f
             }
             "back" -> {
                 overviewCamera = true
                 orbitYaw = colossus.heading + MathUtils.PI + 0.35f
                 orbitPitch = 0.22f
-                overviewDistance = 68f
+                overviewDistance = 88f
             }
             "head" -> {
                 val wp = Vector3()
@@ -574,16 +574,17 @@ class AncientMachinery : ApplicationAdapter() {
         computeDesiredTarget(desiredTarget)
         val alpha = 1f - exp(-14f * dt)
         smoothTarget.lerp(desiredTarget, alpha)
-        cameraShake = max(0f, cameraShake * exp(-7.5f * dt) - 0.004f * dt)
+        cameraShake = max(0f, cameraShake * exp(-3.4f * dt) - 0.002f * dt)
         applyCameraTransform()
     }
 
     private fun applyCameraTransform() {
         val dist = if (overviewCamera) overviewDistance else playerDistance
         val horiz = dist * cos(orbitPitch)
-        val shakeX = if (cameraShake > 0.002f) sin(time * 49f) * cameraShake * 0.55f else 0f
-        val shakeY = if (cameraShake > 0.002f) cos(time * 63f) * cameraShake * 0.45f else 0f
-        val shakeZ = if (cameraShake > 0.002f) sin(time * 55f + 1.3f) * cameraShake * 0.55f else 0f
+        // Slow, deep low-frequency ground tremor (no fast comical jitter).
+        val shakeX = if (cameraShake > 0.002f) sin(time * 10.5f) * cameraShake * 0.38f else 0f
+        val shakeY = if (cameraShake > 0.002f) (cos(time * 12.5f) - 0.35f) * cameraShake * 0.45f else 0f
+        val shakeZ = if (cameraShake > 0.002f) sin(time * 9.2f + 1.1f) * cameraShake * 0.38f else 0f
         val camX = smoothTarget.x + horiz * sin(orbitYaw) + shakeX
         val camZ = smoothTarget.z + horiz * cos(orbitYaw) + shakeZ
         val minY = Terrain.height(camX, camZ) + 1.15f

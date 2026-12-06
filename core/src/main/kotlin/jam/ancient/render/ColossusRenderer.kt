@@ -78,21 +78,21 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
         rebuild()
     }
 
-    /** Places huge exposed turning bronze clockwork gears inside the ~48m colossus' joints & torso. */
+    /** Places huge exposed turning bronze clockwork gears inside the ~64m colossus' joints & torso. */
     private fun buildJointGears() {
         val specs = arrayOf(
             // bone, lx, ly, lz, radius, speed, axisMode (0=Z face, 1=X side)
-            floatArrayOf(1f, 0f, 3.0f, 3.8f, 3.4f, 0.36f, 0f),     // spine front clockwork
-            floatArrayOf(1f, 0f, 3.2f, -3.8f, 3.8f, -0.30f, 0f),   // spine back clockwork
-            floatArrayOf(2f, 0f, 4.4f, -5.2f, 4.4f, 0.24f, 0f),    // upper back giant gear
-            floatArrayOf(4f, 1.0f, -0.2f, 0f, 3.1f, 0.42f, 1f),    // left shoulder gear
-            floatArrayOf(9f, -1.0f, -0.2f, 0f, 3.1f, -0.42f, 1f),  // right shoulder gear
-            floatArrayOf(5f, 0.8f, 0f, 0f, 2.3f, -0.58f, 1f),      // left elbow gear
-            floatArrayOf(10f, -0.8f, 0f, 0f, 2.3f, 0.58f, 1f),     // right elbow gear
-            floatArrayOf(7f, 1.1f, 0f, 0f, 2.7f, 0.48f, 1f),       // left knee gear
-            floatArrayOf(12f, -1.1f, 0f, 0f, 2.7f, -0.48f, 1f),    // right knee gear
-            floatArrayOf(8f, 0.8f, 0.2f, 0f, 2.0f, -0.65f, 1f),    // left ankle gear
-            floatArrayOf(13f, -0.8f, 0.2f, 0f, 2.0f, 0.65f, 1f),   // right ankle gear
+            floatArrayOf(1f, 0f, 4.0f, 5.0f, 4.5f, 0.28f, 0f),     // spine front clockwork
+            floatArrayOf(1f, 0f, 4.2f, -5.0f, 5.0f, -0.24f, 0f),   // spine back clockwork
+            floatArrayOf(2f, 0f, 5.8f, -6.8f, 5.8f, 0.19f, 0f),    // upper back giant gear
+            floatArrayOf(4f, 1.3f, -0.3f, 0f, 4.1f, 0.32f, 1f),    // left shoulder gear
+            floatArrayOf(9f, -1.3f, -0.3f, 0f, 4.1f, -0.32f, 1f),  // right shoulder gear
+            floatArrayOf(5f, 1.1f, 0f, 0f, 3.0f, -0.44f, 1f),      // left elbow gear
+            floatArrayOf(10f, -1.1f, 0f, 0f, 3.0f, 0.44f, 1f),     // right elbow gear
+            floatArrayOf(7f, 1.4f, 0f, 0f, 3.6f, 0.38f, 1f),       // left knee gear
+            floatArrayOf(12f, -1.4f, 0f, 0f, 3.6f, -0.38f, 1f),    // right knee gear
+            floatArrayOf(8f, 1.1f, 0.3f, 0f, 2.7f, -0.50f, 1f),    // left ankle gear
+            floatArrayOf(13f, -1.1f, 0.3f, 0f, 2.7f, 0.50f, 1f),   // right ankle gear
         )
         gearCount = specs.size
         gearMesh.enableInstancedRendering(
@@ -210,6 +210,7 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
         shader.setUniformMatrix4fv("u_bones[0]", boneMatrices, 0, bones.size * 16)
         shader.setUniformf("u_cell", colossus.cell)
         shader.setUniformf("u_time", time)
+        shader.setUniformf("u_gaitPhase", colossus.gaitPhase)
         shader.setUniformf("u_stepInfo", colossus.stepOrigin.x, colossus.stepOrigin.y, colossus.stepOrigin.z, colossus.stepAge)
         shader.setUniformf("u_stepStrength", colossus.stepStrength)
         shader.setUniform4fv("u_hitPos[0]", hitPosUniform, 0, hitPosUniform.size)
@@ -227,6 +228,8 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
             gearShader.setUniformMatrix("u_projView", camera.combined)
             gearShader.setUniformMatrix4fv("u_bones[0]", boneMatrices, 0, bones.size * 16)
             gearShader.setUniformf("u_time", time)
+            gearShader.setUniformf("u_stepInfo", colossus.stepOrigin.x, colossus.stepOrigin.y, colossus.stepOrigin.z, colossus.stepAge)
+            gearShader.setUniformf("u_stepStrength", colossus.stepStrength)
             gearShader.setUniformf("u_camPos", camera.position)
             gearShader.setUniformf("u_lightDir", Atmosphere.lightDir)
             gearShader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
@@ -281,7 +284,7 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
             val pos = if (i == 0) eyePos0 else eyePos1
             val dist = camera.position.dst(pos)
             // Keep each eye halo tight enough that both dark-red eyes stay sharply distinct even from far away.
-            val size = 2.0f + (dist * 0.022f).coerceIn(0f, 3.2f)
+            val size = 2.6f + (dist * 0.024f).coerceIn(0f, 3.8f)
             eyeShader.setUniformf("u_center", pos.x + headFwd.x * 0.55f, pos.y + headFwd.y * 0.55f, pos.z + headFwd.z * 0.55f)
             eyeShader.setUniformf("u_size", size)
             eyeQuad.render(eyeShader, GL20.GL_TRIANGLES)
@@ -379,6 +382,7 @@ uniform mat4 u_projView;
 uniform mat4 u_bones[$MAX_BONES];
 uniform float u_cell;
 uniform float u_time;
+uniform float u_gaitPhase;
 uniform vec4 u_stepInfo;
 uniform float u_stepStrength;
 uniform vec4 u_hitPos[${Colossus.MAX_HITS}];
@@ -420,59 +424,63 @@ void main() {
         : vec3(0.0);
 
     vec3 worldCenter = (bone * vec4(a_inst0.xyz, 1.0)).xyz;
-    vec3 boneRadial = normalize(boneRot * vec3(a_inst0.x, a_inst0.y * 0.14, a_inst0.z) + vec3(0.0001, 0.02, 0.0));
+    vec3 boneRadial = normalize(boneRot * vec3(a_inst0.x, a_inst0.y * 0.12, a_inst0.z) + vec3(0.0001, 0.02, 0.0));
     vec3 randDir = normalize(vec3(h1 - 0.5, h2 - 0.42, h3 - 0.5) + vec3(0.001));
-    vec3 spreadDir = normalize(mix(boneRadial, randDir, 0.42));
+    // Ledges/rings shift coherently with the bone's tectonic swell; loose rocks add gentle organic variance.
+    vec3 spreadDir = normalize(mix(boneRadial, randDir, isRock ? 0.34 : 0.08));
 
-    // 1. Living breathing micro-tension: blocks feel magnetically held together, not dead static geometry.
-    float breath = isRock ? (0.042 * sin(u_time * 1.45 + worldCenter.y * 0.18 + seed * 6.283)) : 0.0;
-    vec3 disp = spreadDir * breath;
+    // 1. Slow monumental gait-synced breathing: the giant's stone plates slowly expand & settle with each stride.
+    float strideBreath = 0.5 + 0.5 * sin(u_gaitPhase * 2.0 - worldCenter.y * 0.065);
+    float slowDrift = sin(u_time * 0.85 + worldCenter.y * 0.11 + worldCenter.x * 0.07 + seed * 1.4);
+    float baseSwell = (0.09 * strideBreath + 0.045 * slowDrift) * (isRock ? 1.0 : 0.72);
+    vec3 disp = spreadDir * baseSwell;
     float energy = 0.0;
     float tumble = 0.0;
 
-    // 2. Heavy footstep shockwave: every stride sends a shaking, spreading wave up through the stones
-    // before they magnetically pull back together!
+    // 2. Slow, heavy tectonic footstep swell: no fast buzzing — stones & ledges smoothly part like
+    // breathing rock plates as weight ripples up from the planted foot, then drift slowly back together.
     float stepAge = u_stepInfo.w;
-    if (stepAge < 1.85 && u_stepStrength > 0.001) {
+    if (stepAge < 3.4 && u_stepStrength > 0.001) {
         float dStep = length(worldCenter - u_stepInfo.xyz);
-        float waveFront = stepAge * 34.0;
+        float waveFront = stepAge * 16.5;
         float waveDelta = dStep - waveFront;
-        float waveBell = exp(-waveDelta * waveDelta * 0.016) * exp(-stepAge * 1.35);
-        float bodyJar = exp(-stepAge * 3.4) / (1.0 + dStep * 0.05);
-        float stepAmp = (waveBell * 0.64 + bodyJar * 0.38) * u_stepStrength * (isRock ? 1.0 : 0.26);
-        float rattle = sin(u_time * 44.0 + seed * 57.0) * 0.28;
-        float settle = 1.0 + 0.18 * sin(stepAge * 17.0 - dStep * 0.22);
-        disp += spreadDir * (stepAmp * settle) + randDir * (stepAmp * rattle);
-        disp.y += stepAmp * 0.20 * (0.4 + h2);
-        energy += clamp(stepAmp * 0.38, 0.0, 0.26);
-        tumble += stepAmp * 0.80;
+        // Wide, stately traveling swell + smooth lingering gravitational compression
+        float waveBell = exp(-waveDelta * waveDelta * 0.0045) * exp(-stepAge * 0.55);
+        float weightHeave = sin(min(stepAge * 2.2, 3.14159)) * exp(-stepAge * 0.95) / (1.0 + dStep * 0.032);
+        // Smooth organic modulation across space so adjacent blocks & bronze ledges heave together naturally.
+        float organicMod = 0.78 + 0.22 * sin(worldCenter.x * 0.22 + worldCenter.y * 0.18 + u_time * 1.6 + seed * 1.2);
+        float structScale = isRock ? 1.0 : 0.82;
+        float stepAmp = (waveBell * 0.72 + weightHeave * 0.44) * u_stepStrength * organicMod * structScale;
+        disp += spreadDir * stepAmp;
+        disp.y -= stepAmp * 0.16 * exp(-stepAge * 1.4); // slight heavy downward sag before rising back
+        energy += clamp(stepAmp * 0.30, 0.0, 0.24);
+        tumble += stepAmp * (isRock ? 0.36 : 0.08);
     }
 
-    // 3. Invulnerable body deflection ripples: slashing the colossus blasts nearby stones outward
-    // in a swirling crater before ancient magnetic force pulls them right back into place!
+    // 3. Invulnerable body deflection ripples: slashing the colossus parts nearby stones heavily outward
+    // in a slow magnetic swell before pulling them inexorably back into place!
     for (int k = 0; k < ${Colossus.MAX_HITS}; k++) {
         float hAge = u_hitPos[k].w;
         float hStr = u_hitDir[k].w;
-        if (hAge < 1.4 && hStr > 0.001) {
+        if (hAge < 1.85 && hStr > 0.001) {
             vec3 fromHit = worldCenter - u_hitPos[k].xyz;
             float hDist = length(fromHit);
-            float falloff = exp(-hDist * hDist / 38.0);
-            float localT = max(0.0, hAge - hDist * 0.014);
-            float burst = 1.0 - exp(-localT * 32.0);
-            float reform = exp(-localT * 3.0) * (0.86 + 0.14 * cos(localT * 18.0));
-            float hitAmp = burst * reform * falloff * hStr * (isRock ? 2.20 : 0.80);
-            vec3 radialOut = normalize(fromHit + randDir * 0.9 + u_hitDir[k].xyz * 0.65);
-            vec3 hitDir = normalize(mix(radialOut, u_hitDir[k].xyz, 0.38));
-            float hitRattle = sin(u_time * 52.0 + seed * 83.0) * 0.22;
-            disp += hitDir * hitAmp + randDir * (hitAmp * hitRattle);
-            energy += clamp(hitAmp * 0.36, 0.0, 0.65);
-            tumble += hitAmp * 1.35;
+            float falloff = exp(-hDist * hDist / 56.0);
+            float localT = max(0.0, hAge - hDist * 0.022);
+            float burst = 1.0 - exp(-localT * 14.0);
+            float reform = exp(-localT * 1.95) * (0.92 + 0.08 * cos(localT * 7.5));
+            float hitAmp = burst * reform * falloff * hStr * (isRock ? 2.45 : 1.35);
+            vec3 radialOut = normalize(fromHit + randDir * (isRock ? 0.75 : 0.25) + u_hitDir[k].xyz * 0.65);
+            vec3 hitDir = normalize(mix(radialOut, u_hitDir[k].xyz, 0.40));
+            disp += hitDir * hitAmp;
+            energy += clamp(hitAmp * 0.30, 0.0, 0.60);
+            tumble += hitAmp * (isRock ? 0.75 : 0.16);
         }
     }
 
     if (tumble > 0.002) {
-        float tc = min(tumble, 2.2);
-        rot = smallRot(tc * (h1 - 0.5) * 2.2, tc * (h2 - 0.5) * 2.2, tc * (h3 - 0.5) * 2.2) * rot;
+        float tc = min(tumble, 1.45);
+        rot = smallRot(tc * (h1 - 0.5) * 1.5, tc * (h2 - 0.5) * 1.5, tc * (h3 - 0.5) * 1.5) * rot;
     }
 
     vec3 localPos = a_inst0.xyz + jitter + rot * (a_position * scale);
@@ -593,6 +601,8 @@ in vec4 a_inst1;
 uniform mat4 u_projView;
 uniform mat4 u_bones[$MAX_BONES];
 uniform float u_time;
+uniform vec4 u_stepInfo;
+uniform float u_stepStrength;
 out vec3 v_normal;
 out vec3 v_world;
 out float v_phase;
@@ -609,6 +619,14 @@ void main() {
         n = vec3(n.z, n.y, -n.x);
     }
     vec4 world = bone * vec4(a_inst0.xyz + p * rad, 1.0);
+    float stepAge = u_stepInfo.w;
+    if (stepAge < 3.4 && u_stepStrength > 0.001) {
+        float dStep = length(world.xyz - u_stepInfo.xyz);
+        float wd = dStep - stepAge * 16.5;
+        float swell = exp(-wd * wd * 0.0045) * exp(-stepAge * 0.55) * u_stepStrength;
+        vec3 outDir = normalize(mat3(bone) * vec3(a_inst0.x, 0.05, a_inst0.z) + vec3(0.001, 0.01, 0.0));
+        world.xyz += outDir * (swell * 0.45);
+    }
     v_world = world.xyz;
     v_normal = normalize(mat3(bone) * n);
     v_phase = a_inst1.w;
@@ -674,11 +692,12 @@ void main() {
     world.xyz += u_wind * (a_tip * a_tip * (0.34 + 0.22 * flutter));
 
     float stepAge = u_stepInfo.w;
-    if (stepAge < 1.85 && u_stepStrength > 0.001) {
+    if (stepAge < 3.4 && u_stepStrength > 0.001) {
         float dStep = length(world.xyz - u_stepInfo.xyz);
-        float wd = dStep - stepAge * 34.0;
-        float shake = (exp(-wd * wd * 0.013) * exp(-stepAge * 1.25)) * u_stepStrength;
-        world.xyz += vec3(sin(u_time * 40.0 + a_inst1.z * 50.0), 0.45, cos(u_time * 37.0 + a_inst1.z * 31.0)) * (shake * 0.45 * (0.3 + a_tip));
+        float wd = dStep - stepAge * 16.5;
+        float swell = exp(-wd * wd * 0.0045) * exp(-stepAge * 0.55) * u_stepStrength;
+        vec3 outDir = normalize(mat3(bone) * vec3(a_inst0.x, 0.1, a_inst0.z) + vec3(0.001, 0.02, 0.0));
+        world.xyz += outDir * (swell * 0.65) + vec3(0.0, -swell * 0.18 * a_tip, 0.0);
     }
 
     v_world = world.xyz;

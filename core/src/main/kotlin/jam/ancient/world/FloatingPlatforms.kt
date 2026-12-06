@@ -39,17 +39,38 @@ class FloatingPlatform(
         private set
     private var initialized = false
 
-    fun update(time: Float, colossusPos: Vector3, colossusHeading: Float, orbitAngleOffset: Float) {
+    fun update(
+        time: Float,
+        colossusPos: Vector3,
+        colossusHeading: Float,
+        orbitAngleOffset: Float,
+        stepAge: Float,
+        stepStrength: Float,
+    ) {
         if (initialized) {
             prevX = x; prevY = y; prevZ = z
         }
         val ang = colossusHeading + baseAngle + orbitAngleOffset
         yaw = ang
-        x = colossusPos.x + sin(ang) * orbitRadius
-        z = colossusPos.z + cos(ang) * orbitRadius
+
+        // Slow, stately gravitational swell when the colossus plants a foot: platforms breathe outward
+        // and slightly downward/upward in unison with the giant's living stone field.
+        var stepRad = 0f
+        var stepLift = 0f
+        if (stepAge < 3.4f && stepStrength > 0.001f) {
+            val waveFront = stepAge * 16.5f
+            val wd = heightOffset - waveFront
+            val swell = kotlin.math.exp(-wd * wd * 0.0045f) * kotlin.math.exp(-stepAge * 0.55f) * stepStrength
+            stepRad = swell * 0.72f
+            stepLift = -swell * 0.28f
+        }
+
+        val r = orbitRadius + stepRad
+        x = colossusPos.x + sin(ang) * r
+        z = colossusPos.z + cos(ang) * r
         // Keep even the lowest entry tier cleanly above local ground dunes.
         val minAboveGround = Terrain.height(x, z) + 1.9f
-        val targetY = colossusPos.y + heightOffset + sin(time * 0.95f + phase) * bobAmp
+        val targetY = colossusPos.y + heightOffset + sin(time * 0.72f + phase) * bobAmp + stepLift
         y = if (targetY < minAboveGround) minAboveGround else targetY
         if (!initialized) {
             prevX = x; prevY = y; prevZ = z
@@ -59,8 +80,8 @@ class FloatingPlatform(
 }
 
 /**
- * Orbital ring/helix of levitating ancient machinery slabs following the colossus around
- * the valley, rising from ground-jump height (~2.3m) all the way up to shoulder/head height (~45m).
+ * Orbital ring/helix of levitating ancient monolith slabs woven into the ~64m colossus'
+ * mystical energy field, rising from ground-jump height (~2.4m) up to shoulder/head height (~57.5m).
  */
 class FloatingPlatforms {
     val active = mutableListOf<FloatingPlatform>()
@@ -71,42 +92,50 @@ class FloatingPlatforms {
 
     private fun buildOrbitRing() {
         active.clear()
-        val steps = 16
+        val steps = 20
         for (i in 0 until steps) {
-            val t = i.toFloat() / (steps - 1) // 0 at ankle -> 1 at head/shoulder launch deck
-            // Helical path spiraling around the colossus' body: wide clear of legs and swinging arms (~19.8m),
-            // then curving closer (~16m) above shoulder height for the final leap onto the head sanctum.
-            val baseAngle = 0.25f + i * 0.40f
-            val upperCurve = MathUtils.clamp((t - 0.72f) / 0.28f, 0f, 1f)
-            val orbitR = MathUtils.lerp(19.8f, 16.2f, upperCurve * upperCurve) + sin(i * 1.15f) * 0.65f
-            val height = 2.3f + i * 2.82f // reaches ~44.6m (right beside shoulder battlements & head!)
+            val t = i.toFloat() / (steps - 1) // 0 at ankle -> 1 at shoulder/head launch deck
+            // Contour-hugging spiral woven cleanly inside the 64m giant's mystical aura:
+            // clear of striding legs (~22.8m), arcing outside the huge forearms/shoulders (~26.8m),
+            // then tucking closely beside the crown battlements (~21.2m) for the final leap!
+            val baseAngle = 0.20f + i * 0.36f
+            val armBulge = sin(t * MathUtils.PI)
+            val topTuck = MathUtils.clamp((t - 0.78f) / 0.22f, 0f, 1f)
+            val orbitR = 22.8f + armBulge * 4.2f - topTuck * topTuck * 2.2f + sin(i * 1.15f) * 0.65f
+            val height = 2.4f + i * 2.90f // reaches ~57.5m (right beside the 64m giant's shoulders & horned head!)
             val isKeyDeck = i == 0 || i == steps / 2 || i == steps - 1
             val platRadius = when {
-                i == 0 -> 3.8f
-                i == steps - 1 -> 4.5f
-                isKeyDeck -> 3.9f
-                else -> 3.15f
+                i == 0 -> 3.9f
+                i == steps - 1 -> 4.6f
+                isKeyDeck -> 3.95f
+                else -> 3.25f
             }
-            val spin = (if (i % 2 == 0) 0.45f else -0.45f) * (0.85f + (i % 3) * 0.14f)
+            val spin = (if (i % 2 == 0) 0.32f else -0.32f) * (0.85f + (i % 3) * 0.14f)
             active += FloatingPlatform(
                 tier = i,
                 baseAngle = baseAngle,
                 orbitRadius = orbitR,
                 heightOffset = height,
                 radius = platRadius,
-                thickness = if (isKeyDeck) 1.15f else 0.92f,
-                phase = i * 0.65f,
-                bobAmp = 0.20f,
+                thickness = if (isKeyDeck) 1.30f else 1.05f,
+                phase = i * 0.62f,
+                bobAmp = 0.22f,
                 spinSpeed = spin,
             )
         }
     }
 
-    fun update(time: Float, colossusPos: Vector3, colossusHeading: Float) {
-        // Gentle majestic orbit around the giant (~0.065 rad/s -> ~1.1 m/s tangential, effortless to platform!)
-        val orbitOffset = time * 0.065f
+    fun update(
+        time: Float,
+        colossusPos: Vector3,
+        colossusHeading: Float,
+        stepAge: Float = 99f,
+        stepStrength: Float = 0f,
+    ) {
+        // Slow majestic orbit around the 64m titan (~0.048 rad/s -> ~1.0 m/s tangential, steady to platform!)
+        val orbitOffset = time * 0.048f
         for (p in active) {
-            p.update(time, colossusPos, colossusHeading, orbitOffset)
+            p.update(time, colossusPos, colossusHeading, orbitOffset, stepAge, stepStrength)
         }
     }
 

@@ -5,24 +5,27 @@ import com.badlogic.gdx.graphics.Camera
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.VertexAttribute
 import com.badlogic.gdx.graphics.VertexAttributes.Usage
-import com.badlogic.gdx.math.Vector3
+import com.badlogic.gdx.math.MathUtils
+import com.badlogic.gdx.math.RandomXS128
 import com.badlogic.gdx.utils.Disposable
+import jam.ancient.colossus.Colossus
 import jam.ancient.world.FloatingPlatforms
 
 /**
- * Instanced renderer for the levitating ancient machinery platforms:
- * - Carved octagonal/12-sided stone platform slabs with bronze rims
- * - Spinning horizontal bronze cogwheel rings beneath each slab
- * - Faint glowing ancient ember core under each slab so ascending paths read through the mist
+ * Instanced renderer for the colossus' levitating ancient monolith platforms AND its
+ * surrounding mystical floating stone/obelisk/mote aura field so the platforms read
+ * seamlessly as part of the giant's own ancient gravitational body.
  */
 class FloatingPlatformRenderer : Disposable {
     private val slabMesh = cylinderMesh(12)
     private val gearMesh = gearMesh(12)
     private val coreMesh = organicRockMesh()
+    private val auraMesh = organicRockMesh()
 
     private val slabShader = shader(SLAB_VERTEX, SLAB_FRAGMENT)
     private val gearShader = shader(GEAR_VERTEX, GEAR_FRAGMENT)
     private val coreShader = shader(CORE_VERTEX, CORE_FRAGMENT)
+    private val auraShader = shader(AURA_VERTEX, AURA_FRAGMENT)
 
     private val instData = FloatArray(MAX_PLATFORMS * 8)
     private var count = 0
@@ -35,9 +38,83 @@ class FloatingPlatformRenderer : Disposable {
                 VertexAttribute(Usage.Generic, 4, "a_inst1"), // thickness, yaw, spinSpeed, phase
             )
         }
+        buildMysticalAuraField()
     }
 
-    fun render(camera: Camera, platforms: FloatingPlatforms, colossusPos: Vector3, time: Float) {
+    /** Generates ~220 orbiting stone fragments, vertical monolith shards & faint arcane motes around the 64m titan. */
+    private fun buildMysticalAuraField() {
+        auraMesh.enableInstancedRendering(
+            true, AURA_COUNT,
+            VertexAttribute(Usage.Generic, 4, "a_inst0"), // baseAngle, orbitRadius, heightOffset, scaleXZ
+            VertexAttribute(Usage.Generic, 4, "a_inst1"), // scaleY, orbitSpeed, seed, kind (0=rock, 1=monolith, 2=mote)
+        )
+        val rnd = RandomXS128(90125L)
+        val data = FloatArray(AURA_COUNT * 8)
+        var o = 0
+        for (i in 0 until AURA_COUNT) {
+            val roll = rnd.nextFloat()
+            val kind = when {
+                roll < 0.62f -> 0f // orbiting stone fragment
+                roll < 0.86f -> 1f // slender floating upright rune monolith shard
+                else -> 2f         // tiny rising glowing ember/arcane mote
+            }
+            val heightFrac = rnd.nextFloat()
+            val heightOffset = when (kind) {
+                0f -> 2.5f + heightFrac * 62f
+                1f -> 14f + heightFrac * 52f // monoliths cluster around torso, shoulders & crown
+                else -> 3f + heightFrac * 66f
+            }
+            val bodyCurve = kotlin.math.sin(heightFrac * MathUtils.PI)
+            val orbitR = when (kind) {
+                0f -> 18.0f + bodyCurve * 7.5f + rnd.nextFloat() * 11.5f
+                1f -> 19.5f + bodyCurve * 6.5f + rnd.nextFloat() * 12.5f
+                else -> 16.0f + bodyCurve * 6.5f + rnd.nextFloat() * 14.0f
+            }
+            val scaleXZ = when (kind) {
+                0f -> 0.55f + rnd.nextFloat() * 1.45f
+                1f -> 0.36f + rnd.nextFloat() * 0.52f
+                else -> 0.16f + rnd.nextFloat() * 0.18f
+            }
+            val scaleY = when (kind) {
+                0f -> scaleXZ * (0.65f + rnd.nextFloat() * 0.70f)
+                1f -> 2.6f + rnd.nextFloat() * 3.8f
+                else -> scaleXZ * 1.25f
+            }
+            val baseAngle = rnd.nextFloat() * MathUtils.PI2
+            val orbitSpeed = (if (i % 3 == 0) -1f else 1f) * when (kind) {
+                0f -> 0.032f + rnd.nextFloat() * 0.045f
+                1f -> 0.022f + rnd.nextFloat() * 0.028f
+                else -> 0.055f + rnd.nextFloat() * 0.065f
+            }
+            data[o++] = baseAngle
+            data[o++] = orbitR
+            data[o++] = heightOffset
+            data[o++] = scaleXZ
+            data[o++] = scaleY
+            data[o++] = orbitSpeed
+            data[o++] = rnd.nextFloat()
+            data[o++] = kind
+        }
+        auraMesh.setInstanceData(data, 0, o)
+    }
+
+    fun render(camera: Camera, platforms: FloatingPlatforms, colossus: Colossus, time: Float) {
+        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
+        Gdx.gl.glEnable(GL20.GL_CULL_FACE)
+
+        // 0. Mystical floating stone, monolith & arcane mote aura enveloping the colossus
+        auraShader.bind()
+        auraShader.setUniformMatrix("u_projView", camera.combined)
+        auraShader.setUniformf("u_colossusPos", colossus.position)
+        auraShader.setUniformf("u_colossusHeading", colossus.heading)
+        auraShader.setUniformf("u_stepInfo", colossus.stepOrigin.x, colossus.stepOrigin.y, colossus.stepOrigin.z, colossus.stepAge)
+        auraShader.setUniformf("u_stepStrength", colossus.stepStrength)
+        auraShader.setUniformf("u_camPos", camera.position)
+        auraShader.setUniformf("u_lightDir", Atmosphere.lightDir)
+        auraShader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
+        auraShader.setUniformf("u_time", time)
+        auraMesh.render(auraShader, GL20.GL_TRIANGLES)
+
         val list = platforms.active
         count = list.size.coerceAtMost(MAX_PLATFORMS)
         if (count == 0) return
@@ -58,10 +135,7 @@ class FloatingPlatformRenderer : Disposable {
         gearMesh.setInstanceData(instData, 0, o)
         coreMesh.setInstanceData(instData, 0, o)
 
-        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
-        Gdx.gl.glEnable(GL20.GL_CULL_FACE)
-
-        // 1. Floating stone & bronze platform slabs
+        // 1. Floating weathered monolith stone & bronze platform slabs
         slabShader.bind()
         slabShader.setUniformMatrix("u_projView", camera.combined)
         slabShader.setUniformf("u_camPos", camera.position)
@@ -70,7 +144,7 @@ class FloatingPlatformRenderer : Disposable {
         slabShader.setUniformf("u_time", time)
         slabMesh.render(slabShader, GL20.GL_TRIANGLES)
 
-        // 2. Spinning bronze gear ring beneath every slab
+        // 2. Slowly turning tarnished bronze gear ring beneath every slab
         gearShader.bind()
         gearShader.setUniformMatrix("u_projView", camera.combined)
         gearShader.setUniformf("u_camPos", camera.position)
@@ -79,7 +153,7 @@ class FloatingPlatformRenderer : Disposable {
         gearShader.setUniformf("u_time", time)
         gearMesh.render(gearShader, GL20.GL_TRIANGLES)
 
-        // 3. Levitating ember core suspended under the spinning gear
+        // 3. Subtle levitating ancient ember crystal suspended under each slab
         coreShader.bind()
         coreShader.setUniformMatrix("u_projView", camera.combined)
         coreShader.setUniformf("u_camPos", camera.position)
@@ -93,13 +167,131 @@ class FloatingPlatformRenderer : Disposable {
         slabMesh.dispose()
         gearMesh.dispose()
         coreMesh.dispose()
+        auraMesh.dispose()
         slabShader.dispose()
         gearShader.dispose()
         coreShader.dispose()
+        auraShader.dispose()
     }
 
     private companion object {
         const val MAX_PLATFORMS = 160
+        const val AURA_COUNT = 220
+
+        val AURA_VERTEX = """
+in vec3 a_position;
+in vec3 a_normal;
+in vec4 a_inst0;
+in vec4 a_inst1;
+uniform mat4 u_projView;
+uniform vec3 u_colossusPos;
+uniform float u_colossusHeading;
+uniform vec4 u_stepInfo;
+uniform float u_stepStrength;
+uniform float u_time;
+out vec3 v_normal;
+out vec3 v_world;
+out float v_seed;
+out float v_kind;
+out float v_swell;
+
+mat3 rotEuler(float rx, float ry, float rz) {
+    float cx = cos(rx), sx = sin(rx);
+    float cy = cos(ry), sy = sin(ry);
+    float cz = cos(rz), sz = sin(rz);
+    return mat3(cy, 0.0, sy, 0.0, 1.0, 0.0, -sy, 0.0, cy) *
+           mat3(1.0, 0.0, 0.0, 0.0, cx, -sx, 0.0, sx, cx) *
+           mat3(cz, -sz, 0.0, sz, cz, 0.0, 0.0, 0.0, 1.0);
+}
+
+void main() {
+    float baseAngle = a_inst0.x;
+    float orbitR = a_inst0.y;
+    float heightOff = a_inst0.z;
+    float sXZ = a_inst0.w;
+    float sY = a_inst1.x;
+    float speed = a_inst1.y;
+    float seed = a_inst1.z;
+    float kind = a_inst1.w;
+
+    float ang = u_colossusHeading + baseAngle + u_time * speed;
+    float bob = sin(u_time * (0.45 + seed * 0.45) + seed * 6.283) * (kind > 1.5 ? 1.8 : 0.85);
+    float rise = kind > 1.5 ? mod(u_time * (1.2 + seed * 1.4) + heightOff, 64.0) + 2.5 : (heightOff + bob);
+
+    // Slow organic gravitational swell synced to the colossus' footsteps!
+    float stepAge = u_stepInfo.w;
+    float swell = 0.0;
+    if (stepAge < 3.4 && u_stepStrength > 0.001) {
+        float wd = rise - stepAge * 16.5;
+        swell = exp(-wd * wd * 0.0045) * exp(-stepAge * 0.55) * u_stepStrength;
+    }
+
+    float r = orbitR + swell * (kind > 1.5 ? 1.6 : 1.15);
+    vec3 center = u_colossusPos + vec3(sin(ang) * r, rise - swell * 0.35, cos(ang) * r);
+
+    // Monoliths hover mostly upright with stately lean; rocks slowly tumble; motes spin gently.
+    mat3 rot = (kind > 0.5 && kind < 1.5)
+        ? rotEuler(sin(u_time * 0.25 + seed * 6.0) * 0.14, ang + u_time * 0.18 + seed * 6.28, cos(u_time * 0.22 + seed * 4.0) * 0.12)
+        : rotEuler(u_time * (0.14 + seed * 0.20) + seed * 6.28, u_time * (0.18 + seed * 0.16) + seed * 3.1, seed * 6.28);
+
+    vec3 world = center + rot * (a_position * vec3(sXZ, sY, sXZ));
+    v_world = world;
+    v_normal = normalize(rot * a_normal);
+    v_seed = seed;
+    v_kind = kind;
+    v_swell = swell;
+    gl_Position = u_projView * vec4(world, 1.0);
+}
+"""
+
+        val AURA_FRAGMENT = """
+in vec3 v_normal;
+in vec3 v_world;
+in float v_seed;
+in float v_kind;
+in float v_swell;
+uniform vec3 u_camPos;
+uniform vec3 u_lightDir;
+uniform vec3 u_fog;
+uniform float u_time;
+out vec4 fragColor;
+
+${Atmosphere.GLSL_FOG}
+
+void main() {
+    if (v_kind > 1.5) {
+        // Subtle mystical glowing ember/arcane dust motes drifting in the colossus' aura
+        float pulse = 0.65 + 0.35 * sin(u_time * 2.2 + v_seed * 12.56);
+        vec3 col = mix(vec3(1.15, 0.36, 0.10), vec3(1.55, 0.18, 0.07), v_seed) * pulse;
+        col = applyVolumetricFog(col, v_world, u_camPos, u_lightDir, u_fog, u_time, 0.24);
+        fragColor = vec4(col, 1.0);
+        return;
+    }
+
+    vec3 n = normalize(v_normal);
+    vec3 viewDir = normalize(u_camPos - v_world);
+    vec3 stone = mix(vec3(0.175, 0.18, 0.19), vec3(0.21, 0.19, 0.165), v_seed);
+    // Upright monolith shards carry faint tarnished bronze bands & dark moss
+    if (v_kind > 0.5) {
+        float band = smoothstep(0.65, 0.92, sin(v_world.y * 1.4 + v_seed * 10.0));
+        stone = mix(stone, vec3(0.24, 0.185, 0.135), band * 0.45);
+    }
+    float moss = smoothstep(0.50, 0.90, n.y) * 0.45;
+    stone = mix(stone, vec3(0.13, 0.165, 0.115), moss);
+
+    float diff = max(dot(n, u_lightDir), 0.0);
+    float sky = 0.5 + 0.5 * n.y;
+    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.8);
+
+    vec3 color = stone * (diff * vec3(1.04, 0.88, 0.72) + sky * vec3(0.30, 0.36, 0.44));
+    color += vec3(0.22, 0.24, 0.28) * rim * 0.65;
+    // Whisper of ancient mystical rim glint when the giant's footstep swell washes past!
+    color += vec3(0.72, 0.22, 0.08) * rim * (0.12 + v_swell * 0.48);
+
+    color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
+    fragColor = vec4(color, 1.0);
+}
+"""
 
         val SLAB_VERTEX = """
 in vec3 a_position;
@@ -116,8 +308,12 @@ void main() {
     float yaw = a_inst1.y;
     float cy = cos(yaw), sy = sin(yaw);
     mat3 rotY = mat3(cy, 0.0, sy, 0.0, 1.0, 0.0, -sy, 0.0, cy);
-    // Taper underside slightly like an ancient floating altar pedestal.
-    float taper = mix(0.76, 1.0, a_position.y + 0.5);
+    // Solid carved ancient stone altar slab with gentle organic taper & chiseled stone edge.
+    float topMask = smoothstep(-0.45, 0.45, a_position.y);
+    float radLen = length(a_position.xz);
+    float ang = radLen > 0.001 ? atan(a_position.z, a_position.x) : 0.0;
+    float crag = 1.0 + 0.05 * sin(ang * 5.0 + a_inst1.w * 2.1) + 0.03 * cos(ang * 3.0 - a_inst1.w);
+    float taper = mix(0.74, 1.0, topMask) * crag;
     vec3 p = vec3(a_position.x * a_inst0.w * taper, a_position.y * a_inst1.x, a_position.z * a_inst0.w * taper);
     vec3 world = a_inst0.xyz + rotY * p;
     v_world = world;
@@ -145,22 +341,25 @@ void main() {
     vec3 n = normalize(v_normal);
     vec3 viewDir = normalize(u_camPos - v_world);
     float r = length(v_local.xz);
-    // Carved dark stone center with concentric antique bronze rim ring on the top deck.
-    vec3 stone = vec3(0.20, 0.195, 0.185) * (0.88 + 0.18 * sin(r * 12.0 + v_phase));
-    vec3 bronze = vec3(0.32, 0.235, 0.15);
-    float rimRing = smoothstep(0.72, 0.80, r) * smoothstep(0.4, 0.9, n.y);
-    float innerRing = smoothstep(0.06, 0.0, abs(r - 0.42)) * smoothstep(0.4, 0.9, n.y);
-    vec3 base = mix(stone, bronze, clamp(rimRing + innerRing * 0.7, 0.0, 1.0));
-    base = mix(base, vec3(0.145, 0.18, 0.125), smoothstep(0.55, 0.9, n.y) * (1.0 - rimRing) * 0.28);
+    // Weathered dark colossus stone with subtle tarnished bronze rim & faint ancient rune ring.
+    vec3 stone = vec3(0.18, 0.18, 0.185) * (0.86 + 0.18 * sin(r * 10.0 + v_phase) * cos(v_local.x * 7.0));
+    vec3 bronze = vec3(0.245, 0.19, 0.135);
+    float topMask = smoothstep(0.45, 0.90, n.y);
+    float rimRing = smoothstep(0.76, 0.86, r) * topMask;
+    float runeRing = smoothstep(0.05, 0.0, abs(r - 0.48)) * topMask;
+    vec3 base = mix(stone, bronze, clamp(rimRing * 0.78 + runeRing * 0.45, 0.0, 1.0));
+    base = mix(base, vec3(0.135, 0.17, 0.12), topMask * (1.0 - rimRing) * 0.34);
 
     float diff = max(dot(n, u_lightDir), 0.0);
     float sky = 0.5 + 0.5 * n.y;
     vec3 halfVec = normalize(u_lightDir + viewDir);
-    float spec = pow(max(dot(n, halfVec), 0.0), 20.0) * (0.08 + 0.35 * rimRing);
+    float spec = pow(max(dot(n, halfVec), 0.0), 18.0) * (0.06 + 0.24 * rimRing);
     float fresnel = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * 0.20;
+    float runeGlow = runeRing * (0.24 + 0.10 * sin(u_time * 1.6 + v_phase));
 
-    vec3 color = base * (diff * vec3(1.06, 0.90, 0.74) + sky * vec3(0.32, 0.38, 0.45));
-    color += vec3(0.88, 0.74, 0.56) * spec + vec3(0.20, 0.21, 0.24) * fresnel;
+    vec3 color = base * (diff * vec3(1.04, 0.88, 0.72) + sky * vec3(0.30, 0.36, 0.44));
+    color += vec3(0.84, 0.70, 0.54) * spec + vec3(0.20, 0.21, 0.24) * fresnel;
+    color += vec3(0.85, 0.26, 0.09) * runeGlow;
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);
 }
@@ -185,8 +384,8 @@ void main() {
     vec3 pRot = vec3(pFlat.x * ca - pFlat.z * sa, pFlat.y, pFlat.x * sa + pFlat.z * ca);
     vec3 nRot = vec3(nFlat.x * ca - nFlat.z * sa, nFlat.y, nFlat.x * sa + nFlat.z * ca);
 
-    float rad = a_inst0.w * 0.88;
-    vec3 world = a_inst0.xyz + vec3(0.0, -a_inst1.x * 0.62, 0.0) + pRot * vec3(rad, 1.05, rad);
+    float rad = a_inst0.w * 0.72;
+    vec3 world = a_inst0.xyz + vec3(0.0, -a_inst1.x * 0.68, 0.0) + pRot * vec3(rad, 0.95, rad);
     v_world = world;
     v_normal = normalize(nRot);
     gl_Position = u_projView * vec4(world, 1.0);
@@ -207,13 +406,13 @@ ${Atmosphere.GLSL_FOG}
 void main() {
     vec3 n = normalize(v_normal);
     vec3 viewDir = normalize(u_camPos - v_world);
-    vec3 bronze = mix(vec3(0.32, 0.23, 0.145), vec3(0.17, 0.23, 0.21), 0.3);
+    vec3 bronze = mix(vec3(0.25, 0.19, 0.13), vec3(0.15, 0.20, 0.185), 0.35);
     float diff = max(dot(n, u_lightDir), 0.0);
     float sky = 0.5 + 0.5 * n.y;
     vec3 halfVec = normalize(u_lightDir + viewDir);
-    float spec = pow(max(dot(n, halfVec), 0.0), 22.0) * 0.42;
+    float spec = pow(max(dot(n, halfVec), 0.0), 22.0) * 0.34;
 
-    vec3 color = bronze * (diff * vec3(1.06, 0.90, 0.74) + sky * vec3(0.30, 0.36, 0.44)) + vec3(0.90, 0.76, 0.56) * spec;
+    vec3 color = bronze * (diff * vec3(1.04, 0.88, 0.72) + sky * vec3(0.30, 0.36, 0.44)) + vec3(0.84, 0.70, 0.54) * spec;
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);
 }
@@ -230,10 +429,10 @@ out vec3 v_world;
 out float v_phase;
 
 void main() {
-    float ang = u_time * 1.4 + a_inst1.w;
+    float ang = u_time * 0.9 + a_inst1.w;
     float ca = cos(ang), sa = sin(ang);
     vec3 p = vec3(a_position.x * ca - a_position.z * sa, a_position.y, a_position.x * sa + a_position.z * ca);
-    vec3 world = a_inst0.xyz + vec3(0.0, -a_inst1.x * 1.15, 0.0) + p * 0.95;
+    vec3 world = a_inst0.xyz + vec3(0.0, -a_inst1.x * 1.10, 0.0) + p * 0.82;
     v_world = world;
     v_phase = a_inst1.w;
     gl_Position = u_projView * vec4(world, 1.0);
@@ -252,10 +451,10 @@ out vec4 fragColor;
 ${Atmosphere.GLSL_FOG}
 
 void main() {
-    float pulse = 0.80 + 0.26 * sin(u_time * 2.2 + v_phase);
-    // Warm ancient amber-crimson levitation core visible through the valley fog.
-    vec3 color = vec3(1.55, 0.48, 0.14) * pulse;
-    color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 0.32);
+    float pulse = 0.80 + 0.22 * sin(u_time * 1.6 + v_phase);
+    // Deep ancient crimson-amber levitation heart matching the colossus' mystical energy.
+    vec3 color = vec3(1.25, 0.34, 0.10) * pulse;
+    color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 0.30);
     fragColor = vec4(color, 1.0);
 }
 """

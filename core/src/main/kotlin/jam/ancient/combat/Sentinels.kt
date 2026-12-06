@@ -85,7 +85,7 @@ class SentinelManager(private val debris: DebrisSystem) {
         if (!colossusGuardiansSpawned && platforms.active.isNotEmpty()) {
             colossusGuardiansSpawned = true
             // Spawn 3 guardian sentinels patrolling the orbiting colossus platforms!
-            for (tier in intArrayOf(4, 9, 14)) {
+            for (tier in intArrayOf(5, 11, 17)) {
                 val p = platforms.active.getOrNull(tier) ?: continue
                 sentinels += Sentinel(nextId++, Vector3(p.x, p.y + 2.6f, p.z), tier * 0.27f, platformTier = tier)
             }

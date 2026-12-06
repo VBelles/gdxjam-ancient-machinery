@@ -123,8 +123,8 @@ class Player {
         jumpBuffer = 0f
         val sinH = MathUtils.sin(colossus.heading)
         val cosH = MathUtils.cos(colossus.heading)
-        val px = colossus.position.x + sinH * 44f + cosH * 8f
-        val pz = colossus.position.z + cosH * 44f - sinH * 8f
+        val px = colossus.position.x + sinH * 58f + cosH * 10f
+        val pz = colossus.position.z + cosH * 58f - sinH * 10f
         position.set(px, Terrain.height(px, pz) + HALF_HEIGHT, pz)
         facingYaw = atan2(colossus.position.x - position.x, colossus.position.z - position.z)
         worldNormal.set(Vector3.Y)
