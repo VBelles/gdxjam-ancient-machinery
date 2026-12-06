@@ -39,6 +39,8 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
     private val eyeShader = shader(EYE_VERTEX, EYE_FRAGMENT)
 
     private val boneMatrices = FloatArray(MAX_BONES * 16)
+    private val hitPosUniform = FloatArray(Colossus.MAX_HITS * 4)
+    private val hitDirUniform = FloatArray(Colossus.MAX_HITS * 4)
     private val maxCells = colossus.parts.sumOf { it.cells.size }
     private val rockData = FloatArray(maxCells * FLOATS)
     private val ledgeData = FloatArray(maxCells * FLOATS)
@@ -190,12 +192,28 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
 
+        for (i in 0 until Colossus.MAX_HITS) {
+            val o = i * 4
+            hitPosUniform[o] = colossus.hitPos[i].x
+            hitPosUniform[o + 1] = colossus.hitPos[i].y
+            hitPosUniform[o + 2] = colossus.hitPos[i].z
+            hitPosUniform[o + 3] = colossus.hitAge[i]
+            hitDirUniform[o] = colossus.hitDir[i].x
+            hitDirUniform[o + 1] = colossus.hitDir[i].y
+            hitDirUniform[o + 2] = colossus.hitDir[i].z
+            hitDirUniform[o + 3] = colossus.hitStrength[i]
+        }
+
         // 1. Sculpted organic rock anatomy + flat bronze platform terraces & glowing weak point
         shader.bind()
         shader.setUniformMatrix("u_projView", camera.combined)
         shader.setUniformMatrix4fv("u_bones[0]", boneMatrices, 0, bones.size * 16)
         shader.setUniformf("u_cell", colossus.cell)
         shader.setUniformf("u_time", time)
+        shader.setUniformf("u_stepInfo", colossus.stepOrigin.x, colossus.stepOrigin.y, colossus.stepOrigin.z, colossus.stepAge)
+        shader.setUniformf("u_stepStrength", colossus.stepStrength)
+        shader.setUniform4fv("u_hitPos[0]", hitPosUniform, 0, hitPosUniform.size)
+        shader.setUniform4fv("u_hitDir[0]", hitDirUniform, 0, hitDirUniform.size)
         shader.setUniformf("u_camPos", camera.position)
         shader.setUniformf("u_lightDir", Atmosphere.lightDir)
         shader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
@@ -222,6 +240,8 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
             furShader.setUniformMatrix("u_projView", camera.combined)
             furShader.setUniformMatrix4fv("u_bones[0]", boneMatrices, 0, bones.size * 16)
             furShader.setUniformf("u_time", time)
+            furShader.setUniformf("u_stepInfo", colossus.stepOrigin.x, colossus.stepOrigin.y, colossus.stepOrigin.z, colossus.stepAge)
+            furShader.setUniformf("u_stepStrength", colossus.stepStrength)
             furShader.setUniformf("u_camPos", camera.position)
             furShader.setUniformf("u_wind", Atmosphere.windDir)
             furShader.setUniformf("u_lightDir", Atmosphere.lightDir)
@@ -358,9 +378,15 @@ in vec4 a_inst1;
 uniform mat4 u_projView;
 uniform mat4 u_bones[$MAX_BONES];
 uniform float u_cell;
+uniform float u_time;
+uniform vec4 u_stepInfo;
+uniform float u_stepStrength;
+uniform vec4 u_hitPos[${Colossus.MAX_HITS}];
+uniform vec4 u_hitDir[${Colossus.MAX_HITS}];
 out vec3 v_normal;
 out vec3 v_world;
 out vec3 v_local;
+out float v_energy;
 flat out vec3 v_mat;
 
 mat3 smallRot(float rx, float ry, float rz) {
@@ -374,6 +400,7 @@ mat3 smallRot(float rx, float ry, float rz) {
 
 void main() {
     mat4 bone = u_bones[int(a_inst0.w + 0.5)];
+    mat3 boneRot = mat3(bone);
     float seed = a_inst1.y;
     bool isRock = a_inst1.w > 0.5;
 
@@ -392,11 +419,70 @@ void main() {
         ? (vec3(h1, h2, h3) - 0.5) * (u_cell * 0.12)
         : vec3(0.0);
 
+    vec3 worldCenter = (bone * vec4(a_inst0.xyz, 1.0)).xyz;
+    vec3 boneRadial = normalize(boneRot * vec3(a_inst0.x, a_inst0.y * 0.14, a_inst0.z) + vec3(0.0001, 0.02, 0.0));
+    vec3 randDir = normalize(vec3(h1 - 0.5, h2 - 0.42, h3 - 0.5) + vec3(0.001));
+    vec3 spreadDir = normalize(mix(boneRadial, randDir, 0.42));
+
+    // 1. Living breathing micro-tension: blocks feel magnetically held together, not dead static geometry.
+    float breath = isRock ? (0.042 * sin(u_time * 1.45 + worldCenter.y * 0.18 + seed * 6.283)) : 0.0;
+    vec3 disp = spreadDir * breath;
+    float energy = 0.0;
+    float tumble = 0.0;
+
+    // 2. Heavy footstep shockwave: every stride sends a shaking, spreading wave up through the stones
+    // before they magnetically pull back together!
+    float stepAge = u_stepInfo.w;
+    if (stepAge < 1.85 && u_stepStrength > 0.001) {
+        float dStep = length(worldCenter - u_stepInfo.xyz);
+        float waveFront = stepAge * 34.0;
+        float waveDelta = dStep - waveFront;
+        float waveBell = exp(-waveDelta * waveDelta * 0.016) * exp(-stepAge * 1.35);
+        float bodyJar = exp(-stepAge * 3.4) / (1.0 + dStep * 0.05);
+        float stepAmp = (waveBell * 0.64 + bodyJar * 0.38) * u_stepStrength * (isRock ? 1.0 : 0.26);
+        float rattle = sin(u_time * 44.0 + seed * 57.0) * 0.28;
+        float settle = 1.0 + 0.18 * sin(stepAge * 17.0 - dStep * 0.22);
+        disp += spreadDir * (stepAmp * settle) + randDir * (stepAmp * rattle);
+        disp.y += stepAmp * 0.20 * (0.4 + h2);
+        energy += clamp(stepAmp * 0.38, 0.0, 0.26);
+        tumble += stepAmp * 0.80;
+    }
+
+    // 3. Invulnerable body deflection ripples: slashing the colossus blasts nearby stones outward
+    // in a swirling crater before ancient magnetic force pulls them right back into place!
+    for (int k = 0; k < ${Colossus.MAX_HITS}; k++) {
+        float hAge = u_hitPos[k].w;
+        float hStr = u_hitDir[k].w;
+        if (hAge < 1.4 && hStr > 0.001) {
+            vec3 fromHit = worldCenter - u_hitPos[k].xyz;
+            float hDist = length(fromHit);
+            float falloff = exp(-hDist * hDist / 38.0);
+            float localT = max(0.0, hAge - hDist * 0.014);
+            float burst = 1.0 - exp(-localT * 32.0);
+            float reform = exp(-localT * 3.0) * (0.86 + 0.14 * cos(localT * 18.0));
+            float hitAmp = burst * reform * falloff * hStr * (isRock ? 2.20 : 0.80);
+            vec3 radialOut = normalize(fromHit + randDir * 0.9 + u_hitDir[k].xyz * 0.65);
+            vec3 hitDir = normalize(mix(radialOut, u_hitDir[k].xyz, 0.38));
+            float hitRattle = sin(u_time * 52.0 + seed * 83.0) * 0.22;
+            disp += hitDir * hitAmp + randDir * (hitAmp * hitRattle);
+            energy += clamp(hitAmp * 0.36, 0.0, 0.65);
+            tumble += hitAmp * 1.35;
+        }
+    }
+
+    if (tumble > 0.002) {
+        float tc = min(tumble, 2.2);
+        rot = smallRot(tc * (h1 - 0.5) * 2.2, tc * (h2 - 0.5) * 2.2, tc * (h3 - 0.5) * 2.2) * rot;
+    }
+
     vec3 localPos = a_inst0.xyz + jitter + rot * (a_position * scale);
     vec4 world = bone * vec4(localPos, 1.0);
-    v_normal = normalize(mat3(bone) * (rot * a_normal));
+    world.xyz += disp;
+
+    v_normal = normalize(boneRot * (rot * a_normal));
     v_world = world.xyz;
     v_local = a_position;
+    v_energy = energy;
     v_mat = a_inst1.xyz;
     gl_Position = u_projView * world;
 }
@@ -406,6 +492,7 @@ void main() {
 in vec3 v_normal;
 in vec3 v_world;
 in vec3 v_local;
+in float v_energy;
 flat in vec3 v_mat;
 uniform vec3 u_camPos;
 uniform vec3 u_lightDir;
@@ -474,6 +561,12 @@ void main() {
     float eyeAtten = 1.0 / (1.0 + eyeDist * eyeDist * 0.12);
     float eyeDot = max(dot(n, toEye / max(eyeDist, 0.001)), 0.0);
     color += vec3(1.15, 0.06, 0.03) * eyeAtten * (0.38 + 0.62 * eyeDot);
+
+    // Subtle dark-ember rim glint in the crevices as stones momentarily spread apart and magnetically rejoin.
+    if (v_energy > 0.01) {
+        float seamMask = 0.14 + 0.72 * rim * rim + 0.35 * (1.0 - voxelAO);
+        color += vec3(0.82, 0.24, 0.08) * v_energy * seamMask * 0.55;
+    }
 
     float fogScale = 1.0;
     if (material > ${Material.EYE - 0.5f}) {
@@ -560,6 +653,8 @@ uniform mat4 u_projView;
 uniform mat4 u_bones[$MAX_BONES];
 uniform vec3 u_wind;
 uniform float u_time;
+uniform vec4 u_stepInfo;
+uniform float u_stepStrength;
 out vec3 v_normal;
 out vec3 v_world;
 out float v_tip;
@@ -577,6 +672,14 @@ void main() {
     float flutter = sin(u_time * 3.4 + world.x * 0.5 + world.y * 0.4 + a_inst1.z * 6.28)
         + 0.45 * cos(u_time * 6.8 + world.z * 0.7);
     world.xyz += u_wind * (a_tip * a_tip * (0.34 + 0.22 * flutter));
+
+    float stepAge = u_stepInfo.w;
+    if (stepAge < 1.85 && u_stepStrength > 0.001) {
+        float dStep = length(world.xyz - u_stepInfo.xyz);
+        float wd = dStep - stepAge * 34.0;
+        float shake = (exp(-wd * wd * 0.013) * exp(-stepAge * 1.25)) * u_stepStrength;
+        world.xyz += vec3(sin(u_time * 40.0 + a_inst1.z * 50.0), 0.45, cos(u_time * 37.0 + a_inst1.z * 31.0)) * (shake * 0.45 * (0.3 + a_tip));
+    }
 
     v_world = world.xyz;
     v_normal = normalize(mat3(bone) * (rotY * a_normal));

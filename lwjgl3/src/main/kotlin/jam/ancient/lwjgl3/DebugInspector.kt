@@ -73,6 +73,8 @@ class DebugInspector(private val game: AncientMachinery, port: Int = DEFAULT_POR
                 game.setColossusControl(
                     walking = q["walking"]?.toBooleanStrictOrNull(),
                     newSeed = q["seed"]?.toLongOrNull(),
+                    triggerStep = q["step"]?.toBooleanStrictOrNull(),
+                    triggerHit = q["hit"]?.toBooleanStrictOrNull(),
                 )
                 game.stateJson()
             }

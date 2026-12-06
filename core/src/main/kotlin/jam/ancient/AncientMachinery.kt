@@ -75,6 +75,8 @@ class AncientMachinery : ApplicationAdapter() {
     private var overviewDistance = 88f
     private val smoothTarget = Vector3()
     private val desiredTarget = Vector3()
+    private var cameraShake = 0f
+    private val stepBurstPos = Vector3()
 
     private var dragging = false
     private var lastX = 0
@@ -235,12 +237,22 @@ class AncientMachinery : ApplicationAdapter() {
 
         // Update world systems before player so floating platforms & colossus bones have zero lag.
         colossus.update(dt)
+        if (colossus.justStepped) {
+            stepBurstPos.set(colossus.stepOrigin).add(0f, 0.45f, 0f)
+            debris.burst(stepBurstPos, count = 14, baseSpeed = 8.5f, emberRatio = 0.08f, scaleMul = 0.72f)
+            val dist = camera.position.dst(colossus.stepOrigin)
+            val prox = (1f - dist / 90f).coerceIn(0f, 1f)
+            cameraShake = max(cameraShake, 0.52f * prox * prox)
+        }
         floatingPlatforms.update(time, colossus.position, colossus.heading)
         if (lockedTarget != null && (!lockedTarget!!.alive || lockedTarget!!.pos.dst(player.position) > 34f)) {
             lockedTarget = if (rightButtonHeld || lockToggled) sentinels.findLockTarget(player.position, camera.direction) else null
             if (lockedTarget == null) lockToggled = false
         }
-        player.update(dt, colossus, worldProps, floatingPlatforms, sentinels, lockedTarget, camera, playerInput)
+        player.update(dt, colossus, worldProps, floatingPlatforms, sentinels, lockedTarget, camera, playerInput) { hitPt, _ ->
+            debris.burst(hitPt, count = 10, baseSpeed = 9.5f, emberRatio = 0.72f, scaleMul = 0.48f)
+            cameraShake = max(cameraShake, 0.28f)
+        }
         sentinels.update(dt, time, player.position, Player.RADIUS, floatingPlatforms) { knockDir ->
             player.applyKnockback(knockDir)
             debris.burst(player.position, count = 6, baseSpeed = 7f, emberRatio = 0.6f, scaleMul = 0.6f)
@@ -412,13 +424,30 @@ class AncientMachinery : ApplicationAdapter() {
         snapCameraToTarget()
     }
 
-    fun setColossusControl(walking: Boolean? = null, newSeed: Long? = null) {
+    fun setColossusControl(
+        walking: Boolean? = null,
+        newSeed: Long? = null,
+        triggerStep: Boolean? = null,
+        triggerHit: Boolean? = null,
+    ) {
         if (newSeed != null && newSeed != seed) {
             seed = newSeed
             spawnColossus(seed)
             snapCameraToTarget()
         }
         if (walking != null) colossus.walking = walking
+        if (triggerStep == true) {
+            colossus.triggerStepPulse(0, strength = 1.0f)
+        }
+        if (triggerHit == true) {
+            val hitPt = Vector3()
+            val hitN = Vector3(MathUtils.sin(colossus.heading), 0.15f, MathUtils.cos(colossus.heading)).nor()
+            colossus.pelvisWorld.getTranslation(hitPt)
+            hitPt.y -= 10f
+            hitPt.mulAdd(hitN, 5.5f)
+            colossus.triggerHitRipple(hitPt, hitN, intensity = 1.15f)
+            debris.burst(hitPt, count = 10, baseSpeed = 9.5f, emberRatio = 0.72f, scaleMul = 0.48f)
+        }
     }
 
     fun setScriptedInput(
@@ -463,6 +492,8 @@ class AncientMachinery : ApplicationAdapter() {
             append("\"heading\":${f(colossus.heading)},")
             append("\"walking\":${colossus.walking},")
             append("\"instances\":${colossusRenderer.instances},")
+            append("\"stepAge\":${f(colossus.stepAge)},")
+            append("\"activeHits\":${colossus.hitAge.count { it < 1.35f }},")
             append("\"weakPoint\":[${f(wp.x)},${f(wp.y)},${f(wp.z)}]")
             append("},")
             append("\"player\":{")
@@ -543,16 +574,20 @@ class AncientMachinery : ApplicationAdapter() {
         computeDesiredTarget(desiredTarget)
         val alpha = 1f - exp(-14f * dt)
         smoothTarget.lerp(desiredTarget, alpha)
+        cameraShake = max(0f, cameraShake * exp(-7.5f * dt) - 0.004f * dt)
         applyCameraTransform()
     }
 
     private fun applyCameraTransform() {
         val dist = if (overviewCamera) overviewDistance else playerDistance
         val horiz = dist * cos(orbitPitch)
-        val camX = smoothTarget.x + horiz * sin(orbitYaw)
-        val camZ = smoothTarget.z + horiz * cos(orbitYaw)
+        val shakeX = if (cameraShake > 0.002f) sin(time * 49f) * cameraShake * 0.55f else 0f
+        val shakeY = if (cameraShake > 0.002f) cos(time * 63f) * cameraShake * 0.45f else 0f
+        val shakeZ = if (cameraShake > 0.002f) sin(time * 55f + 1.3f) * cameraShake * 0.55f else 0f
+        val camX = smoothTarget.x + horiz * sin(orbitYaw) + shakeX
+        val camZ = smoothTarget.z + horiz * cos(orbitYaw) + shakeZ
         val minY = Terrain.height(camX, camZ) + 1.15f
-        val camY = max(minY, smoothTarget.y + dist * sin(orbitPitch))
+        val camY = max(minY, smoothTarget.y + dist * sin(orbitPitch) + shakeY)
         camera.position.set(camX, camY, camZ)
         camera.up.set(Vector3.Y)
         camera.lookAt(smoothTarget)

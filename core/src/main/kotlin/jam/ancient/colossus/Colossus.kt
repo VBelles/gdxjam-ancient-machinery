@@ -33,7 +33,23 @@ class Colossus(seed: Long) {
     private val cadence = rnd.range(0.46f, 0.58f) // heavy, monumental gait
     private val stride = rnd.range(0.22f, 0.28f)
     private var phase = 0f
+    private var prevCos = 1f
     private var time = 0f
+
+    // Living-block shockwave & invulnerable deflection ripple state (read by ColossusRenderer GPU shader).
+    val stepOrigin = Vector3()
+    var stepAge = 99f
+        private set
+    var stepStrength = 0f
+        private set
+    var justStepped = false
+        private set
+
+    val hitPos = Array(MAX_HITS) { Vector3() }
+    val hitDir = Array(MAX_HITS) { Vector3(0f, 1f, 0f) }
+    val hitAge = FloatArray(MAX_HITS) { 99f }
+    val hitStrength = FloatArray(MAX_HITS) { 0f }
+    private var nextHitSlot = 0
 
     private val bones = mutableListOf<Bone>()
     private val pelvis: Int
@@ -253,6 +269,12 @@ class Colossus(seed: Long) {
 
     fun update(dt: Float) {
         time += dt
+        justStepped = false
+        if (stepAge < 10f) stepAge += dt
+        for (i in 0 until MAX_HITS) {
+            if (hitAge[i] < 10f) hitAge[i] += dt
+        }
+
         if (walking) phase += dt * cadence
         val s = sin(phase)
         val c = cos(phase)
@@ -287,6 +309,40 @@ class Colossus(seed: Long) {
         position.y = Terrain.height(position.x, position.z)
         root.setToTranslation(position).rotateRad(Vector3.Y, heading)
         skeleton.update(root)
+
+        // Detect heavy footfalls right as each swinging knee locks straight into ground contact.
+        if (walking && dt > 0f) {
+            if (prevCos > 0f && c <= 0f) {
+                triggerStepPulse(0)
+            } else if (prevCos < 0f && c >= 0f) {
+                triggerStepPulse(1)
+            }
+        }
+        prevCos = c
+    }
+
+    /** Triggers a heavy footstep shockwave that ripples upward through the colossus' stone blocks. */
+    fun triggerStepPulse(footIndex: Int, strength: Float = 1f) {
+        val idx = footIndex.coerceIn(0, 1)
+        bones[foot[idx]].world.getTranslation(stepOrigin)
+        stepOrigin.y = Terrain.height(stepOrigin.x, stepOrigin.z)
+        stepAge = 0f
+        stepStrength = strength
+        justStepped = true
+    }
+
+    /** Triggers a localized block-parting ripple when the player strikes the colossus' invulnerable body. */
+    fun triggerHitRipple(worldPoint: Vector3, worldNormal: Vector3, intensity: Float = 1f) {
+        val slot = nextHitSlot
+        nextHitSlot = (nextHitSlot + 1) % MAX_HITS
+        hitPos[slot].set(worldPoint)
+        hitDir[slot].set(worldNormal).nor()
+        hitAge[slot] = 0f
+        hitStrength[slot] = intensity
+    }
+
+    companion object {
+        const val MAX_HITS = 4
     }
 
     private fun bone(parent: Int, x: Float, y: Float, z: Float): Int {

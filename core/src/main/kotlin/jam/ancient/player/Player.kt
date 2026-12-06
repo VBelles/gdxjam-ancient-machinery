@@ -99,9 +99,12 @@ class Player {
     private val platCarry = Vector3()
     private val lastPlatVel = Vector3()
     private val weakPos = Vector3()
+    private val slashProbe = Vector3()
     private val hit = SurfaceHit()
     private val topHit = SurfaceHit()
     private val wallHit = SurfaceHit()
+    private val slashHit = SurfaceHit()
+    private var hitColossusThisSlash = false
 
     fun resetInFrontOf(colossus: Colossus) {
         state = PlayerState.FREE
@@ -144,6 +147,7 @@ class Player {
         lockedTarget: Sentinel?,
         camera: Camera,
         input: PlayerInput,
+        onColossusDeflect: ((Vector3, Vector3) -> Unit)? = null,
     ) {
         if (input.jumpJustPressed) jumpBuffer = JUMP_BUFFER_TIME
         else jumpBuffer = max(0f, jumpBuffer - dt)
@@ -166,6 +170,7 @@ class Player {
             attackCooldown = attackDuration * 0.78f
             comboWindow = attackDuration + 0.38f
             hitSentinels.clear()
+            hitColossusThisSlash = false
 
             if (lockedTarget != null && lockedTarget.alive) {
                 facingYaw = atan2(lockedTarget.pos.x - position.x, lockedTarget.pos.z - position.z)
@@ -182,7 +187,7 @@ class Player {
             PlayerState.STANDING -> updateStanding(dt, colossus, lockedTarget, camera, input)
         }
 
-        // Advance active sword slash & evaluate hitbox against Clockwork Sentinels.
+        // Advance active sword slash & evaluate hitbox against Clockwork Sentinels + colossus body deflection!
         if (attackTimer > 0f) {
             attackTimer = max(0f, attackTimer - dt)
             val prog = attackProgress
@@ -190,6 +195,23 @@ class Player {
                 forwardVec.set(sin(facingYaw), 0f, cos(facingYaw))
                 val dmg = if (attackStep == 2) 2 else 1
                 sentinels.applyPlayerSlash(position, forwardVec, SLASH_REACH, dmg, hitSentinels)
+
+                if (!hitColossusThisSlash) {
+                    slashProbe.set(position).mulAdd(forwardVec, 1.85f)
+                    slashProbe.y += 0.35f
+                    if (colossus.findClosestSurface(slashProbe, maxDist = 2.25f, out = slashHit)) {
+                        hitColossusThisSlash = true
+                        if (slashHit.material != Material.CORE) {
+                            val intensity = if (attackStep == 2) 1.25f else 1.0f
+                            colossus.triggerHitRipple(slashHit.worldPoint, slashHit.worldNormal, intensity)
+                            if (state == PlayerState.FREE) {
+                                velocity.x += slashHit.worldNormal.x * 3.8f
+                                velocity.z += slashHit.worldNormal.z * 3.8f
+                            }
+                            onColossusDeflect?.invoke(slashHit.worldPoint, slashHit.worldNormal)
+                        }
+                    }
+                }
             }
         }
 
