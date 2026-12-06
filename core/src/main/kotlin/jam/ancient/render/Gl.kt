@@ -158,49 +158,217 @@ fun cylinderMesh(sides: Int = 12): Mesh {
     }
 }
 
-/** Organically sculpted faceted boulder mesh (radius ~1) shared by small rocks & solid outcrops. */
+/**
+ * Organically subdivided & eroded boulder mesh (1-level subdivided icosahedron = 80 faces)
+ * with weathered rock displacement and smooth-chiseled normals — looks like real granite/basalt.
+ */
 fun facetedRockMesh(): Mesh {
     val t = (1f + kotlin.math.sqrt(5f)) * 0.5f
-    val basePts = arrayOf(
+    val vertsList = mutableListOf(
         Vector3(-1f, t, 0f), Vector3(1f, t, 0f), Vector3(-1f, -t, 0f), Vector3(1f, -t, 0f),
         Vector3(0f, -1f, t), Vector3(0f, 1f, t), Vector3(0f, -1f, -t), Vector3(0f, 1f, -t),
         Vector3(t, 0f, -1f), Vector3(t, 0f, 1f), Vector3(-t, 0f, -1f), Vector3(-t, 0f, 1f),
     )
-    for (p in basePts) {
-        p.nor()
-        val lump = 0.78f + 0.26f * kotlin.math.sin(p.x * 3.7f + p.y * 2.3f) + 0.16f * kotlin.math.cos(p.z * 4.1f - p.x * 2.9f)
-        p.scl(lump)
-        if (p.y < -0.4f) p.y *= 0.65f
-    }
-    val faces = intArrayOf(
+    for (p in vertsList) p.nor()
+
+    val baseFaces = intArrayOf(
         0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11,
         1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
         3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9,
         4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1,
     )
-    val triCount = faces.size / 3
+
+    // Subdivide once (20 -> 80 triangles) so rock silhouettes are organic instead of sharp crystals.
+    val midCache = HashMap<Long, Int>()
+    fun midpoint(a: Int, b: Int): Int {
+        val lo = minOf(a, b); val hi = maxOf(a, b)
+        val key = (lo.toLong() shl 32) or hi.toLong()
+        return midCache.getOrPut(key) {
+            val m = Vector3(vertsList[a]).add(vertsList[b]).nor()
+            vertsList.add(m)
+            vertsList.size - 1
+        }
+    }
+
+    val subFaces = IntArray(baseFaces.size * 4)
+    var fi = 0
+    for (f in 0 until baseFaces.size / 3) {
+        val v0 = baseFaces[f * 3]
+        val v1 = baseFaces[f * 3 + 1]
+        val v2 = baseFaces[f * 3 + 2]
+        val a = midpoint(v0, v1)
+        val b = midpoint(v1, v2)
+        val c = midpoint(v2, v0)
+        subFaces[fi++] = v0; subFaces[fi++] = a; subFaces[fi++] = c
+        subFaces[fi++] = v1; subFaces[fi++] = b; subFaces[fi++] = a
+        subFaces[fi++] = v2; subFaces[fi++] = c; subFaces[fi++] = b
+        subFaces[fi++] = a; subFaces[fi++] = b; subFaces[fi++] = c
+    }
+
+    // Apply multi-frequency organic rock erosion displacement.
+    for (p in vertsList) {
+        val lump = 0.80f +
+            0.18f * kotlin.math.sin(p.x * 3.4f + p.y * 2.5f) +
+            0.13f * kotlin.math.cos(p.z * 3.9f - p.x * 2.7f) +
+            0.07f * kotlin.math.sin(p.y * 6.2f + p.z * 5.1f)
+        p.scl(lump)
+        if (p.y < -0.35f) p.y *= 0.70f // flatter underside
+    }
+
+    // Blend smooth averaged vertex normals with face normals (70% smooth, 30% chiseled).
+    val smoothNormals = Array(vertsList.size) { Vector3() }
+    val e1 = Vector3(); val e2 = Vector3(); val fn = Vector3()
+    val triCount = subFaces.size / 3
+    for (f in 0 until triCount) {
+        val i0 = subFaces[f * 3]; val i1 = subFaces[f * 3 + 1]; val i2 = subFaces[f * 3 + 2]
+        e1.set(vertsList[i1]).sub(vertsList[i0])
+        e2.set(vertsList[i2]).sub(vertsList[i0])
+        fn.set(e1).crs(e2)
+        smoothNormals[i0].add(fn); smoothNormals[i1].add(fn); smoothNormals[i2].add(fn)
+    }
+    for (n in smoothNormals) n.nor()
+
     val verts = FloatArray(triCount * 3 * 6)
     val idx = ShortArray(triCount * 3)
-    val e1 = Vector3()
-    val e2 = Vector3()
-    val n = Vector3()
+    val mixedN = Vector3()
     var v = 0
     for (f in 0 until triCount) {
-        val p0 = basePts[faces[f * 3]]
-        val p1 = basePts[faces[f * 3 + 1]]
-        val p2 = basePts[faces[f * 3 + 2]]
-        e1.set(p1).sub(p0)
-        e2.set(p2).sub(p0)
-        n.set(e1).crs(e2).nor()
-        for (p in arrayOf(p0, p1, p2)) {
+        val i0 = subFaces[f * 3]; val i1 = subFaces[f * 3 + 1]; val i2 = subFaces[f * 3 + 2]
+        e1.set(vertsList[i1]).sub(vertsList[i0])
+        e2.set(vertsList[i2]).sub(vertsList[i0])
+        fn.set(e1).crs(e2).nor()
+        for (vi in intArrayOf(i0, i1, i2)) {
+            val p = vertsList[vi]
+            mixedN.set(smoothNormals[vi]).scl(0.65f).mulAdd(fn, 0.35f).nor()
             verts[v++] = p.x; verts[v++] = p.y; verts[v++] = p.z
-            verts[v++] = n.x; verts[v++] = n.y; verts[v++] = n.z
+            verts[v++] = mixedN.x; verts[v++] = mixedN.y; verts[v++] = mixedN.z
         }
         idx[f * 3] = (f * 3).toShort()
         idx[f * 3 + 1] = (f * 3 + 1).toShort()
         idx[f * 3 + 2] = (f * 3 + 2).toShort()
     }
     return Mesh(true, triCount * 3, idx.size, VertexAttribute.Position(), VertexAttribute.Normal()).apply {
+        setVertices(verts)
+        setIndices(idx)
+    }
+}
+
+/**
+ * Chamfered, slightly irregular weathered stone block (radius ~0.55) that breaks up rigid
+ * 90-degree voxel staircases into organic ancient cyclopean stonework.
+ */
+fun weatheredStoneMesh(): Mesh {
+    // Start from a 2x2 subdivided cube projected softly toward a rounded-beveled boulder block.
+    val faces = arrayOf(
+        floatArrayOf(1f, 0f, 0f), floatArrayOf(-1f, 0f, 0f),
+        floatArrayOf(0f, 1f, 0f), floatArrayOf(0f, -1f, 0f),
+        floatArrayOf(0f, 0f, 1f), floatArrayOf(0f, 0f, -1f),
+    )
+    val sub = 2
+    val grid = sub + 1
+    val vertsPerFace = grid * grid
+    val trisPerFace = sub * sub * 2
+    val verts = FloatArray(6 * vertsPerFace * 6)
+    val idx = ShortArray(6 * trisPerFace * 3)
+    var v = 0
+    var ii = 0
+    val pos = Vector3()
+    val norm = Vector3()
+
+    for ((f, n) in faces.withIndex()) {
+        val u = if (n[1] == 0f) floatArrayOf(0f, 1f, 0f) else floatArrayOf(1f, 0f, 0f)
+        val w = floatArrayOf(n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0])
+        val base = (f * vertsPerFace).toShort()
+
+        for (j in 0..sub) {
+            val sw = -1f + 2f * j / sub
+            for (i in 0..sub) {
+                val su = -1f + 2f * i / sub
+                val cx = n[0] + u[0] * su + w[0] * sw
+                val cy = n[1] + u[1] * su + w[1] * sw
+                val cz = n[2] + u[2] * su + w[2] * sw
+                pos.set(cx, cy, cz)
+                val sphereLen = pos.len()
+                // Blend 68% cube + 32% sphere -> natural beveled stone corners, plus subtle organic chip.
+                val bx = cx * 0.68f + (cx / sphereLen) * 0.32f * 1.16f
+                val by = cy * 0.68f + (cy / sphereLen) * 0.32f * 1.16f
+                val bz = cz * 0.68f + (cz / sphereLen) * 0.32f * 1.16f
+                val chip = 1.0f + 0.06f * kotlin.math.sin(bx * 5.2f + by * 3.7f) * kotlin.math.cos(bz * 4.5f)
+                pos.set(bx, by, bz).scl(0.5f * chip)
+                norm.set(n[0] * 0.72f + cx * 0.28f, n[1] * 0.72f + cy * 0.28f, n[2] * 0.72f + cz * 0.28f).nor()
+
+                verts[v++] = pos.x; verts[v++] = pos.y; verts[v++] = pos.z
+                verts[v++] = norm.x; verts[v++] = norm.y; verts[v++] = norm.z
+            }
+        }
+        for (j in 0 until sub) {
+            for (i in 0 until sub) {
+                val a = (base + j * grid + i).toShort()
+                val b = (a + 1).toShort()
+                val c = (a + grid).toShort()
+                val d = (c + 1).toShort()
+                idx[ii++] = a; idx[ii++] = b; idx[ii++] = d
+                idx[ii++] = a; idx[ii++] = d; idx[ii++] = c
+            }
+        }
+    }
+    return Mesh(true, 6 * vertsPerFace, idx.size, VertexAttribute.Position(), VertexAttribute.Normal()).apply {
+        setVertices(verts)
+        setIndices(idx)
+    }
+}
+
+/**
+ * 3D extruded ancient bronze cogwheel mesh (lies in XY plane, axle along Z, outer radius ~1, thickness ~0.35).
+ */
+fun gearMesh(teeth: Int = 12): Mesh {
+    val segs = teeth * 2
+    val innerR = 0.78f
+    val outerR = 1.02f
+    val halfT = 0.18f
+    // Each ring segment has outer rim quad + front/back pie triangles.
+    val rimVerts = segs * 4
+    val capVerts = (segs * 3) * 2
+    val verts = FloatArray((rimVerts + capVerts) * 6)
+    val idx = ShortArray(segs * 6 + segs * 6)
+    var v = 0
+    var ii = 0
+
+    for (s in 0 until segs) {
+        val r = if (s % 2 == 0) outerR else innerR
+        val rNext = if ((s + 1) % 2 == 0) outerR else innerR
+        val a0 = s * (com.badlogic.gdx.math.MathUtils.PI2 / segs)
+        val a1 = (s + 1) * (com.badlogic.gdx.math.MathUtils.PI2 / segs)
+        val x0 = kotlin.math.cos(a0) * r; val y0 = kotlin.math.sin(a0) * r
+        val x1 = kotlin.math.cos(a1) * rNext; val y1 = kotlin.math.sin(a1) * rNext
+
+        // Rim quad normal (perpendicular to edge in XY plane)
+        val ex = x1 - x0; val ey = y1 - y0
+        val len = kotlin.math.sqrt(ex * ex + ey * ey).coerceAtLeast(1e-4f)
+        val nx = ey / len; val ny = -ex / len
+        val base = (v / 6).toShort()
+        verts[v++] = x0; verts[v++] = y0; verts[v++] = -halfT; verts[v++] = nx; verts[v++] = ny; verts[v++] = 0f
+        verts[v++] = x1; verts[v++] = y1; verts[v++] = -halfT; verts[v++] = nx; verts[v++] = ny; verts[v++] = 0f
+        verts[v++] = x1; verts[v++] = y1; verts[v++] = halfT; verts[v++] = nx; verts[v++] = ny; verts[v++] = 0f
+        verts[v++] = x0; verts[v++] = y0; verts[v++] = halfT; verts[v++] = nx; verts[v++] = ny; verts[v++] = 0f
+        idx[ii++] = base; idx[ii++] = (base + 1).toShort(); idx[ii++] = (base + 2).toShort()
+        idx[ii++] = base; idx[ii++] = (base + 2).toShort(); idx[ii++] = (base + 3).toShort()
+
+        // Front (+Z) & back (-Z) faces
+        val fBase = (v / 6).toShort()
+        verts[v++] = 0f; verts[v++] = 0f; verts[v++] = halfT; verts[v++] = 0f; verts[v++] = 0f; verts[v++] = 1f
+        verts[v++] = x0; verts[v++] = y0; verts[v++] = halfT; verts[v++] = 0f; verts[v++] = 0f; verts[v++] = 1f
+        verts[v++] = x1; verts[v++] = y1; verts[v++] = halfT; verts[v++] = 0f; verts[v++] = 0f; verts[v++] = 1f
+        idx[ii++] = fBase; idx[ii++] = (fBase + 1).toShort(); idx[ii++] = (fBase + 2).toShort()
+
+        val bBase = (v / 6).toShort()
+        verts[v++] = 0f; verts[v++] = 0f; verts[v++] = -halfT; verts[v++] = 0f; verts[v++] = 0f; verts[v++] = -1f
+        verts[v++] = x1; verts[v++] = y1; verts[v++] = -halfT; verts[v++] = 0f; verts[v++] = 0f; verts[v++] = -1f
+        verts[v++] = x0; verts[v++] = y0; verts[v++] = -halfT; verts[v++] = 0f; verts[v++] = 0f; verts[v++] = -1f
+        idx[ii++] = bBase; idx[ii++] = (bBase + 1).toShort(); idx[ii++] = (bBase + 2).toShort()
+    }
+
+    return Mesh(true, v / 6, ii, VertexAttribute.Position(), VertexAttribute.Normal()).apply {
         setVertices(verts)
         setIndices(idx)
     }
