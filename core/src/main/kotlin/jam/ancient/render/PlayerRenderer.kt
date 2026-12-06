@@ -63,7 +63,7 @@ class PlayerRenderer : Disposable {
         bodyShader.setUniformf("u_time", time)
 
         val swing = sin(player.animPhase) * 0.62f * player.moveRatio
-        val airborne = player.state == PlayerState.FREE && !player.onGround
+        val airborne = player.state == PlayerState.FREE && (player.velocity.y > 1.5f || player.airTime > 0.12f)
         val bob = if (!airborne) kotlin.math.abs(sin(player.animPhase)) * 0.045f * player.moveRatio else 0f
 
         // Draped pleated dark traveler's robe & shoulder mantle

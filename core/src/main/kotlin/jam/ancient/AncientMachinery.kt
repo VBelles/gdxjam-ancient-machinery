@@ -284,7 +284,7 @@ class AncientMachinery : ApplicationAdapter() {
         val stateLabel = when {
             player.nearWeakPoint -> "HEAD WEAK POINT!"
             player.state == PlayerState.STANDING -> "ON COLOSSUS ($mat)"
-            player.onGround -> if (player.sprinting) "SPRINT" else "GROUND"
+            player.onGround || player.airTime < 0.12f -> if (player.sprinting) "SPRINT" else "GROUND"
             else -> "AIR"
         }
         val walkLabel = if (colossus.walking) "WALK" else "PAUSED"

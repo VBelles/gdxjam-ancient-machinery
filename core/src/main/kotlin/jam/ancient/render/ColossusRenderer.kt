@@ -381,15 +381,15 @@ void main() {
     float h2 = fract(seed * 29.13);
     float h3 = fract(seed * 47.37);
 
-    // Organic stone crags get varied boulder rotation & overlapping scale; flat bronze ledges & eyes stay crisp!
+    // Snug overlapping organic rocks so close-up anatomy reads as solid living craggy cliff, not loose pebbles.
     mat3 rot = isRock
         ? smallRot(h1 * 6.28, h2 * 6.28, h3 * 6.28)
         : smallRot((h1 - 0.5) * 0.04, (h2 - 0.5) * 0.05, (h3 - 0.5) * 0.04);
     vec3 scale = isRock
-        ? u_cell * vec3(1.18 + 0.34 * h1, 1.15 + 0.34 * h2, 1.18 + 0.34 * h3)
+        ? u_cell * vec3(1.14 + 0.18 * h1, 1.14 + 0.18 * h2, 1.14 + 0.18 * h3)
         : vec3(u_cell * 1.03, u_cell * 0.98, u_cell * 1.03);
     vec3 jitter = isRock
-        ? (vec3(h1, h2, h3) - 0.5) * (u_cell * 0.24)
+        ? (vec3(h1, h2, h3) - 0.5) * (u_cell * 0.12)
         : vec3(0.0);
 
     vec3 localPos = a_inst0.xyz + jitter + rot * (a_position * scale);

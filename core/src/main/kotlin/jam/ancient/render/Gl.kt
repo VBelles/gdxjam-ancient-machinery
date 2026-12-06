@@ -266,7 +266,7 @@ fun organicRockMesh(): Mesh {
     )
     for (p in pts) {
         p.nor()
-        val lump = 0.54f + 0.12f * kotlin.math.sin(p.x * 3.8f + p.y * 2.6f) + 0.08f * kotlin.math.cos(p.z * 4.1f - p.x * 2.9f)
+        val lump = 0.62f + 0.09f * kotlin.math.sin(p.x * 3.8f + p.y * 2.6f) + 0.06f * kotlin.math.cos(p.z * 4.1f - p.x * 2.9f)
         p.scl(lump)
     }
     val faces = intArrayOf(

@@ -40,6 +40,8 @@ class Player {
     val velocity = Vector3()
     var onGround = true
         private set
+    var airTime = 0f
+        private set
     var sprinting = false
         private set
     var nearWeakPoint = false
@@ -82,6 +84,7 @@ class Player {
         surfaceMaterial = Material.EMPTY
         velocity.setZero()
         onGround = true
+        airTime = 0f
         sprinting = false
         nearWeakPoint = false
         coyoteTimer = 0f
@@ -121,9 +124,12 @@ class Player {
             facingYaw = lerpAngle(facingYaw, atan2(wishDir.x, wishDir.z), min(1f, 12f * dt))
         }
 
+        val wasGrounded = onGround
+        var justJumped = false
         if ((onGround || coyoteTimer > 0f) && jumpBuffer > 0f) {
             velocity.y = JUMP_SPEED
             onGround = false
+            justJumped = true
             coyoteTimer = 0f
             jumpBuffer = 0f
         }
@@ -137,7 +143,9 @@ class Player {
         position.mulAdd(velocity, dt)
 
         val groundY = Terrain.height(position.x, position.z) + HALF_HEIGHT
-        if (position.y <= groundY) {
+        // Snap gently to descending dune slopes when walking/sprinting so running downhill never triggers AIR/fly!
+        val snapMargin = if (wasGrounded && !justJumped && velocity.y <= 0f) GROUND_SNAP else 0f
+        if (position.y <= groundY + snapMargin) {
             position.y = groundY
             if (velocity.y < 0f) velocity.y = 0f
             onGround = true
@@ -209,8 +217,9 @@ class Player {
             }
         }
 
+        airTime = if (onGround) 0f else airTime + dt
         val horizSpeed = sqrt(velocity.x * velocity.x + velocity.z * velocity.z)
-        moveRatio = if (onGround) MathUtils.clamp(horizSpeed / RUN_SPEED, 0f, 1.4f) else 0f
+        moveRatio = if (onGround || airTime < 0.12f) MathUtils.clamp(horizSpeed / RUN_SPEED, 0f, 1.4f) else 0f
         animPhase += moveRatio * dt * 10.5f
     }
 
@@ -284,6 +293,7 @@ class Player {
         state = PlayerState.STANDING
         velocity.setZero()
         onGround = true
+        airTime = 0f
         coyoteTimer = COYOTE_TIME
         val floor = Terrain.height(hit.worldPoint.x, hit.worldPoint.z) + HALF_HEIGHT
         position.set(hit.worldPoint.x, max(floor, hit.worldPoint.y + HALF_HEIGHT), hit.worldPoint.z)
@@ -344,5 +354,6 @@ class Player {
 
         const val COYOTE_TIME = 0.16f
         const val JUMP_BUFFER_TIME = 0.16f
+        const val GROUND_SNAP = 0.55f
     }
 }

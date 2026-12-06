@@ -66,28 +66,25 @@ class Colossus(seed: Long) {
         val hipOffsetY = 1.4f
         pelvisHeight = legLength + footHeight + hipOffsetY
 
-        // 1. Pelvis: broad flared stone hip-fortress with wrap-around bronze platform balcony
+        // 1. Pelvis: broad flared stone hip-fortress with rear & side corbeled balcony ledges
         pelvis = bone(-1, 0f, pelvisHeight, 0f)
         val pelvisPart = organicSegment(
             pelvis, -2.6f, 2.2f,
-            hipHalf * 1.15f, 4.4f, hipHalf * 1.05f, 4.6f,
-            cragAmt = 0.24f, padXZ = 2.4f, padY = 0.5f,
+            hipHalf * 1.12f, 4.3f, hipHalf * 1.04f, 4.5f,
+            cragAmt = 0.24f, padXZ = 2.6f, padY = 0.5f,
         )
-        // Walkable hip terrace shelf wrapping the back & sides so you can jump from thighs onto pelvis
-        addTerrace(pelvisPart, y = -0.6f, x0 = -hipHalf * 1.15f, x1 = hipHalf * 1.15f, z0 = -5.6f, z1 = -2.2f, thickness = 1.1f)
-        addTerrace(pelvisPart, y = 1.5f, x0 = -hipHalf * 1.25f, x1 = hipHalf * 1.25f, z0 = -5.4f, z1 = 4.6f, thickness = 1.0f)
+        addCorbeledLedge(pelvisPart, topY = -0.3f, cx = 0f, cz = -4.6f, rx = hipHalf * 0.95f, rz = 2.4f, depth = 2.1f)
+        addCorbeledLedge(pelvisPart, topY = 1.8f, cx = 0f, cz = -4.4f, rx = hipHalf * 1.05f, rz = 2.5f, depth = 1.9f)
 
-        // 2. Spine: narrow waist flanked by stepped dorsal vertebrae & jutting climb terraces
+        // 2. Spine: narrow waist with staggered dorsal stone steps & jagged vertebrae fins
         spine = bone(pelvis, 0f, 2.2f, 0f)
         val spinePart = organicSegment(
             spine, 0f, spineLen,
-            hipHalf * 0.85f, 3.8f, shoulderHalf * 0.82f, 4.8f,
-            cragAmt = 0.26f, padXZ = 2.6f, padY = 0.5f,
+            hipHalf * 0.84f, 3.8f, shoulderHalf * 0.80f, 4.7f,
+            cragAmt = 0.26f, padXZ = 2.8f, padY = 0.5f,
         )
-        // Stepping-stone terraces ascending the back & sides of the spine (~2.4m vertical spacing -> easily jumpable!)
-        addTerrace(spinePart, y = spineLen * 0.30f, x0 = -5.8f, x1 = 5.8f, z0 = -5.8f, z1 = -2.6f, thickness = 1.0f)
-        addTerrace(spinePart, y = spineLen * 0.65f, x0 = -6.8f, x1 = 6.8f, z0 = -6.2f, z1 = -2.8f, thickness = 1.0f)
-        // Jutting dorsal stone fins along the spine
+        addCorbeledLedge(spinePart, topY = spineLen * 0.34f, cx = -2.2f, cz = -4.8f, rx = 4.2f, rz = 2.2f, depth = 2.0f)
+        addCorbeledLedge(spinePart, topY = spineLen * 0.70f, cx = 2.2f, cz = -5.2f, rx = 4.4f, rz = 2.3f, depth = 2.1f)
         addSpire(spinePart, cx = 0f, baseY = spineLen * 0.25f, cz = -4.6f, r = 1.4f, h = 2.8f, leanZ = -0.55f)
         addSpire(spinePart, cx = 0f, baseY = spineLen * 0.62f, cz = -5.0f, r = 1.5f, h = 3.2f, leanZ = -0.55f)
 
@@ -95,18 +92,18 @@ class Colossus(seed: Long) {
         chest = bone(spine, 0f, spineLen, 0f)
         val chestPart = organicSegment(
             chest, 0f, chestLen,
-            shoulderHalf * 0.82f, 5.2f, shoulderHalf * 1.05f, 5.8f,
+            shoulderHalf * 0.80f, 5.1f, shoulderHalf * 1.04f, 5.7f,
             cragAmt = 0.28f, padXZ = 3.2f, padY = 4.8f,
         )
-        // Stepped back terraces leading right up onto the broad shoulder battlements
-        addTerrace(chestPart, y = chestLen * 0.26f, x0 = -7.2f, x1 = 7.2f, z0 = -7.0f, z1 = -3.8f, thickness = 1.1f)
-        addTerrace(chestPart, y = chestLen * 0.56f, x0 = -8.6f, x1 = 8.6f, z0 = -7.2f, z1 = -3.8f, thickness = 1.1f)
-        addTerrace(chestPart, y = chestLen * 0.88f, x0 = -shoulderHalf * 1.08f, x1 = shoulderHalf * 1.08f, z0 = -6.2f, z1 = 5.2f, thickness = 1.2f)
+        // Staggered back terraces leading right up onto the broad shoulder battlements
+        addCorbeledLedge(chestPart, topY = chestLen * 0.28f, cx = -2.6f, cz = -5.8f, rx = 5.4f, rz = 2.4f, depth = 2.2f)
+        addCorbeledLedge(chestPart, topY = chestLen * 0.58f, cx = 2.6f, cz = -6.0f, rx = 5.8f, rz = 2.5f, depth = 2.3f)
+        // Broad flat citadel deck across upper shoulders (top of chest)
+        addCorbeledLedge(chestPart, topY = chestLen * 0.90f, cx = 0f, cz = -0.4f, rx = shoulderHalf * 1.02f, rz = 5.4f, depth = 2.2f)
         // Towering jagged stone shoulder spires/citadel horns rising organically off both shoulders
         for (side in -1..1 step 2) {
             addSpire(chestPart, cx = side * shoulderHalf * 0.88f, baseY = chestLen * 0.82f, cz = -1.2f, r = 2.4f, h = 5.2f, leanX = side * 0.35f, leanZ = -0.25f)
             addSpire(chestPart, cx = side * shoulderHalf * 0.62f, baseY = chestLen * 0.86f, cz = -3.8f, r = 1.7f, h = 3.8f, leanX = side * 0.15f, leanZ = -0.45f)
-            // Jutting chest rib buttresses on the front
             addSpire(chestPart, cx = side * 3.8f, baseY = chestLen * 0.40f, cz = 4.5f, r = 1.6f, h = 3.0f, leanZ = 0.35f)
         }
 
@@ -117,16 +114,15 @@ class Colossus(seed: Long) {
             headSize * 1.05f, headSize * 1.25f, headSize * 0.90f, headSize * 1.10f,
             cragAmt = 0.22f, padXZ = 2.4f, padY = 3.8f,
         )
-        // Heavy overhanging stone brow ridge above the eyes + cheek/jaw crags
-        addTerrace(headPart, y = headSize * 1.55f, x0 = -headSize * 1.15f, x1 = headSize * 1.15f, z0 = 0.8f, z1 = headSize * 1.55f, thickness = 1.1f, mat = Material.STONE)
+        // Heavy overhanging stone brow ridge above the eyes
+        addCorbeledLedge(headPart, topY = headSize * 1.55f, cx = 0f, cz = headSize * 0.95f, rx = headSize * 1.12f, rz = headSize * 0.72f, depth = 1.3f, mat = Material.STONE)
         // Two curved crown horns framing the top head altar
         for (side in -1..1 step 2) {
             addSpire(headPart, cx = side * headSize * 0.85f, baseY = headSize * 1.75f, cz = -0.6f, r = 1.15f, h = 3.8f, leanX = side * 0.38f, leanZ = -0.30f)
         }
         // Flat bronze-ringed sanctum platform on the crown of the head + glowing crimson Weak Point!
         val crownY = headSize * 2.15f
-        addTerrace(headPart, y = crownY, x0 = -headSize * 0.88f, x1 = headSize * 0.88f, z0 = -headSize * 0.92f, z1 = headSize * 0.92f, thickness = 0.95f)
-        // Paint glowing weak-point sigil right in the center of the head crown
+        addCorbeledLedge(headPart, topY = crownY, cx = 0f, cz = 0f, rx = headSize * 0.88f, rz = headSize * 0.92f, depth = 1.4f)
         paintTopCore(headPart, crownY + 0.1f, radius = 1.25f)
         weakPointLocal.set(0f, crownY + 0.6f, 0f)
 
@@ -139,68 +135,66 @@ class Colossus(seed: Long) {
         recordEyeLocal(headPart, leftEyeX, eyeY, eyeLocal[0])
         recordEyeLocal(headPart, rightEyeX, eyeY, eyeLocal[1])
 
-        // 5. Limbs: hulking craggy stone arms & stepped legs with platforming terraces every ~2.3m!
+        // 5. Limbs: hulking craggy stone limbs with ASYMMETRIC corbeled spiral stepping ledges (no rings!)
         val legHalf = hipHalf * 0.44f
         for (side in 0..1) {
             val sign = if (side == 0) 1f else -1f
 
-            // Upper arm + jutting shoulder/elbow crags
+            // Upper arm + outer shoulder/elbow rocky buttress
             upperArm[side] = bone(chest, sign * (shoulderHalf + armHalf * 0.65f), chestLen - armHalf * 0.8f, 0f)
             val uaPart = organicSegment(
                 upperArm[side], 0f, -upperArmLen,
                 armHalf * 1.15f, armHalf * 1.15f, armHalf * 0.92f, armHalf * 0.92f,
-                cragAmt = 0.25f, padXZ = 2.0f, padY = 0.8f,
+                cragAmt = 0.25f, padXZ = 2.2f, padY = 0.8f,
             )
-            addTerrace(uaPart, y = -upperArmLen * 0.48f, x0 = -armHalf * 1.35f, x1 = armHalf * 1.35f, z0 = -armHalf * 1.35f, z1 = armHalf * 1.35f, thickness = 1.0f)
-            addSpire(uaPart, cx = sign * armHalf * 0.9f, baseY = -upperArmLen * 0.35f, cz = -0.5f, r = 1.2f, h = 2.8f, leanX = sign * 0.65f)
+            addCorbeledLedge(uaPart, topY = -upperArmLen * 0.48f, cx = sign * armHalf * 0.85f, cz = -0.4f, rx = armHalf * 0.95f, rz = armHalf * 1.05f, depth = 2.2f)
+            addSpire(uaPart, cx = sign * armHalf * 0.95f, baseY = -upperArmLen * 0.35f, cz = -0.5f, r = 1.2f, h = 2.8f, leanX = sign * 0.65f)
 
-            // Massive armored forearm gauntlet + flat bracer platform & knuckle spikes
+            // Massive armored forearm gauntlet + outer bracer stone shelf
             forearm[side] = bone(upperArm[side], 0f, -upperArmLen, 0f)
             val faPart = organicSegment(
                 forearm[side], 0f, -forearmLen,
                 armHalf * 0.95f, armHalf * 0.95f, armHalf * 1.45f, armHalf * 1.35f,
-                cragAmt = 0.26f, padXZ = 2.2f, padY = 1.0f,
+                cragAmt = 0.26f, padXZ = 2.4f, padY = 1.0f,
             )
-            addTerrace(faPart, y = -forearmLen * 0.35f, x0 = -armHalf * 1.45f, x1 = armHalf * 1.45f, z0 = -armHalf * 1.45f, z1 = armHalf * 1.45f, thickness = 1.1f)
-            addTerrace(faPart, y = -forearmLen * 0.72f, x0 = -armHalf * 1.65f, x1 = armHalf * 1.65f, z0 = -armHalf * 1.60f, z1 = armHalf * 1.60f, thickness = 1.2f)
+            addCorbeledLedge(faPart, topY = -forearmLen * 0.38f, cx = sign * armHalf * 0.95f, cz = 0.6f, rx = armHalf * 1.05f, rz = armHalf * 1.15f, depth = 2.4f)
+            addCorbeledLedge(faPart, topY = -forearmLen * 0.76f, cx = sign * armHalf * 0.85f, cz = -0.8f, rx = armHalf * 1.15f, rz = armHalf * 1.15f, depth = 2.4f)
 
-            // Thigh: spiral jutting bronze-stone ledges ascending from knee to pelvis
+            // Thigh: 3 asymmetric corbeled stone ledges spiraling from outer knee -> outer thigh -> rear hip!
             thigh[side] = bone(pelvis, sign * (hipHalf - legHalf * 0.85f), -hipOffsetY, 0f)
             val thighPart = organicSegment(
                 thigh[side], 0f, -thighLen,
                 legHalf * 1.12f, legHalf * 1.12f, legHalf * 0.92f, legHalf * 0.92f,
-                cragAmt = 0.25f, padXZ = 2.2f, padY = 0.5f,
+                cragAmt = 0.25f, padXZ = 2.8f, padY = 0.6f,
             )
-            // Ascending spiral steps on the thigh (~2.5m vertical steps)
-            addTerrace(thighPart, y = -thighLen * 0.78f, x0 = -legHalf * 1.55f, x1 = legHalf * 1.55f, z0 = -legHalf * 1.45f, z1 = legHalf * 1.55f, thickness = 1.1f)
-            addTerrace(thighPart, y = -thighLen * 0.50f, x0 = -legHalf * 1.55f, x1 = legHalf * 1.55f, z0 = -legHalf * 1.65f, z1 = legHalf * 1.25f, thickness = 1.1f)
-            addTerrace(thighPart, y = -thighLen * 0.22f, x0 = -legHalf * 1.65f, x1 = legHalf * 1.65f, z0 = -legHalf * 1.75f, z1 = legHalf * 1.15f, thickness = 1.1f)
-            addSpire(thighPart, cx = sign * legHalf * 0.95f, baseY = -thighLen * 0.45f, cz = 0.4f, r = 1.3f, h = 2.6f, leanX = sign * 0.55f)
+            addCorbeledLedge(thighPart, topY = -thighLen * 0.74f, cx = sign * legHalf * 0.95f, cz = legHalf * 0.65f, rx = legHalf * 1.05f, rz = legHalf * 1.05f, depth = 2.4f)
+            addCorbeledLedge(thighPart, topY = -thighLen * 0.46f, cx = sign * legHalf * 1.05f, cz = -legHalf * 0.55f, rx = legHalf * 1.05f, rz = legHalf * 1.10f, depth = 2.5f)
+            addCorbeledLedge(thighPart, topY = -thighLen * 0.18f, cx = sign * legHalf * 0.35f, cz = -legHalf * 1.15f, rx = legHalf * 1.25f, rz = legHalf * 1.05f, depth = 2.4f)
+            addSpire(thighPart, cx = sign * legHalf * 0.95f, baseY = -thighLen * 0.45f, cz = 0.6f, r = 1.3f, h = 2.6f, leanX = sign * 0.55f)
 
-            // Shin: jutting calf & knee terraces allowing the player to jump straight up from the foot!
+            // Shin: 4 asymmetric corbeled stepping buttresses spiraling naturally up calf -> outer shin -> knee greave!
             shin[side] = bone(thigh[side], 0f, -thighLen, 0f)
             val shinPart = organicSegment(
                 shin[side], 0f, -shinLen,
-                legHalf * 0.92f, legHalf * 0.92f, legHalf * 1.15f, legHalf * 1.22f,
-                cragAmt = 0.26f, padXZ = 2.4f, padY = 0.5f,
+                legHalf * 0.92f, legHalf * 0.92f, legHalf * 1.14f, legHalf * 1.20f,
+                cragAmt = 0.26f, padXZ = 3.0f, padY = 0.6f,
             )
-            // 4 staggered walkable terraces climbing up the shin (~2.4m vertical spacing!)
-            addTerrace(shinPart, y = -shinLen * 0.80f, x0 = -legHalf * 1.65f, x1 = legHalf * 1.65f, z0 = -legHalf * 1.75f, z1 = legHalf * 1.55f, thickness = 1.0f)
-            addTerrace(shinPart, y = -shinLen * 0.54f, x0 = -legHalf * 1.65f, x1 = legHalf * 1.65f, z0 = -legHalf * 1.55f, z1 = legHalf * 1.65f, thickness = 1.0f)
-            addTerrace(shinPart, y = -shinLen * 0.28f, x0 = -legHalf * 1.65f, x1 = legHalf * 1.65f, z0 = -legHalf * 1.65f, z1 = legHalf * 1.65f, thickness = 1.0f)
-            addTerrace(shinPart, y = -shinLen * 0.04f, x0 = -legHalf * 1.55f, x1 = legHalf * 1.55f, z0 = -legHalf * 1.55f, z1 = legHalf * 1.75f, thickness = 1.1f)
-            // Jagged stone knee spur
-            addSpire(shinPart, cx = 0f, baseY = -1.2f, cz = legHalf * 1.05f, r = 1.35f, h = 2.6f, leanZ = 0.55f)
+            addCorbeledLedge(shinPart, topY = -shinLen * 0.78f, cx = 0f, cz = -legHalf * 1.15f, rx = legHalf * 1.25f, rz = legHalf * 1.05f, depth = 2.2f)
+            addCorbeledLedge(shinPart, topY = -shinLen * 0.52f, cx = sign * legHalf * 1.05f, cz = -legHalf * 0.35f, rx = legHalf * 1.05f, rz = legHalf * 1.15f, depth = 2.4f)
+            addCorbeledLedge(shinPart, topY = -shinLen * 0.26f, cx = sign * legHalf * 0.95f, cz = legHalf * 0.75f, rx = legHalf * 1.05f, rz = legHalf * 1.15f, depth = 2.4f)
+            addCorbeledLedge(shinPart, topY = -shinLen * 0.02f, cx = sign * legHalf * 0.25f, cz = legHalf * 1.15f, rx = legHalf * 1.25f, rz = legHalf * 1.05f, depth = 2.4f)
+            // Jagged stone knee crest
+            addSpire(shinPart, cx = 0f, baseY = -1.4f, cz = legHalf * 1.1f, r = 1.35f, h = 2.6f, leanZ = 0.55f)
 
-            // Foot: wide splayed rocky foot + low bronze heel & toe stepping terraces (jumpable right off the ground!)
+            // Foot: wide rocky claws + rear heel entry step (jumpable right off the desert floor!)
             foot[side] = bone(shin[side], 0f, -shinLen, 0f)
             val footPart = organicSegment(
                 foot[side], 0f, -footHeight,
-                legHalf * 1.30f, legHalf * 2.0f, legHalf * 1.48f, legHalf * 2.25f,
-                centerZ = legHalf * 0.85f, cragAmt = 0.22f, padXZ = 1.8f, padY = 0.4f,
+                legHalf * 1.28f, legHalf * 1.95f, legHalf * 1.46f, legHalf * 2.20f,
+                centerZ = legHalf * 0.85f, cragAmt = 0.22f, padXZ = 2.0f, padY = 0.4f,
             )
-            // Broad flat ankle/heel entry terrace (~1.8m off ground -> easy first jump from the valley floor!)
-            addTerrace(footPart, y = -footHeight * 0.35f, x0 = -legHalf * 1.65f, x1 = legHalf * 1.65f, z0 = -legHalf * 1.85f, z1 = legHalf * 3.1f, thickness = 1.0f)
+            // Flat stone/bronze heel step at the back of the ankle (~1.8m off ground -> entry point up the calf!)
+            addCorbeledLedge(footPart, topY = -footHeight * 0.34f, cx = 0f, cz = -legHalf * 0.95f, rx = legHalf * 1.35f, rz = legHalf * 1.25f, depth = 1.6f)
         }
 
         skeleton = Skeleton(bones)
@@ -346,36 +340,42 @@ class Colossus(seed: Long) {
             if (r2 > 0.72f && rnd.nextFloat() < 0.08f) continue
 
             val toEnd = min(t, 1f - t) * length
-            part[x, y, z] = if (toEnd < cell * 1.3f) Material.BRONZE else Material.STONE
+            part[x, y, z] = if (toEnd < cell * 0.85f && rnd.nextFloat() < 0.45f) Material.BRONZE else Material.STONE
         }
         parts += part
         return part
     }
 
-    /** Carves a flat, clearly readable walkable ancient bronze-trimmed stone terrace ledge. */
-    private fun addTerrace(
+    /**
+     * Carves an organic asymmetric cliff-like corbeled ledge jutting from one side of a limb/torso:
+     * flat bronze-capped walkable platform on top, tapering inward into stone underneath like a natural
+     * rock buttress (zero floating rings or pancakes!).
+     */
+    private fun addCorbeledLedge(
         part: VoxelPart,
-        y: Float,
-        x0: Float, x1: Float,
-        z0: Float, z1: Float,
-        thickness: Float,
+        topY: Float,
+        cx: Float, cz: Float,
+        rx: Float, rz: Float,
+        depth: Float,
         mat: Int = Material.BRONZE,
     ) {
         val p = Vector3()
-        val yMin = y - thickness
-        val cx = 0.5f * (x0 + x1)
-        val cz = 0.5f * (z0 + z1)
-        val rx = max(0.5f * (x1 - x0), cell)
-        val rz = max(0.5f * (z1 - z0), cell)
+        val yMin = topY - depth
 
         for (z in 0 until part.sz) for (yIdx in 0 until part.sy) for (x in 0 until part.sx) {
             part.center(x, yIdx, z, p)
-            if (p.y < yMin || p.y > y) continue
-            val dx = (p.x - cx) / rx
-            val dz = (p.z - cz) / rz
-            // Rounded elliptical-chamfered terrace edge so platforms feel carved and organic, not rectangular slabs
-            if (dx * dx + dz * dz > 1.05f) continue
-            val isTopLayer = p.y > y - cell * 1.15f
+            if (p.y < yMin || p.y > topY) continue
+            // Taper smoothly inward toward the bone center as we go down beneath the ledge top!
+            val hFrac = ((p.y - yMin) / depth).coerceIn(0f, 1f) // 0 at bottom tip, 1 at flat top
+            val taper = 0.28f + 0.72f * (hFrac * (2f - hFrac))
+            val curCx = cx * taper
+            val curCz = cz * taper
+            val curRx = max(rx * taper, cell)
+            val curRz = max(rz * taper, cell)
+            val dx = (p.x - curCx) / curRx
+            val dz = (p.z - curCz) / curRz
+            if (dx * dx + dz * dz > 1.0f) continue
+            val isTopLayer = p.y > topY - cell * 1.05f
             part[x, yIdx, z] = if (isTopLayer) mat else Material.STONE
         }
     }
