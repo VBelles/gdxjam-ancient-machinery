@@ -207,7 +207,7 @@ class AncientMachinery : ApplicationAdapter() {
         lockedTarget = null
         lockToggled = false
         player.resetInFrontOf(colossus)
-        floatingPlatforms.update(time, player.position.z)
+        floatingPlatforms.update(time, colossus.position, colossus.heading)
         playerRenderer.resetCloak(player)
         orbitYaw = player.facingYaw + MathUtils.PI
         orbitPitch = 0.08f
@@ -235,7 +235,7 @@ class AncientMachinery : ApplicationAdapter() {
 
         // Update world systems before player so floating platforms & colossus bones have zero lag.
         colossus.update(dt)
-        floatingPlatforms.update(time, player.position.z)
+        floatingPlatforms.update(time, colossus.position, colossus.heading)
         if (lockedTarget != null && (!lockedTarget!!.alive || lockedTarget!!.pos.dst(player.position) > 34f)) {
             lockedTarget = if (rightButtonHeld || lockToggled) sentinels.findLockTarget(player.position, camera.direction) else null
             if (lockedTarget == null) lockToggled = false
@@ -376,10 +376,10 @@ class AncientMachinery : ApplicationAdapter() {
                 val p = floatingPlatforms.active.firstOrNull { it.tier == 2 }
                 if (p != null) {
                     overviewCamera = false
-                    setPlayerPos(p.baseX, p.currentY + p.thickness * 0.5f + Player.HALF_HEIGHT, p.baseZ)
-                    orbitYaw = colossus.heading + 0.5f
+                    setPlayerPos(p.x, p.y + p.thickness * 0.5f + Player.HALF_HEIGHT, p.z)
+                    orbitYaw = kotlin.math.atan2(p.x - colossus.position.x, p.z - colossus.position.z) + 0.42f
                     orbitPitch = 0.16f
-                    playerDistance = 24f
+                    playerDistance = 20f
                 }
             }
             "sentinel" -> {

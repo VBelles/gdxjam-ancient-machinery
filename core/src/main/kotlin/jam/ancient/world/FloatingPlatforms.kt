@@ -4,90 +4,133 @@ import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Vector3
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * One levitating ancient astrolabe platform held aloft by a spinning bronze gear ring.
- * Vertically aligned in ascending spirals independent of the colossus' walking motion,
- * letting the player climb smoothly up to shoulder/head height (~46m) and leap onto the giant.
+ * One levitating ancient stone-and-bronze platform orbiting the colossus as part of its
+ * own ancient energy field. Tracks the colossus' world translation smoothly while remaining
+ * level and decoupled from limb swing, providing a reliable vertical platforming path up to the head.
  */
 class FloatingPlatform(
-    val baseX: Float,
-    val baseY: Float,
-    val baseZ: Float,
+    val tier: Int,
+    val baseAngle: Float,
+    val orbitRadius: Float,
+    val heightOffset: Float,
     val radius: Float,
     val thickness: Float,
-    val yaw: Float,
     val phase: Float,
     val bobAmp: Float,
     val spinSpeed: Float,
-    val tier: Int,
 ) {
-    var currentY = baseY
+    var x = 0f
         private set
-    var prevY = baseY
+    var y = 0f
         private set
+    var z = 0f
+        private set
+    var prevX = 0f
+        private set
+    var prevY = 0f
+        private set
+    var prevZ = 0f
+        private set
+    var yaw = baseAngle
+        private set
+    private var initialized = false
 
-    fun update(time: Float) {
-        prevY = currentY
-        currentY = baseY + sin(time * 0.95f + phase) * bobAmp
+    fun update(time: Float, colossusPos: Vector3, colossusHeading: Float, orbitAngleOffset: Float) {
+        if (initialized) {
+            prevX = x; prevY = y; prevZ = z
+        }
+        val ang = colossusHeading + baseAngle + orbitAngleOffset
+        yaw = ang
+        x = colossusPos.x + sin(ang) * orbitRadius
+        z = colossusPos.z + cos(ang) * orbitRadius
+        // Keep even the lowest entry tier cleanly above local ground dunes.
+        val minAboveGround = Terrain.height(x, z) + 1.9f
+        val targetY = colossusPos.y + heightOffset + sin(time * 0.95f + phase) * bobAmp
+        y = if (targetY < minAboveGround) minAboveGround else targetY
+        if (!initialized) {
+            prevX = x; prevY = y; prevZ = z
+            initialized = true
+        }
     }
 }
 
 /**
- * Deterministic infinite generator of ascending floating ancient-machinery platform spires
- * lining both sides of the valley so the player always has a steady vertical climb path
- * nearby as the colossus strides into infinity.
+ * Orbital ring/helix of levitating ancient machinery slabs following the colossus around
+ * the valley, rising from ground-jump height (~2.3m) all the way up to shoulder/head height (~45m).
  */
 class FloatingPlatforms {
-    private val clusters = HashMap<Int, List<FloatingPlatform>>()
     val active = mutableListOf<FloatingPlatform>()
-    private var lastBand = Int.MIN_VALUE
 
-    fun update(time: Float, focusZ: Float) {
-        val band = floor(focusZ / BAND_SPACING).toInt()
-        if (band != lastBand) {
-            lastBand = band
-            active.clear()
-            for (b in (band - 3)..(band + 3)) {
-                active.addAll(getBand(b))
-            }
-            // Free old bands left far behind in the infinite valley.
-            val it = clusters.keys.iterator()
-            while (it.hasNext()) {
-                if (abs(it.next() - band) > 5) it.remove()
-            }
-        }
-        for (p in active) p.update(time)
+    init {
+        buildOrbitRing()
     }
 
-    fun getBand(bandIndex: Int): List<FloatingPlatform> =
-        clusters.getOrPut(bandIndex) { generateBand(bandIndex) }
+    private fun buildOrbitRing() {
+        active.clear()
+        val steps = 16
+        for (i in 0 until steps) {
+            val t = i.toFloat() / (steps - 1) // 0 at ankle -> 1 at head/shoulder launch deck
+            // Helical path spiraling around the colossus' body: wide clear of legs and swinging arms (~19.8m),
+            // then curving closer (~16m) above shoulder height for the final leap onto the head sanctum.
+            val baseAngle = 0.25f + i * 0.40f
+            val upperCurve = MathUtils.clamp((t - 0.72f) / 0.28f, 0f, 1f)
+            val orbitR = MathUtils.lerp(19.8f, 16.2f, upperCurve * upperCurve) + sin(i * 1.15f) * 0.65f
+            val height = 2.3f + i * 2.82f // reaches ~44.6m (right beside shoulder battlements & head!)
+            val isKeyDeck = i == 0 || i == steps / 2 || i == steps - 1
+            val platRadius = when {
+                i == 0 -> 3.8f
+                i == steps - 1 -> 4.5f
+                isKeyDeck -> 3.9f
+                else -> 3.15f
+            }
+            val spin = (if (i % 2 == 0) 0.45f else -0.45f) * (0.85f + (i % 3) * 0.14f)
+            active += FloatingPlatform(
+                tier = i,
+                baseAngle = baseAngle,
+                orbitRadius = orbitR,
+                heightOffset = height,
+                radius = platRadius,
+                thickness = if (isKeyDeck) 1.15f else 0.92f,
+                phase = i * 0.65f,
+                bobAmp = 0.20f,
+                spinSpeed = spin,
+            )
+        }
+    }
+
+    fun update(time: Float, colossusPos: Vector3, colossusHeading: Float) {
+        // Gentle majestic orbit around the giant (~0.065 rad/s -> ~1.1 m/s tangential, effortless to platform!)
+        val orbitOffset = time * 0.065f
+        for (p in active) {
+            p.update(time, colossusPos, colossusHeading, orbitOffset)
+        }
+    }
 
     /**
-     * Resolves a player sphere at [pos] with [radius] against all active floating platforms.
-     * When landing on top, writes the platform's vertical hover delta into [outCarryY] so
-     * the player rides the gently bobbing slab with zero jitter.
+     * Resolves a player sphere at [pos] with [radius] against all orbiting platforms.
+     * Writes the exact 3D movement delta of the supported platform into [outCarry] so the player
+     * rides seamlessly along with the colossus and orbiting slabs.
      */
-    fun resolveSphere(pos: Vector3, radius: Float, outNormal: Vector3, outCarryY: FloatArray): Boolean {
+    fun resolveSphere(pos: Vector3, radius: Float, outNormal: Vector3, outCarry: Vector3): Boolean {
         var hitAny = false
         outNormal.setZero()
-        outCarryY[0] = 0f
+        outCarry.setZero()
         var bestUpY = -2f
 
         for (p in active) {
-            val dx = pos.x - p.baseX
-            val dz = pos.z - p.baseZ
+            val dx = pos.x - p.x
+            val dz = pos.z - p.z
             val maxHoriz = p.radius + radius
             if (dx * dx + dz * dz > maxHoriz * maxHoriz) continue
 
             val halfT = p.thickness * 0.5f
-            val dy = pos.y - p.currentY
+            val dy = pos.y - p.y
             if (abs(dy) > halfT + radius) continue
 
-            // Clamp to vertical cylinder (radius = p.radius, y in [-halfT, +halfT])
             val horizDist = sqrt(dx * dx + dz * dz)
             val clampedH = horizDist.coerceAtMost(p.radius)
             val qx = if (horizDist > 1e-5f) dx * (clampedH / horizDist) else 0f
@@ -137,78 +180,32 @@ class FloatingPlatforms {
             if (ny > bestUpY) {
                 bestUpY = ny
                 outNormal.set(nx, ny, nz).nor()
-                if (ny > 0.55f) outCarryY[0] = p.currentY - p.prevY
+                if (ny > 0.55f) {
+                    outCarry.set(p.x - p.prevX, p.y - p.prevY, p.z - p.prevZ)
+                }
             }
         }
         return hitAny
     }
 
-    /** Forgiving step-up probe for jumping right onto the lip of a floating platform. */
+    /** Forgiving step-up probe for jumping right onto the lip of an orbiting platform. */
     fun findStepUpTop(worldPos: Vector3, maxStepUp: Float, outTopPos: Vector3): Boolean {
         for (p in active) {
-            val dx = worldPos.x - p.baseX
-            val dz = worldPos.z - p.baseZ
-            val r = p.radius + 0.55f
+            val dx = worldPos.x - p.x
+            val dz = worldPos.z - p.z
+            val r = p.radius + 0.6f
             if (dx * dx + dz * dz > r * r) continue
-            val topY = p.currentY + p.thickness * 0.5f
+            val topY = p.y + p.thickness * 0.5f
             val diff = topY - worldPos.y
             if (diff in -0.25f..maxStepUp) {
-                // Pull slightly inward onto the platform surface
                 val hDist = sqrt(dx * dx + dz * dz)
                 val targetR = hDist.coerceAtMost(p.radius * 0.88f)
-                val sx = if (hDist > 1e-4f) p.baseX + dx * (targetR / hDist) else p.baseX
-                val sz = if (hDist > 1e-4f) p.baseZ + dz * (targetR / hDist) else p.baseZ
+                val sx = if (hDist > 1e-4f) p.x + dx * (targetR / hDist) else p.x
+                val sz = if (hDist > 1e-4f) p.z + dz * (targetR / hDist) else p.z
                 outTopPos.set(sx, topY, sz)
                 return true
             }
         }
         return false
-    }
-
-    private fun generateBand(bandIndex: Int): List<FloatingPlatform> {
-        val list = mutableListOf<FloatingPlatform>()
-        // Place one ascending spire on alternating sides of the valley every 64m along Z.
-        val side = if ((bandIndex and 1) == 0) 1f else -1f
-        val zCenter = bandIndex * BAND_SPACING + 22f
-        val valleyX = Terrain.valleyCenterX(zCenter)
-        // Spiral sits right alongside the colossus' flank (~24m from center) so upper tiers reach right near its shoulders!
-        val spiralCenterX = valleyX + side * 23.5f
-        val spiralCenterZ = zCenter
-        val groundBase = Terrain.height(spiralCenterX, spiralCenterZ)
-
-        val steps = 14
-        val spiralRadius = 7.5f
-        val startAngle = if (side > 0f) MathUtils.PI * 0.85f else MathUtils.PI * 0.15f
-        val angleDir = -side // spiral winds toward the colossus at the top!
-
-        for (i in 0 until steps) {
-            val ang = startAngle + angleDir * i * 0.62f
-            val r = if (i == steps - 1) spiralRadius * 0.45f else spiralRadius
-            val px = spiralCenterX + cos(ang) * r
-            val pz = spiralCenterZ + sin(ang) * r
-            // Step height ~2.85m (well inside player's ~3.9m jump height), reaching ~42m at the top launch deck!
-            val py = groundBase + 2.4f + i * 2.85f
-            val isLaunchDeck = i == steps - 1 || i == steps / 2
-            val platRadius = if (isLaunchDeck) 4.4f else 2.95f
-            val phase = bandIndex * 2.3f + i * 0.65f
-            val spin = (if (i % 2 == 0) 0.45f else -0.45f) * (0.8f + (i % 3) * 0.15f)
-            list += FloatingPlatform(
-                baseX = px,
-                baseY = py,
-                baseZ = pz,
-                radius = platRadius,
-                thickness = if (isLaunchDeck) 1.15f else 0.90f,
-                yaw = ang,
-                phase = phase,
-                bobAmp = 0.22f,
-                spinSpeed = spin,
-                tier = i,
-            )
-        }
-        return list
-    }
-
-    companion object {
-        const val BAND_SPACING = 68f
     }
 }

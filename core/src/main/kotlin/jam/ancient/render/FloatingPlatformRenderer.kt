@@ -45,9 +45,9 @@ class FloatingPlatformRenderer : Disposable {
         var o = 0
         for (i in 0 until count) {
             val p = list[i]
-            instData[o++] = p.baseX
-            instData[o++] = p.currentY
-            instData[o++] = p.baseZ
+            instData[o++] = p.x
+            instData[o++] = p.y
+            instData[o++] = p.z
             instData[o++] = p.radius
             instData[o++] = p.thickness
             instData[o++] = p.yaw

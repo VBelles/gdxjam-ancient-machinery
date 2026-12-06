@@ -96,7 +96,8 @@ class Player {
     private val propNormal = Vector3()
     private val platNormal = Vector3()
     private val stepUpTop = Vector3()
-    private val carryY = FloatArray(1)
+    private val platCarry = Vector3()
+    private val lastPlatVel = Vector3()
     private val weakPos = Vector3()
     private val hit = SurfaceHit()
     private val topHit = SurfaceHit()
@@ -224,6 +225,9 @@ class Player {
         var justJumped = false
         if ((onGround || coyoteTimer > 0f) && jumpBuffer > 0f) {
             velocity.y = JUMP_SPEED
+            // Inherit gentle horizontal velocity when jumping off an orbiting colossus platform.
+            velocity.x += lastPlatVel.x * 0.65f
+            velocity.z += lastPlatVel.z * 0.65f
             onGround = false
             justJumped = true
             coyoteTimer = 0f
@@ -265,25 +269,33 @@ class Player {
             }
         }
 
-        // 2. Floating ancient machinery platforms (independent vertical climb spires!)
+        // 2. Orbiting ancient machinery platforms following the colossus
         var hitPlatformSide = false
+        var onPlatform = false
         for (pass in 0..1) {
             val isFeet = pass == 0
             val yOff = if (isFeet) -feetOffset else feetOffset
             queryPos.set(position.x, position.y + yOff, position.z)
-            if (platforms.resolveSphere(queryPos, RADIUS, platNormal, carryY)) {
-                position.set(queryPos.x, queryPos.y - yOff + carryY[0], queryPos.z)
+            if (platforms.resolveSphere(queryPos, RADIUS, platNormal, platCarry)) {
+                position.set(
+                    queryPos.x + platCarry.x,
+                    queryPos.y - yOff + platCarry.y,
+                    queryPos.z + platCarry.z,
+                )
                 val vn = velocity.dot(platNormal)
                 if (vn < 0f) velocity.mulAdd(platNormal, -vn)
                 if (isFeet && platNormal.y > 0.55f) {
                     onGround = true
+                    onPlatform = true
                     coyoteTimer = COYOTE_TIME
+                    if (dt > 1e-4f) lastPlatVel.set(platCarry).scl(1f / dt)
                 } else if (platNormal.y <= 0.45f) {
                     hitPlatformSide = true
                 }
             }
         }
-        // Forgiving auto step-up onto a floating platform lip when jumping right to its edge!
+        if (!onPlatform && onGround) lastPlatVel.setZero()
+        // Forgiving auto step-up onto an orbiting platform lip when jumping right to its edge!
         if (hitPlatformSide && !onGround && velocity.y > -6f && wishDir.len2() > 0.02f) {
             queryPos.set(position.x, position.y - HALF_HEIGHT, position.z)
             if (platforms.findStepUpTop(queryPos, maxStepUp = 1.05f, outTopPos = stepUpTop)) {

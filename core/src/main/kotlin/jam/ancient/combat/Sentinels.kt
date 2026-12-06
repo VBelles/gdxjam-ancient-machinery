@@ -29,6 +29,7 @@ class Sentinel(
     val id: Int,
     val home: Vector3,
     val seed: Float,
+    val platformTier: Int = -1, // >= 0: tracks that orbiting colossus platform!
 ) {
     val pos = Vector3(home)
     val vel = Vector3()
@@ -59,6 +60,7 @@ class Sentinel(
 class SentinelManager(private val debris: DebrisSystem) {
     val sentinels = mutableListOf<Sentinel>()
     private val spawnedBands = HashSet<Int>()
+    private var colossusGuardiansSpawned = false
     private var nextId = 1
     private val toPlayer = Vector3()
 
@@ -68,6 +70,7 @@ class SentinelManager(private val debris: DebrisSystem) {
     fun reset() {
         sentinels.clear()
         spawnedBands.clear()
+        colossusGuardiansSpawned = false
         kills = 0
     }
 
@@ -79,12 +82,27 @@ class SentinelManager(private val debris: DebrisSystem) {
         platforms: FloatingPlatforms,
         onPlayerHit: (knockDir: Vector3) -> Unit,
     ) {
+        if (!colossusGuardiansSpawned && platforms.active.isNotEmpty()) {
+            colossusGuardiansSpawned = true
+            // Spawn 3 guardian sentinels patrolling the orbiting colossus platforms!
+            for (tier in intArrayOf(4, 9, 14)) {
+                val p = platforms.active.getOrNull(tier) ?: continue
+                sentinels += Sentinel(nextId++, Vector3(p.x, p.y + 2.6f, p.z), tier * 0.27f, platformTier = tier)
+            }
+        }
         val curBand = floor(playerPos.z / BAND_SPACING).toInt()
         for (b in (curBand - 1)..(curBand + 2)) {
-            if (spawnedBands.add(b)) spawnBand(b, platforms)
+            if (spawnedBands.add(b)) spawnBand(b)
         }
-        // Prune far-away sentinels & band records so infinite travel stays constant memory.
-        sentinels.removeAll { !it.alive || abs(it.home.z - playerPos.z) > BAND_SPACING * 3.5f }
+        // Update orbiting guardian home anchors so they travel with the colossus' platforms!
+        for (s in sentinels) {
+            if (s.platformTier >= 0) {
+                val p = platforms.active.getOrNull(s.platformTier)
+                if (p != null) s.home.set(p.x, p.y + 2.6f, p.z)
+            }
+        }
+        // Prune far-away ground sentinels & band records so infinite travel stays constant memory.
+        sentinels.removeAll { !it.alive || (it.platformTier < 0 && abs(it.home.z - playerPos.z) > BAND_SPACING * 3.5f) }
         spawnedBands.removeAll { abs(it - curBand) > 4 }
 
         for (s in sentinels) {
@@ -245,7 +263,7 @@ class SentinelManager(private val debris: DebrisSystem) {
         return best
     }
 
-    private fun spawnBand(band: Int, platforms: FloatingPlatforms) {
+    private fun spawnBand(band: Int) {
         val rnd = RandomXS128((band * 918723L) xor 0x31a5f2L)
         val zCenter = band * BAND_SPACING + 28f
         val valleyX = Terrain.valleyCenterX(zCenter)
@@ -258,23 +276,10 @@ class SentinelManager(private val debris: DebrisSystem) {
             val sy = Terrain.height(sx, sz) + 2.5f
             sentinels += Sentinel(nextId++, Vector3(sx, sy, sz), rnd.nextFloat())
         }
-
-        // 2 guardian sentinels hovering beside the mid & upper tiers of the band's floating spire!
-        val bandPlats = platforms.getBand(band)
-        for (tierIdx in intArrayOf(5, 11)) {
-            if (tierIdx < bandPlats.size) {
-                val p = bandPlats[tierIdx]
-                sentinels += Sentinel(
-                    nextId++,
-                    Vector3(p.baseX + 2.5f, p.baseY + 2.4f, p.baseZ + 2.5f),
-                    rnd.nextFloat(),
-                )
-            }
-        }
     }
 
     companion object {
-        const val BAND_SPACING = FloatingPlatforms.BAND_SPACING
+        const val BAND_SPACING = 68f
         const val AGGRO_RANGE = 24f
     }
 }
