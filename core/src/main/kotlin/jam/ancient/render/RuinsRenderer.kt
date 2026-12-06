@@ -326,9 +326,9 @@ void main() {
     vec3 scaled = a_position * a_inst1.xyz;
     vec3 world = a_inst0.xyz + rot * scaled;
     vec3 wn = normalize(rot * a_normal);
-    // Subtle organic millennia-erosion warp on stone blocks so edges never look laser-straight.
+    // Subtle organic stone wear (kept small so stone never pokes through bronze bands).
     if (a_inst2.y < 0.5) {
-        float erode = sin(world.x * 1.15 + world.y * 0.85) * cos(world.z * 1.05 - world.y * 0.75) * 0.085;
+        float erode = sin(world.x * 1.15 + world.y * 0.85) * cos(world.z * 1.05 - world.y * 0.75) * 0.042;
         world += wn * erode;
     }
 
@@ -374,42 +374,46 @@ float snoise(vec2 p) {
 
 void main() {
     vec3 n = normalize(v_normal);
-    vec3 viewDir = normalize(u_camPos - v_world);
+    vec3 toCam = u_camPos - v_world;
+    float camDist = length(toCam);
+    vec3 viewDir = toCam / max(camDist, 0.0001);
+    float detailFade = 1.0 - smoothstep(22.0, 92.0, camDist);
     float matId = v_mat.x;
     float seed = v_mat.y;
 
     // Ground contact ambient occlusion where masonry meets the desert floor.
     float aboveGround = v_world.y - terrainHeight(v_world.xz);
-    float contactAO = mix(0.42, 1.0, smoothstep(-0.1, 1.35, aboveGround));
+    float contactAO = mix(0.44, 1.0, smoothstep(-0.1, 1.35, aboveGround));
 
-    // Carved ashlar stone blocks with mortar courses, micro-grain, weathering cracks & moss.
-    vec3 stoneA = vec3(0.24, 0.215, 0.175);
-    vec3 stoneB = vec3(0.18, 0.195, 0.22);
+    // Cohesive muted ancient stone palette (dusty limestone & weathered slate, distance-filtered to stop shimmer).
+    vec3 stoneA = vec3(0.205, 0.195, 0.180);
+    vec3 stoneB = vec3(0.165, 0.172, 0.182);
     vec3 stone = mix(stoneB, stoneA, seed);
 
     vec2 courseUv = vec2((v_world.x + v_world.z) * 0.55, v_world.y * 0.95);
     float row = floor(courseUv.y);
     courseUv.x += mod(row, 2.0) * 0.5;
     vec2 f = fract(courseUv);
-    float mortar = smoothstep(0.03, 0.08, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
-    float blockVar = 0.82 + 0.30 * hash21(floor(courseUv) + vec2(seed * 17.0));
-    float stoneGrain = snoise(courseUv * 3.8) * 0.65 + snoise(courseUv * 9.5 + 3.2) * 0.35;
-    float crack = smoothstep(0.03, 0.12, abs(snoise(courseUv * 2.1 + 7.4) - 0.5));
-    stone *= blockVar * (0.64 + 0.36 * mortar) * (0.76 + 0.42 * stoneGrain) * mix(0.62, 1.0, crack);
-    // Moss & damp weathering near top ledges and dark streaks near ground.
-    float moss = smoothstep(0.46, 0.86, n.y) * (0.45 + 0.55 * stoneGrain);
-    stone = mix(stone, vec3(0.14, 0.23, 0.13), moss * 0.72);
+    float mortar = smoothstep(0.03, 0.09, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
+    float blockVar = 0.88 + 0.20 * hash21(floor(courseUv) + vec2(seed * 17.0));
+    float stoneGrain = snoise(courseUv * 3.2) * 0.65 + snoise(courseUv * 7.5 + 3.2) * 0.35;
+    float crack = smoothstep(0.03, 0.12, abs(snoise(courseUv * 2.0 + 7.4) - 0.5));
+    float fineFactor = blockVar * (0.72 + 0.28 * mortar) * (0.82 + 0.32 * stoneGrain) * mix(0.68, 1.0, crack);
+    stone *= mix(1.0, fineFactor, detailFade);
 
-    // Oxidized ancient bronze & verdigris metal trim / buried giant gears with metallic sheen.
-    float patina = smoothstep(0.25, 0.78, fract(seed * 6.3 + v_world.y * 0.15) * 0.6 + stoneGrain * 0.4);
-    vec3 bronze = mix(vec3(0.44, 0.27, 0.13), vec3(0.16, 0.36, 0.30), patina) * (0.82 + 0.30 * stoneGrain);
+    float moss = smoothstep(0.48, 0.88, n.y) * (0.45 + 0.55 * stoneGrain);
+    stone = mix(stone, vec3(0.14, 0.175, 0.125), moss * 0.62);
+
+    // Muted antique bronze & dusty verdigris patina (natural aged metal, never neon).
+    float patina = smoothstep(0.28, 0.80, fract(seed * 6.3 + v_world.y * 0.15) * 0.6 + stoneGrain * 0.4);
+    vec3 bronze = mix(vec3(0.29, 0.215, 0.145), vec3(0.165, 0.23, 0.21), patina) * mix(1.0, 0.86 + 0.24 * stoneGrain, detailFade);
     bool isBronze = matId >= 0.5 && matId < 1.5;
     vec3 base = matId < 0.5 ? stone : bronze;
 
     // Subtle edge bevel darkening on architectural blocks.
     vec3 a = abs(v_local) * 2.0;
     float second = a.x + a.y + a.z - max(a.x, max(a.y, a.z)) - min(a.x, min(a.y, a.z));
-    float edgeAO = 1.0 - 0.30 * smoothstep(0.84, 1.0, second);
+    float edgeAO = 1.0 - 0.26 * smoothstep(0.84, 1.0, second) * detailFade;
     base *= edgeAO;
 
     float dCol = length(v_world.xz - u_colossusPos.xz);
@@ -417,22 +421,14 @@ void main() {
 
     float diff = max(dot(n, u_lightDir), 0.0);
     float sky = 0.5 + 0.5 * n.y;
-    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * 0.22;
+    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * 0.18;
     vec3 halfVec = normalize(u_lightDir + viewDir);
-    float spec = pow(max(dot(n, halfVec), 0.0), isBronze ? 24.0 : 10.0) * (isBronze ? 0.45 * (1.0 - patina * 0.55) : 0.05 * stoneGrain);
+    float spec = pow(max(dot(n, halfVec), 0.0), isBronze ? 22.0 : 10.0) * (isBronze ? 0.36 * (1.0 - patina * 0.55) : 0.04 * stoneGrain);
 
-    vec3 color = base * (diff * vec3(1.12, 0.95, 0.76) * (0.6 + 0.4 * contactAO) + sky * vec3(0.36, 0.42, 0.50) * contactAO) * colShadow;
-    color += vec3(0.95, 0.80, 0.62) * spec * contactAO + vec3(0.22, 0.22, 0.25) * rim * contactAO;
+    vec3 color = base * (diff * vec3(1.05, 0.90, 0.74) * (0.6 + 0.4 * contactAO) + sky * vec3(0.32, 0.37, 0.44) * contactAO) * colShadow;
+    color += vec3(0.85, 0.72, 0.56) * spec * contactAO + vec3(0.18, 0.19, 0.21) * rim * contactAO;
 
-    float fogScale = 1.0;
-    if (matId > 1.5) {
-        // Faint ancient smoldering rune slit embedded in ruined sanctuary walls.
-        float pulse = 0.80 + 0.25 * sin(u_time * 1.8 + seed * 6.28);
-        color = vec3(1.65, 0.28, 0.06) * pulse;
-        fogScale = 0.25;
-    }
-
-    color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, fogScale);
+    color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);
 }
 """
@@ -502,14 +498,14 @@ void main() {
     float grain = rnoise(ruv * 2.2) * 0.6 + rnoise(ruv * 6.5) * 0.4;
     float vein = smoothstep(0.05, 0.18, abs(sin(v_world.y * 3.8 + grain * 2.6)));
 
-    vec3 slate = vec3(0.18, 0.195, 0.225);
-    vec3 sandstone = vec3(0.28, 0.23, 0.175);
-    vec3 ironstone = vec3(0.26, 0.17, 0.13);
+    vec3 slate = vec3(0.165, 0.172, 0.185);
+    vec3 sandstone = vec3(0.215, 0.195, 0.17);
+    vec3 ironstone = vec3(0.195, 0.165, 0.145);
     vec3 rock = v_seed < 0.5
         ? mix(slate, sandstone, v_seed * 2.0)
         : mix(sandstone, ironstone, (v_seed - 0.5) * 2.0);
-    rock *= (0.76 + 0.42 * grain) * mix(0.70, 1.0, vein);
-    rock = mix(rock, vec3(0.145, 0.23, 0.125), smoothstep(0.46, 0.84, n.y) * (0.45 + 0.55 * grain));
+    rock *= (0.80 + 0.34 * grain) * mix(0.76, 1.0, vein);
+    rock = mix(rock, vec3(0.14, 0.175, 0.125), smoothstep(0.46, 0.84, n.y) * (0.40 + 0.50 * grain));
 
     float dCol = length(v_world.xz - u_colossusPos.xz);
     float colShadow = mix(0.42, 1.0, smoothstep(5.0, 20.0, dCol));

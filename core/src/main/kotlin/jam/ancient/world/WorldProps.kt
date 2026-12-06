@@ -359,7 +359,7 @@ class WorldProps {
         }
 
         if (!brokenRight) {
-            // Curved ancient stone arch composed of 5 angled voussoirs spanning both columns + bronze keystone
+            // Curved ancient stone arch composed of 5 voussoirs with distinct depths (zero Z-fighting!)
             val archBaseY = topPlinthY + 0.6f + colH + 0.65f
             val archR = span * 0.5f
             val segs = 5
@@ -373,9 +373,15 @@ class WorldProps {
                 val tiltZ = ang - MathUtils.HALF_PI
                 val isKeystone = k == segs / 2
                 val mat = if (isKeystone) MAT_BRONZE else MAT_STONE
+                // Stagger depth slightly per voussoir so overlapping stones never share a coplanar face.
+                val depth = when {
+                    isKeystone -> 2.15f
+                    k % 2 == 0 -> 1.62f
+                    else -> 1.88f
+                }
                 addBox(
                     cell, px, archBaseY + oy, pz,
-                    span * 0.30f, if (isKeystone) 1.35f else 1.05f, 1.75f,
+                    span * 0.27f, if (isKeystone) 1.32f else 1.02f, depth,
                     yaw, 0f, tiltZ, mat, rng.nextFloat(), solid = true,
                 )
             }
@@ -407,11 +413,11 @@ class WorldProps {
         cell.cylinders += PropCylinder(x, centerY, z, radius * 0.88f, thickness, yaw, tiltX, 0f, MAT_STONE, rng.nextFloat())
         cell.cylinders += PropCylinder(x, centerY, z, radius * 0.36f, thickness * 1.45f, yaw, tiltX, 0f, MAT_BRONZE, rng.nextFloat())
 
-        // Radiating cogwheel teeth around the rim
+        // Radiating cogwheel teeth clearly proud of the wheel rim (no Z-fighting)
         for (i in 0 until teeth) {
             val a = i * (MathUtils.PI2 / teeth)
-            val lx = cos(a) * (radius * 0.96f)
-            val lz0 = sin(a) * (radius * 0.96f)
+            val lx = cos(a) * (radius * 0.98f)
+            val lz0 = sin(a) * (radius * 0.98f)
             // Rotate local (lx, 0, lz0) by tiltX around X, then yaw around Y (matching GPU mat3 rotY).
             val ty = -lz0 * sinT
             val tz = lz0 * cosT
@@ -419,7 +425,7 @@ class WorldProps {
             val wy = centerY + ty
             val wz = z + lx * sinY + tz * cosY
             if (wy < baseY - 1.5f) continue
-            addBox(cell, wx, wy, wz, radius * 0.24f, thickness * 0.92f, radius * 0.24f, yaw, tiltX, a, MAT_BRONZE, rng.nextFloat(), solid = false)
+            addBox(cell, wx, wy, wz, radius * 0.24f, thickness * 1.18f, radius * 0.24f, yaw, tiltX, a, MAT_BRONZE, rng.nextFloat(), solid = false)
         }
 
         // Flanking stone axle housing / cradle buttresses (solid!)
@@ -428,7 +434,7 @@ class WorldProps {
         val bz = z + buttOff * sinY
         val by = Terrain.height(bx, bz)
         addBox(cell, bx, by + 1.4f, bz, 2.1f, 3.6f, 2.4f, yaw, 0f, 0f, MAT_STONE, rng.nextFloat(), solid = true)
-        addBox(cell, bx, by + 3.2f, bz, 2.4f, 0.45f, 2.7f, yaw, 0f, 0f, MAT_BRONZE, rng.nextFloat(), solid = false)
+        addBox(cell, bx, by + 3.45f, bz, 2.55f, 0.48f, 2.85f, yaw, 0f, 0f, MAT_BRONZE, rng.nextFloat(), solid = false)
 
         // Solid core collider for the protruding wheel body
         cell.solidBoxes += SolidBox(x, centerY + radius * 0.15f, z, radius * 0.85f, radius * 0.65f, thickness * 1.1f, yaw)
@@ -445,22 +451,17 @@ class WorldProps {
         // Low stepped foundation apron
         addBox(cell, x, baseY + 0.25f, z, wallLen + 2.2f, 1.3f, 3.4f, yaw, 0f, 0f, MAT_STONE, rng.nextFloat(), solid = true)
         // Main weathered masonry wall
-        addBox(cell, x, baseY + 0.9f + wallH * 0.5f, z, wallLen, wallH, 1.65f, yaw, 0f, 0f, MAT_STONE, rng.nextFloat(), solid = true)
-        // Horizontal oxidized bronze band across the wall face
-        addBox(cell, x, baseY + 0.9f + wallH * 0.62f, z, wallLen + 0.15f, 0.35f, 1.78f, yaw, 0f, 0f, MAT_BRONZE, rng.nextFloat(), solid = false)
+        addBox(cell, x, baseY + 0.9f + wallH * 0.5f, z, wallLen, wallH, 1.55f, yaw, 0f, 0f, MAT_STONE, rng.nextFloat(), solid = true)
+        // Horizontal oxidized bronze band clearly proud of the stone face (no Z-fighting)
+        addBox(cell, x, baseY + 0.9f + wallH * 0.62f, z, wallLen + 0.35f, 0.38f, 1.98f, yaw, 0f, 0f, MAT_BRONZE, rng.nextFloat(), solid = false)
 
         // Broken crenellations / jagged masonry towers on each end
         for (side in -1..1 step 2) {
-            val ox = side * wallLen * 0.44f
+            val ox = side * wallLen * 0.46f
             val px = x + ox * cosY
             val pz = z + ox * sinY
             val towerH = wallH + 1.2f + rng.nextFloat() * 2.4f
-            addBox(cell, px, baseY + 0.9f + towerH * 0.5f, pz, 2.2f, towerH, 2.2f, yaw, 0f, 0f, MAT_STONE, rng.nextFloat(), solid = true)
-        }
-
-        // Faint smoldering ancient rune core inset in the center of the wall
-        if (rng.nextFloat() < 0.55f) {
-            addBox(cell, x, baseY + 0.9f + wallH * 0.42f, z, 0.55f, 1.25f, 1.82f, yaw, 0f, 0f, MAT_RUNE, rng.nextFloat(), solid = false)
+            addBox(cell, px, baseY + 0.9f + towerH * 0.5f, pz, 2.35f, towerH, 2.35f, yaw, 0f, 0f, MAT_STONE, rng.nextFloat(), solid = true)
         }
     }
 
@@ -474,9 +475,9 @@ class WorldProps {
         addBox(cell, x, baseY + 0.4f, z, w * 2.5f, 1.6f, w * 2.5f, yaw, 0f, 0f, MAT_STONE, rng.nextFloat(), solid = true)
         addBox(cell, x, baseY + 1.4f, z, w * 1.85f, 0.85f, w * 1.85f, yaw, 0f, 0f, MAT_BRONZE, rng.nextFloat(), solid = true)
         addBox(cell, x, baseY + 1.8f + h * 0.5f, z, w, h, w * 0.92f, yaw, tiltX, 0f, MAT_STONE, rng.nextFloat(), solid = true)
-        // Bronze ring bands up the monolith
-        addBox(cell, x, baseY + 1.8f + h * 0.35f, z, w * 1.12f, 0.42f, w * 1.05f, yaw, tiltX, 0f, MAT_BRONZE, rng.nextFloat(), solid = false)
-        addBox(cell, x, baseY + 1.8f + h * 0.72f, z, w * 1.08f, 0.36f, w * 1.02f, yaw, tiltX, 0f, MAT_BRONZE, rng.nextFloat(), solid = false)
+        // Bronze ring bands clearly proud of the monolith shaft (zero Z-fighting)
+        addBox(cell, x, baseY + 1.8f + h * 0.35f, z, w * 1.24f, 0.46f, w * 1.18f, yaw, tiltX, 0f, MAT_BRONZE, rng.nextFloat(), solid = false)
+        addBox(cell, x, baseY + 1.8f + h * 0.72f, z, w * 1.20f, 0.40f, w * 1.14f, yaw, tiltX, 0f, MAT_BRONZE, rng.nextFloat(), solid = false)
     }
 
     /** Smaller solid ancient marker / fallen column drum near the valley floor. */
@@ -484,7 +485,7 @@ class WorldProps {
         val baseY = Terrain.height(x, z)
         addBox(cell, x, baseY + 0.3f, z, 2.2f, 1.1f, 2.2f, yaw, 0f, 0f, MAT_STONE, rng.nextFloat(), solid = true)
         addBox(cell, x, baseY + 1.45f, z, 1.1f, 1.9f, 0.85f, yaw, 0.12f, 0f, MAT_STONE, rng.nextFloat(), solid = true)
-        addBox(cell, x, baseY + 1.8f, z, 1.18f, 0.28f, 0.92f, yaw, 0.12f, 0f, MAT_BRONZE, rng.nextFloat(), solid = false)
+        addBox(cell, x, baseY + 1.8f, z, 1.32f, 0.30f, 1.08f, yaw, 0.12f, 0f, MAT_BRONZE, rng.nextFloat(), solid = false)
     }
 
     private fun addBox(

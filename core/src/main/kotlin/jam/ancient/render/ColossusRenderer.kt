@@ -422,14 +422,14 @@ void main() {
     float crack = smoothstep(0.04, 0.14, abs(snoise(texUv * 1.4 - 2.3) - 0.5));
     float chisel = 0.92 + 0.08 * sin(texUv.y * 8.0 + grain * 2.5);
 
-    vec3 darkStone = mix(vec3(0.20, 0.205, 0.22), vec3(0.27, 0.23, 0.185), hash(seed + 1.7));
-    vec3 stone = darkStone * (0.72 + 0.36 * hash(seed)) * (0.76 + 0.40 * grain) * chisel;
-    stone *= mix(0.55, 1.0, crack);
+    vec3 darkStone = mix(vec3(0.19, 0.195, 0.205), vec3(0.225, 0.205, 0.18), hash(seed + 1.7));
+    vec3 stone = darkStone * (0.76 + 0.32 * hash(seed)) * (0.80 + 0.34 * grain) * chisel;
+    stone *= mix(0.62, 1.0, crack);
     float moss = smoothstep(0.48, 0.88, n.y) * smoothstep(0.20, 0.76, grain * 0.6 + hash(seed + 9.2) * 0.4);
-    stone = mix(stone, vec3(0.14, 0.23, 0.13), moss * 0.72);
+    stone = mix(stone, vec3(0.14, 0.18, 0.125), moss * 0.68);
 
     float patinaMask = smoothstep(0.28, 0.80, hash(seed + 3.1) * 0.65 + grain * 0.35);
-    vec3 bronze = mix(vec3(0.45, 0.28, 0.13), vec3(0.16, 0.36, 0.30), patinaMask) * (0.82 + 0.30 * grain);
+    vec3 bronze = mix(vec3(0.30, 0.22, 0.145), vec3(0.165, 0.235, 0.21), patinaMask) * (0.84 + 0.26 * grain);
     bool isBronze = material >= ${Material.BRONZE - 0.5f} && material < ${Material.CORE - 0.5f};
     vec3 base = material < ${Material.BRONZE - 0.5f} ? stone : bronze;
 
@@ -522,7 +522,7 @@ ${Atmosphere.GLSL_FOG}
 void main() {
     vec3 n = normalize(v_normal);
     vec3 viewDir = normalize(u_camPos - v_world);
-    vec3 bronze = mix(vec3(0.46, 0.28, 0.13), vec3(0.16, 0.34, 0.28), 0.32 + 0.25 * sin(v_world.y * 1.4 + v_phase));
+    vec3 bronze = mix(vec3(0.30, 0.22, 0.145), vec3(0.165, 0.23, 0.205), 0.32 + 0.25 * sin(v_world.y * 1.4 + v_phase));
     float diff = max(dot(n, u_lightDir), 0.0);
     float sky = 0.5 + 0.5 * n.y;
     vec3 halfVec = normalize(u_lightDir + viewDir);
@@ -586,8 +586,8 @@ ${Atmosphere.GLSL_FOG}
 
 void main() {
     // Dark shaggy ancient fur & hanging moss (darker roots, olive-ochre windswept tips).
-    vec3 rootCol = vec3(0.08, 0.095, 0.075);
-    vec3 mossTip = mix(vec3(0.16, 0.23, 0.13), vec3(0.24, 0.21, 0.13), fract(v_seed * 9.3));
+    vec3 rootCol = vec3(0.08, 0.088, 0.075);
+    vec3 mossTip = mix(vec3(0.145, 0.18, 0.125), vec3(0.20, 0.185, 0.135), fract(v_seed * 9.3));
     vec3 base = mix(rootCol, mossTip, v_tip);
 
     vec3 n = normalize(gl_FrontFacing ? v_normal : -v_normal);

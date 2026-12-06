@@ -78,7 +78,7 @@ class AncientMachinery : ApplicationAdapter() {
         postProcessor = PostProcessor()
 
         camera = PerspectiveCamera(58f, Gdx.graphics.width.toFloat(), Gdx.graphics.height.toFloat()).apply {
-            near = 0.25f
+            near = 0.45f
             far = 255f
         }
         spawnColossus(seed)

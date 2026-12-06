@@ -270,8 +270,14 @@ void main() {
     // Combine moody scene with wide bloom and focused warm-amber volumetric god rays.
     vec3 color = scene * 0.95 + bloom * 0.55 + rays * vec3(1.05, 0.84, 0.60) * 0.48;
 
-    // Cinematic ACES filmic roll-off for rich shadows & luminous highlights.
+    // Cinematic ACES filmic roll-off + unified dusty Shadow-of-the-Colossus film color grade.
     color = acesToneMap(color);
+    float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    // Gentle desaturation (except vivid crimson eyes) so every surface shares one cohesive atmospheric mood.
+    float redKeep = smoothstep(0.18, 0.45, color.r - max(color.g, color.b) * 1.3);
+    color = mix(vec3(luma), color, mix(0.80, 1.0, redKeep));
+    // Subtle cool slate shadows & muted warm dust highlights.
+    color *= mix(vec3(0.94, 0.97, 1.02), vec3(1.03, 0.99, 0.94), smoothstep(0.15, 0.75, luma));
 
     // Subtle atmospheric vignette framing the giant colossus.
     vec2 centered = v_uv * 2.0 - 1.0;

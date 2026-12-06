@@ -431,10 +431,10 @@ out vec4 fragColor;
 ${Atmosphere.GLSL_FOG}
 
 void main() {
-    // Diverse dark highland palette: deep mossy olive, dry golden ochre, and dark rust-heather.
-    vec3 olive = vec3(0.155, 0.235, 0.115);
-    vec3 dryOchre = vec3(0.34, 0.265, 0.135);
-    vec3 heather = vec3(0.25, 0.16, 0.115);
+    // Muted dusty highland flora palette harmonized with the dark valley earth.
+    vec3 olive = vec3(0.145, 0.18, 0.12);
+    vec3 dryOchre = vec3(0.245, 0.21, 0.145);
+    vec3 heather = vec3(0.19, 0.155, 0.125);
     vec3 base = v_var < 0.55
         ? mix(olive, dryOchre, v_var / 0.55)
         : mix(dryOchre, heather, (v_var - 0.55) / 0.45);
@@ -514,14 +514,14 @@ ${Atmosphere.GLSL_FOG}
 
 void main() {
     vec3 n = normalize(v_normal);
-    vec3 slate = vec3(0.18, 0.195, 0.225);
-    vec3 sandstone = vec3(0.28, 0.23, 0.175);
-    vec3 ironstone = vec3(0.27, 0.17, 0.13);
+    vec3 slate = vec3(0.165, 0.172, 0.185);
+    vec3 sandstone = vec3(0.215, 0.195, 0.17);
+    vec3 ironstone = vec3(0.195, 0.165, 0.145);
     vec3 rock = v_seed < 0.5
         ? mix(slate, sandstone, v_seed * 2.0)
         : mix(sandstone, ironstone, (v_seed - 0.5) * 2.0);
     // Dark mossy lichen on upward-facing boulder faces.
-    rock = mix(rock, vec3(0.15, 0.225, 0.13), smoothstep(0.50, 0.86, n.y) * (0.4 + 0.5 * fract(v_seed * 9.7)));
+    rock = mix(rock, vec3(0.14, 0.175, 0.125), smoothstep(0.50, 0.86, n.y) * (0.4 + 0.5 * fract(v_seed * 9.7)));
 
     float dCol = length(v_world.xz - u_colossusPos.xz);
     float colShadow = mix(0.42, 1.0, smoothstep(5.0, 20.0, dCol));
