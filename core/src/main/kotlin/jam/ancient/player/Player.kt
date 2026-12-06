@@ -6,11 +6,16 @@ import com.badlogic.gdx.math.Vector3
 import jam.ancient.colossus.Colossus
 import jam.ancient.colossus.Material
 import jam.ancient.colossus.SurfaceHit
+import jam.ancient.combat.Sentinel
+import jam.ancient.combat.SentinelManager
+import jam.ancient.world.FloatingPlatforms
 import jam.ancient.world.Terrain
 import jam.ancient.world.WorldProps
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 enum class PlayerState {
@@ -24,14 +29,13 @@ class PlayerInput {
     var jumpJustPressed = false
     var jumpHeld = false
     var sprintHeld = false
+    var attackJustPressed = false
 }
 
 /**
- * Third-person platforming controller: runs & sprints across the desert valley, jumps onto
- * boulders and ancient ruins, and platforms up the walking colossus' bone-space terraces
- * all the way to the head weak point.
- *
- * [position] is always the player's body center.
+ * Third-person platforming + Ocarina-style sword combat controller:
+ * - Runs & sprints across the infinite valley, boulders, ruins, floating spires, and colossus ledges
+ * - Supports Z-target strafing around locked enemies, 2-hit ground sword combo, and airborne jump cleave
  */
 class Player {
     var state = PlayerState.FREE
@@ -46,6 +50,22 @@ class Player {
         private set
     var nearWeakPoint = false
         private set
+    var hasWeapon = true
+
+    // Combat state
+    var attackTimer = 0f
+        private set
+    var attackDuration = 0.26f
+        private set
+    var attackStep = 0 // 0 = R->L horizontal, 1 = L->R reverse, 2 = airborne downward cleave
+        private set
+    val isAttacking: Boolean get() = attackTimer > 0f
+    val attackProgress: Float get() = if (attackDuration > 0f) (1f - attackTimer / attackDuration).coerceIn(0f, 1f) else 0f
+    var hurtTimer = 0f
+        private set
+    private var comboWindow = 0f
+    private var attackCooldown = 0f
+    private val hitSentinels = HashSet<Int>()
 
     var attachedBone = -1
         private set
@@ -69,10 +89,14 @@ class Player {
     private val camFwd = Vector3()
     private val camRight = Vector3()
     private val wishDir = Vector3()
+    private val forwardVec = Vector3()
     private val boneVel = Vector3()
     private val relVel = Vector3()
     private val queryPos = Vector3()
     private val propNormal = Vector3()
+    private val platNormal = Vector3()
+    private val stepUpTop = Vector3()
+    private val carryY = FloatArray(1)
     private val weakPos = Vector3()
     private val hit = SurfaceHit()
     private val topHit = SurfaceHit()
@@ -87,6 +111,10 @@ class Player {
         airTime = 0f
         sprinting = false
         nearWeakPoint = false
+        attackTimer = 0f
+        attackCooldown = 0f
+        comboWindow = 0f
+        hurtTimer = 0f
         coyoteTimer = 0f
         jumpBuffer = 0f
         val sinH = MathUtils.sin(colossus.heading)
@@ -98,29 +126,97 @@ class Player {
         worldNormal.set(Vector3.Y)
     }
 
-    fun update(dt: Float, colossus: Colossus, worldProps: WorldProps, camera: Camera, input: PlayerInput) {
+    fun applyKnockback(dir: Vector3) {
+        if (hurtTimer > 0f) return
+        hurtTimer = 0.65f
+        if (state == PlayerState.STANDING) detachToFree()
+        velocity.set(dir.x * 11f, 5.5f, dir.z * 11f)
+        onGround = false
+    }
+
+    fun update(
+        dt: Float,
+        colossus: Colossus,
+        worldProps: WorldProps,
+        platforms: FloatingPlatforms,
+        sentinels: SentinelManager,
+        lockedTarget: Sentinel?,
+        camera: Camera,
+        input: PlayerInput,
+    ) {
         if (input.jumpJustPressed) jumpBuffer = JUMP_BUFFER_TIME
         else jumpBuffer = max(0f, jumpBuffer - dt)
         coyoteTimer = max(0f, coyoteTimer - dt)
-        sprinting = input.sprintHeld
+        hurtTimer = max(0f, hurtTimer - dt)
+        attackCooldown = max(0f, attackCooldown - dt)
+        comboWindow = max(0f, comboWindow - dt)
+        sprinting = input.sprintHeld && !isAttacking
+
+        // Trigger sword slash combo or airborne jump-cleave!
+        if (hasWeapon && input.attackJustPressed && attackCooldown <= 0f) {
+            val inAir = state == PlayerState.FREE && !onGround && airTime > 0.08f
+            attackStep = when {
+                inAir -> 2
+                comboWindow > 0f && attackStep == 0 -> 1
+                else -> 0
+            }
+            attackDuration = if (inAir) 0.30f else 0.25f
+            attackTimer = attackDuration
+            attackCooldown = attackDuration * 0.78f
+            comboWindow = attackDuration + 0.38f
+            hitSentinels.clear()
+
+            if (lockedTarget != null && lockedTarget.alive) {
+                facingYaw = atan2(lockedTarget.pos.x - position.x, lockedTarget.pos.z - position.z)
+            }
+            if (state == PlayerState.FREE) {
+                val lunge = if (inAir) 4.5f else 7.2f
+                velocity.x += sin(facingYaw) * lunge
+                velocity.z += cos(facingYaw) * lunge
+            }
+        }
 
         when (state) {
-            PlayerState.FREE -> updateFree(dt, colossus, worldProps, camera, input)
-            PlayerState.STANDING -> updateStanding(dt, colossus, camera, input)
+            PlayerState.FREE -> updateFree(dt, colossus, worldProps, platforms, lockedTarget, camera, input)
+            PlayerState.STANDING -> updateStanding(dt, colossus, lockedTarget, camera, input)
+        }
+
+        // Advance active sword slash & evaluate hitbox against Clockwork Sentinels.
+        if (attackTimer > 0f) {
+            attackTimer = max(0f, attackTimer - dt)
+            val prog = attackProgress
+            if (prog in 0.10f..0.75f) {
+                forwardVec.set(sin(facingYaw), 0f, cos(facingYaw))
+                val dmg = if (attackStep == 2) 2 else 1
+                sentinels.applyPlayerSlash(position, forwardVec, SLASH_REACH, dmg, hitSentinels)
+            }
         }
 
         colossus.weakPointWorldPos(weakPos)
         nearWeakPoint = position.dst2(weakPos) < 4.0f * 4.0f
     }
 
-    private fun updateFree(dt: Float, colossus: Colossus, worldProps: WorldProps, camera: Camera, input: PlayerInput) {
+    private fun updateFree(
+        dt: Float,
+        colossus: Colossus,
+        worldProps: WorldProps,
+        platforms: FloatingPlatforms,
+        lockedTarget: Sentinel?,
+        camera: Camera,
+        input: PlayerInput,
+    ) {
         computeHorizontalWish(camera, input, wishDir)
-        val topSpeed = if (input.sprintHeld) SPRINT_SPEED else RUN_SPEED
+        val topSpeed = if (sprinting) SPRINT_SPEED else RUN_SPEED
         val accel = if (onGround) GROUND_ACCEL else AIR_ACCEL
-        velocity.x = approach(velocity.x, wishDir.x * topSpeed, accel * dt)
-        velocity.z = approach(velocity.z, wishDir.z * topSpeed, accel * dt)
+        val controlScale = if (isAttacking) 0.45f else 1f
+        velocity.x = approach(velocity.x, wishDir.x * topSpeed * controlScale, accel * dt)
+        velocity.z = approach(velocity.z, wishDir.z * topSpeed * controlScale, accel * dt)
 
-        if (wishDir.len2() > 0.01f) {
+        // When Z-targeting a sentinel, always face the locked enemy (Ocarina-of-Time strafing!).
+        if (lockedTarget != null && lockedTarget.alive) {
+            val targetYaw = atan2(lockedTarget.pos.x - position.x, lockedTarget.pos.z - position.z)
+            facingYaw = lerpAngle(facingYaw, targetYaw, min(1f, 16f * dt))
+        } else if (wishDir.len2() > 0.01f && !isAttacking) {
             facingYaw = lerpAngle(facingYaw, atan2(wishDir.x, wishDir.z), min(1f, 12f * dt))
         }
 
@@ -134,7 +230,6 @@ class Player {
             jumpBuffer = 0f
         }
 
-        // Variable jump height: releasing Space early allows crisp short hops onto close ledges.
         if (!input.jumpHeld && velocity.y > 5.5f) {
             velocity.y -= GRAVITY * 1.15f * dt
         }
@@ -143,7 +238,6 @@ class Player {
         position.mulAdd(velocity, dt)
 
         val groundY = Terrain.height(position.x, position.z) + HALF_HEIGHT
-        // Snap gently to descending dune slopes when walking/sprinting so running downhill never triggers AIR/fly!
         val snapMargin = if (wasGrounded && !justJumped && velocity.y <= 0f) GROUND_SNAP else 0f
         if (position.y <= groundY + snapMargin) {
             position.y = groundY
@@ -171,7 +265,36 @@ class Player {
             }
         }
 
-        // 2. Colossus platforming collision + forgiving auto-mantle onto waist-high ledge lips!
+        // 2. Floating ancient machinery platforms (independent vertical climb spires!)
+        var hitPlatformSide = false
+        for (pass in 0..1) {
+            val isFeet = pass == 0
+            val yOff = if (isFeet) -feetOffset else feetOffset
+            queryPos.set(position.x, position.y + yOff, position.z)
+            if (platforms.resolveSphere(queryPos, RADIUS, platNormal, carryY)) {
+                position.set(queryPos.x, queryPos.y - yOff + carryY[0], queryPos.z)
+                val vn = velocity.dot(platNormal)
+                if (vn < 0f) velocity.mulAdd(platNormal, -vn)
+                if (isFeet && platNormal.y > 0.55f) {
+                    onGround = true
+                    coyoteTimer = COYOTE_TIME
+                } else if (platNormal.y <= 0.45f) {
+                    hitPlatformSide = true
+                }
+            }
+        }
+        // Forgiving auto step-up onto a floating platform lip when jumping right to its edge!
+        if (hitPlatformSide && !onGround && velocity.y > -6f && wishDir.len2() > 0.02f) {
+            queryPos.set(position.x, position.y - HALF_HEIGHT, position.z)
+            if (platforms.findStepUpTop(queryPos, maxStepUp = 1.05f, outTopPos = stepUpTop)) {
+                position.set(stepUpTop.x, stepUpTop.y + HALF_HEIGHT, stepUpTop.z)
+                if (velocity.y < 0f) velocity.y = 0f
+                onGround = true
+                coyoteTimer = COYOTE_TIME
+            }
+        }
+
+        // 3. Colossus platforming collision + forgiving auto-mantle onto waist-high ledge lips!
         for (pass in 0..1) {
             val isFeet = pass == 0
             queryPos.set(position.x, position.y + if (isFeet) -feetOffset else feetOffset, position.z)
@@ -181,13 +304,11 @@ class Player {
             colossus.skeleton.pointVelocity(hit.bone, hit.worldPoint, dt, boneVel)
             relVel.set(velocity).sub(boneVel)
 
-            // Land cleanly on any top terrace or sloped stone ridge.
             if (isFeet && hit.worldNormal.y > 0.45f && relVel.dot(hit.worldNormal) <= 2.0f) {
                 enterStanding(colossus, hit)
                 return
             }
 
-            // Forgiving ledge step-up / mantle: if you jump right up to a ledge lip, pop cleanly onto the top!
             if (hit.worldNormal.y <= 0.45f && velocity.y > -5.5f && wishDir.len2() > 0.02f) {
                 val probeX = hit.worldPoint.x - hit.worldNormal.x * 0.45f
                 val probeZ = hit.worldPoint.z - hit.worldNormal.z * 0.45f
@@ -223,20 +344,23 @@ class Player {
         animPhase += moveRatio * dt * 10.5f
     }
 
-    private fun updateStanding(dt: Float, colossus: Colossus, camera: Camera, input: PlayerInput) {
+    private fun updateStanding(
+        dt: Float,
+        colossus: Colossus,
+        lockedTarget: Sentinel?,
+        camera: Camera,
+        input: PlayerInput,
+    ) {
         val bone = colossus.skeleton.bones[attachedBone]
         position.set(localPos).mul(bone.world)
         worldNormal.set(localNormal).rot(bone.world).nor()
         colossus.skeleton.pointVelocity(attachedBone, position, dt, boneVel)
 
         val groundFloor = Terrain.height(position.x, position.z) + HALF_HEIGHT
-        if (position.y < groundFloor) {
-            position.y = groundFloor
-        }
+        if (position.y < groundFloor) position.y = groundFloor
 
         computeHorizontalWish(camera, input, wishDir)
 
-        // Heroic jump off the moving colossus terrace (inherits bone velocity!).
         if (jumpBuffer > 0f) {
             jumpBuffer = 0f
             val boost = if (input.sprintHeld) 6.0f else 4.2f
@@ -248,20 +372,23 @@ class Player {
             return
         }
 
-        // Slide off only if the limb tilts past a steep cliff angle.
         if (worldNormal.y < 0.40f) {
             velocity.set(boneVel).mulAdd(worldNormal, 2.5f)
             detachToFree()
             return
         }
 
-        val walkSpeed = if (input.sprintHeld) STAND_SPRINT_SPEED else STAND_WALK_SPEED
+        val walkSpeed = if (sprinting) STAND_SPRINT_SPEED else STAND_WALK_SPEED
         if (wishDir.len2() > 0.01f) {
             position.mulAdd(wishDir, walkSpeed * dt)
+        }
+        if (lockedTarget != null && lockedTarget.alive) {
+            val targetYaw = atan2(lockedTarget.pos.x - position.x, lockedTarget.pos.z - position.z)
+            facingYaw = lerpAngle(facingYaw, targetYaw, min(1f, 16f * dt))
+        } else if (wishDir.len2() > 0.01f && !isAttacking) {
             facingYaw = lerpAngle(facingYaw, atan2(wishDir.x, wishDir.z), min(1f, 12f * dt))
         }
 
-        // Push out of vertical colossus walls while walking along a terrace.
         if (colossus.findClosestSurface(position, RADIUS, -1, wallHit) &&
             wallHit.distance < RADIUS && wallHit.worldNormal.y < 0.45f
         ) {
@@ -270,13 +397,13 @@ class Player {
             position.z += wallHit.worldNormal.z * pen
         }
 
-        // Re-query support below feet (generous step-down/step-up across uneven rock ledges).
         queryPos.set(position.x, position.y - (HALF_HEIGHT - 0.25f), position.z)
         if (colossus.findClosestSurface(queryPos, 1.05f, attachedBone, hit) && hit.worldNormal.y > 0.42f) {
             val floor = Terrain.height(hit.worldPoint.x, hit.worldPoint.z) + HALF_HEIGHT
             position.set(hit.worldPoint.x, max(floor, hit.worldPoint.y + HALF_HEIGHT), hit.worldPoint.z)
             attachToHit(colossus, hit)
             onGround = true
+            airTime = 0f
             coyoteTimer = COYOTE_TIME
         } else {
             velocity.set(boneVel).mulAdd(wishDir, walkSpeed)
@@ -285,7 +412,7 @@ class Player {
             return
         }
 
-        moveRatio = wishDir.len() * (if (input.sprintHeld) 1.35f else 1f)
+        moveRatio = wishDir.len() * (if (sprinting) 1.35f else 1f)
         animPhase += moveRatio * dt * 9.5f
     }
 
@@ -355,5 +482,6 @@ class Player {
         const val COYOTE_TIME = 0.16f
         const val JUMP_BUFFER_TIME = 0.16f
         const val GROUND_SNAP = 0.55f
+        const val SLASH_REACH = 3.5f
     }
 }

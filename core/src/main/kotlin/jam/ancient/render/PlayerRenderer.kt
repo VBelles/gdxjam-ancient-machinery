@@ -27,9 +27,12 @@ import kotlin.math.sqrt
 class PlayerRenderer : Disposable {
     private val hood = buildRogueHoodMesh()
     private val robe = buildDrapedRobeMesh()
+    private val blade = buildAncientBladeMesh()
+    private val slashArc = buildSlashArcMesh()
     private val sphere = sphereMesh(10, 14)
     private val limbCapsule = capsuleMesh(10, 4)
     private val bodyShader = shader(BODY_VERTEX, BODY_FRAGMENT)
+    private val slashShader = shader(SLASH_VERTEX, SLASH_FRAGMENT)
 
     private val cloak = CloakPhysics()
     private val cloakMesh = buildCloakMesh()
@@ -79,11 +82,20 @@ class PlayerRenderer : Disposable {
         // Shadowed void hidden deep inside the hood opening (mysterious faceless silhouette)
         drawPart(sphere, 0f, 0.57f + bob, 0.02f, 0.135f, 0.155f, 0.14f, 0f, 0.015f, 0.015f, 0.02f)
 
-        // Subtle cloaked sleeves tucked near the silhouette
+        // Subtle cloaked sleeves tucked near the silhouette (right arm swings blade when attacking!)
         val leftArmPitch = if (airborne) -1.1f else -swing * 0.65f
-        val rightArmPitch = if (airborne) -1.1f else swing * 0.65f
+        val rightArmPitch = when {
+            player.isAttacking -> -1.45f
+            airborne -> -1.1f
+            else -> swing * 0.65f
+        }
         drawLimb(-0.22f, 0.30f + bob, 0.02f, 0.068f, 0.25f, leftArmPitch, 0.13f, 0.12f, 0.125f)
         drawLimb(0.22f, 0.30f + bob, 0.02f, 0.068f, 0.25f, rightArmPitch, 0.13f, 0.12f, 0.125f)
+
+        // Ancient Relic Blade (held low at right side, or whipped dramatically through a 140-deg arc on slash!)
+        if (player.hasWeapon) {
+            drawBlade(player, bob)
+        }
 
         // Dark boots striding beneath the swaying robe hem
         val leftLegPitch = if (airborne) -0.45f else swing * 0.85f
@@ -113,6 +125,83 @@ class PlayerRenderer : Disposable {
         cloakShader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
         cloakShader.setUniformf("u_time", time)
         cloakMesh.render(cloakShader, GL20.GL_TRIANGLES)
+        Gdx.gl.glEnable(GL20.GL_CULL_FACE)
+
+        // 3. Additive luminous Ocarina-style sword slash arc trail during active swings!
+        if (player.hasWeapon && player.isAttacking) {
+            renderSlashArc(camera, player, bob)
+        }
+    }
+
+    private fun drawBlade(player: Player, bob: Float) {
+        if (player.isAttacking) {
+            val p = player.attackProgress
+            val ease = 1f - (1f - p) * (1f - p)
+            when (player.attackStep) {
+                0 -> { // Wide horizontal right -> left cleave
+                    val yaw = MathUtils.lerp(-1.55f, 1.45f, ease)
+                    partTransform.set(bodyTransform)
+                        .translate(0f, 0.18f + bob, 0.15f)
+                        .rotateRad(Vector3.Y, yaw)
+                        .rotateRad(Vector3.X, MathUtils.HALF_PI - 0.18f)
+                        .translate(0f, 0.45f, 0f)
+                }
+                1 -> { // Reverse left -> right sweep
+                    val yaw = MathUtils.lerp(1.45f, -1.55f, ease)
+                    partTransform.set(bodyTransform)
+                        .translate(0f, 0.22f + bob, 0.15f)
+                        .rotateRad(Vector3.Y, yaw)
+                        .rotateRad(Vector3.X, MathUtils.HALF_PI + 0.12f)
+                        .translate(0f, 0.45f, 0f)
+                }
+                else -> { // Airborne overhead downward jump cleave!
+                    val pitch = MathUtils.lerp(-1.1f, 2.25f, ease)
+                    partTransform.set(bodyTransform)
+                        .translate(0.18f, 0.36f + bob, 0.12f)
+                        .rotateRad(Vector3.X, pitch)
+                        .translate(0f, 0.48f, 0f)
+                }
+            }
+        } else {
+            // Held low at the rogue's right side ready to strike
+            partTransform.set(bodyTransform)
+                .translate(0.28f, -0.04f + bob, 0.18f)
+                .rotateRad(Vector3.X, 0.92f)
+                .rotateRad(Vector3.Z, -0.18f)
+        }
+        bodyShader.setUniformMatrix("u_model", partTransform)
+        // Gleaming antique bronze-steel with warm golden sheen
+        bodyShader.setUniformf("u_color", 0.62f, 0.50f, 0.36f)
+        blade.render(bodyShader, GL20.GL_TRIANGLES)
+    }
+
+    private fun renderSlashArc(camera: Camera, player: Player, bob: Float) {
+        val p = player.attackProgress
+        val alpha = sin(p * MathUtils.PI)
+        if (alpha <= 0.02f) return
+
+        partTransform.set(bodyTransform).translate(0f, 0.18f + bob, 0.18f)
+        when (player.attackStep) {
+            0 -> partTransform.rotateRad(Vector3.Z, 0.14f)
+            1 -> partTransform.rotateRad(Vector3.Z, -0.14f).scale(-1f, 1f, 1f)
+            else -> partTransform.rotateRad(Vector3.Z, MathUtils.HALF_PI)
+        }
+
+        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
+        Gdx.gl.glDepthMask(false)
+        Gdx.gl.glDisable(GL20.GL_CULL_FACE)
+        Gdx.gl.glEnable(GL20.GL_BLEND)
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE)
+
+        slashShader.bind()
+        slashShader.setUniformMatrix("u_projView", camera.combined)
+        slashShader.setUniformMatrix("u_model", partTransform)
+        slashShader.setUniformf("u_progress", p)
+        slashShader.setUniformf("u_alpha", alpha)
+        slashArc.render(slashShader, GL20.GL_TRIANGLES)
+
+        Gdx.gl.glDisable(GL20.GL_BLEND)
+        Gdx.gl.glDepthMask(true)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
     }
 
@@ -173,9 +262,12 @@ class PlayerRenderer : Disposable {
     override fun dispose() {
         hood.dispose()
         robe.dispose()
+        blade.dispose()
+        slashArc.dispose()
         sphere.dispose()
         limbCapsule.dispose()
         bodyShader.dispose()
+        slashShader.dispose()
         cloakMesh.dispose()
         cloakShader.dispose()
     }
@@ -185,6 +277,119 @@ class PlayerRenderer : Disposable {
          * Sculpted draped rogue hood: pulls forward over the brow to conceal the face,
          * tapers backward into a mysterious pointed cowl tail, and flares down onto the shoulders.
          */
+        /** Ancient tapered broadsword (pommel at Y=-0.35, crossguard at Y=0, tip at Y=+1.65). */
+        fun buildAncientBladeMesh(): Mesh {
+            val verts = ArrayList<Float>(512)
+            val idx = ArrayList<Short>(256)
+
+            fun addBox(cx: Float, cy: Float, cz: Float, hx: Float, hy: Float, hz: Float, tipTaper: Float = 1f) {
+                val base = (verts.size / 6).toShort()
+                val tx = hx * tipTaper
+                val tz = hz * tipTaper
+                val p = arrayOf(
+                    Vector3(cx - hx, cy - hy, cz - hz), Vector3(cx + hx, cy - hy, cz - hz),
+                    Vector3(cx + hx, cy - hy, cz + hz), Vector3(cx - hx, cy - hy, cz + hz),
+                    Vector3(cx - tx, cy + hy, cz - tz), Vector3(cx + tx, cy + hy, cz - tz),
+                    Vector3(cx + tx, cy + hy, cz + tz), Vector3(cx - tx, cy + hy, cz + tz),
+                )
+                val faces = arrayOf(
+                    intArrayOf(0, 1, 5, 4), intArrayOf(1, 2, 6, 5),
+                    intArrayOf(2, 3, 7, 6), intArrayOf(3, 0, 4, 7),
+                    intArrayOf(4, 5, 6, 7), intArrayOf(3, 2, 1, 0),
+                )
+                val e1 = Vector3(); val e2 = Vector3(); val n = Vector3()
+                for (f in faces) {
+                    val b = (verts.size / 6).toShort()
+                    e1.set(p[f[1]]).sub(p[f[0]]); e2.set(p[f[2]]).sub(p[f[0]])
+                    n.set(e1).crs(e2).nor()
+                    for (vi in f) {
+                        verts.add(p[vi].x); verts.add(p[vi].y); verts.add(p[vi].z)
+                        verts.add(n.x); verts.add(n.y); verts.add(n.z)
+                    }
+                    idx.add(b); idx.add((b + 1).toShort()); idx.add((b + 2).toShort())
+                    idx.add(b); idx.add((b + 2).toShort()); idx.add((b + 3).toShort())
+                }
+            }
+
+            // Hilt, ornate crossguard, full blade body, and sharp tapered point
+            addBox(0f, -0.18f, 0f, 0.032f, 0.18f, 0.032f)
+            addBox(0f, 0.0f, 0f, 0.22f, 0.045f, 0.055f)
+            addBox(0f, 0.72f, 0f, 0.068f, 0.70f, 0.022f, tipTaper = 0.72f)
+            addBox(0f, 1.56f, 0f, 0.049f, 0.16f, 0.016f, tipTaper = 0.05f)
+
+            return Mesh(true, verts.size / 6, idx.size, VertexAttribute.Position(), VertexAttribute.Normal()).apply {
+                setVertices(FloatArray(verts.size) { verts[it] })
+                setIndices(ShortArray(idx.size) { idx[it] })
+            }
+        }
+
+        /** Wide curved energy crescent ribbon in XZ plane for sword slash trails (pos3, uv2). */
+        fun buildSlashArcMesh(): Mesh {
+            val segs = 20
+            val verts = FloatArray((segs + 1) * 2 * 5)
+            val idx = ShortArray(segs * 6)
+            var v = 0
+            var ii = 0
+            val rInner = 0.75f
+            val rOuter = 2.65f
+            for (i in 0..segs) {
+                val u = i.toFloat() / segs // 0 = right start, 1 = left end
+                val ang = MathUtils.lerp(-1.45f, 1.45f, u)
+                val sx = sin(ang); val cz = cos(ang)
+                verts[v++] = sx * rInner; verts[v++] = 0f; verts[v++] = cz * rInner; verts[v++] = u; verts[v++] = 0f
+                verts[v++] = sx * rOuter; verts[v++] = 0f; verts[v++] = cz * rOuter; verts[v++] = u; verts[v++] = 1f
+            }
+            for (i in 0 until segs) {
+                val a = (i * 2).toShort()
+                val b = (a + 1).toShort()
+                val c = (a + 2).toShort()
+                val d = (a + 3).toShort()
+                idx[ii++] = a; idx[ii++] = b; idx[ii++] = c
+                idx[ii++] = b; idx[ii++] = d; idx[ii++] = c
+            }
+            return Mesh(
+                true, (segs + 1) * 2, idx.size,
+                VertexAttribute.Position(),
+                VertexAttribute(Usage.TextureCoordinates, 2, "a_uv"),
+            ).apply {
+                setVertices(verts)
+                setIndices(idx)
+            }
+        }
+
+        val SLASH_VERTEX = """
+in vec3 a_position;
+in vec2 a_uv;
+uniform mat4 u_projView;
+uniform mat4 u_model;
+out vec2 v_uv;
+void main() {
+    v_uv = a_uv;
+    gl_Position = u_projView * u_model * vec4(a_position, 1.0);
+}
+"""
+
+        val SLASH_FRAGMENT = """
+in vec2 v_uv;
+uniform float u_progress;
+uniform float u_alpha;
+out vec4 fragColor;
+
+void main() {
+    // Leading bright golden-white blade edge trailing into crimson embers!
+    float head = u_progress * 1.15;
+    float behind = head - v_uv.x;
+    if (behind < 0.0 || behind > 0.65) discard;
+    float trail = (1.0 - behind / 0.65);
+    trail = trail * trail;
+    float radial = smoothstep(0.0, 0.35, v_uv.y) * smoothstep(1.0, 0.65, v_uv.y);
+    float edgeGlow = smoothstep(0.55, 0.95, v_uv.y) * 1.3;
+    float a = trail * (radial + edgeGlow * 0.45) * u_alpha;
+    vec3 col = mix(vec3(1.1, 0.16, 0.05), vec3(1.4, 0.95, 0.55), trail * smoothstep(0.3, 0.9, v_uv.y));
+    fragColor = vec4(col, clamp(a, 0.0, 1.0));
+}
+"""
+
         fun buildRogueHoodMesh(): Mesh {
             val rings = 10
             val slices = 16

@@ -85,6 +85,8 @@ class DebugInspector(private val game: AncientMachinery, port: Int = DEFAULT_POR
                     jump = q["jump"]?.toBooleanStrictOrNull() ?: false,
                     sprint = q["sprint"]?.toBooleanStrictOrNull() ?: false,
                     duration = q["dur"]?.toFloatOrNull() ?: 0.5f,
+                    attack = q["attack"]?.toBooleanStrictOrNull() ?: false,
+                    lock = q["lock"]?.toBooleanStrictOrNull(),
                 )
                 game.stateJson()
             }

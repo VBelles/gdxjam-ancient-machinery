@@ -10,20 +10,27 @@ import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.ScreenUtils
 import jam.ancient.colossus.Colossus
 import jam.ancient.colossus.Material
+import jam.ancient.combat.DebrisSystem
+import jam.ancient.combat.Sentinel
+import jam.ancient.combat.SentinelManager
 import jam.ancient.player.Player
 import jam.ancient.player.PlayerInput
 import jam.ancient.player.PlayerState
 import jam.ancient.render.Atmosphere
 import jam.ancient.render.AtmosphereParticlesRenderer
 import jam.ancient.render.ColossusRenderer
+import jam.ancient.render.CombatRenderer
+import jam.ancient.render.FloatingPlatformRenderer
 import jam.ancient.render.GroundDetailRenderer
 import jam.ancient.render.GroundRenderer
 import jam.ancient.render.PlayerRenderer
 import jam.ancient.render.PostProcessor
 import jam.ancient.render.RuinsRenderer
 import jam.ancient.render.SkyRenderer
+import jam.ancient.world.FloatingPlatforms
 import jam.ancient.world.Terrain
 import jam.ancient.world.WorldProps
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
@@ -36,14 +43,26 @@ class AncientMachinery : ApplicationAdapter() {
     private lateinit var groundRenderer: GroundRenderer
     private lateinit var groundDetail: GroundDetailRenderer
     private lateinit var ruinsRenderer: RuinsRenderer
+    private lateinit var floatingRenderer: FloatingPlatformRenderer
+    private lateinit var combatRenderer: CombatRenderer
     private lateinit var playerRenderer: PlayerRenderer
     private lateinit var atmosphereParticles: AtmosphereParticlesRenderer
     private lateinit var postProcessor: PostProcessor
     private lateinit var camera: PerspectiveCamera
 
     private val worldProps = WorldProps()
+    private val floatingPlatforms = FloatingPlatforms()
+    private val debris = DebrisSystem()
+    private val sentinels = SentinelManager(debris)
     private val player = Player()
     private val playerInput = PlayerInput()
+    private var lockedTarget: Sentinel? = null
+    private var lockToggled = false
+    private var rightButtonHeld = false
+    private var pendingClickAttack = false
+    private var pressX = 0
+    private var pressY = 0
+    private var totalDrag = 0f
 
     private var seed = 1L
     private var time = 0f
@@ -70,6 +89,8 @@ class AncientMachinery : ApplicationAdapter() {
     private var scriptJump = false
     private var scriptJumpConsumed = false
     private var scriptSprint = false
+    private var scriptAttack = false
+    private var scriptAttackConsumed = false
 
     override fun create() {
         if (Gdx.gl30 == null) {
@@ -81,6 +102,8 @@ class AncientMachinery : ApplicationAdapter() {
         groundRenderer = GroundRenderer()
         groundDetail = GroundDetailRenderer()
         ruinsRenderer = RuinsRenderer(worldProps)
+        floatingRenderer = FloatingPlatformRenderer()
+        combatRenderer = CombatRenderer()
         playerRenderer = PlayerRenderer()
         atmosphereParticles = AtmosphereParticlesRenderer()
         postProcessor = PostProcessor()
@@ -94,13 +117,29 @@ class AncientMachinery : ApplicationAdapter() {
 
         Gdx.input.inputProcessor = object : InputAdapter() {
             override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
+                if (button == Input.Buttons.RIGHT) {
+                    rightButtonHeld = true
+                    acquireLockTarget()
+                    return true
+                }
                 dragging = true
+                pressX = screenX
+                pressY = screenY
                 lastX = screenX
                 lastY = screenY
+                totalDrag = 0f
                 return true
             }
 
             override fun touchUp(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
+                if (button == Input.Buttons.RIGHT) {
+                    rightButtonHeld = false
+                    if (!lockToggled) lockedTarget = null
+                    return true
+                }
+                if (dragging && totalDrag < 10f) {
+                    pendingClickAttack = true
+                }
                 dragging = false
                 return true
             }
@@ -111,6 +150,7 @@ class AncientMachinery : ApplicationAdapter() {
                 val dy = screenY - lastY
                 lastX = screenX
                 lastY = screenY
+                totalDrag += kotlin.math.abs(dx) + kotlin.math.abs(dy)
                 orbitYaw -= dx * 0.006f
                 orbitPitch = MathUtils.clamp(orbitPitch + dy * 0.006f, -0.35f, 1.35f)
                 return true
@@ -128,6 +168,15 @@ class AncientMachinery : ApplicationAdapter() {
             override fun keyDown(keycode: Int): Boolean {
                 when (keycode) {
                     Input.Keys.P -> colossus.walking = !colossus.walking
+                    Input.Keys.TAB -> {
+                        if (lockToggled && lockedTarget != null) {
+                            lockToggled = false
+                            lockedTarget = null
+                        } else {
+                            lockToggled = true
+                            acquireLockTarget()
+                        }
+                    }
                     Input.Keys.C -> {
                         overviewCamera = !overviewCamera
                         snapCameraToTarget()
@@ -153,7 +202,12 @@ class AncientMachinery : ApplicationAdapter() {
         if (::colossusRenderer.isInitialized) colossusRenderer.dispose()
         colossus = Colossus(newSeed)
         colossusRenderer = ColossusRenderer(colossus)
+        debris.clear()
+        sentinels.reset()
+        lockedTarget = null
+        lockToggled = false
         player.resetInFrontOf(colossus)
+        floatingPlatforms.update(time, player.position.z)
         playerRenderer.resetCloak(player)
         orbitYaw = player.facingYaw + MathUtils.PI
         orbitPitch = 0.08f
@@ -179,9 +233,19 @@ class AncientMachinery : ApplicationAdapter() {
         handleCameraKeys(dt)
         readPlayerInput(dt)
 
-        // Update colossus skeleton first so player and cloak follow moving bones with zero lag.
+        // Update world systems before player so floating platforms & colossus bones have zero lag.
         colossus.update(dt)
-        player.update(dt, colossus, worldProps, camera, playerInput)
+        floatingPlatforms.update(time, player.position.z)
+        if (lockedTarget != null && (!lockedTarget!!.alive || lockedTarget!!.pos.dst(player.position) > 34f)) {
+            lockedTarget = if (rightButtonHeld || lockToggled) sentinels.findLockTarget(player.position, camera.direction) else null
+            if (lockedTarget == null) lockToggled = false
+        }
+        player.update(dt, colossus, worldProps, floatingPlatforms, sentinels, lockedTarget, camera, playerInput)
+        sentinels.update(dt, time, player.position, Player.RADIUS, floatingPlatforms) { knockDir ->
+            player.applyKnockback(knockDir)
+            debris.burst(player.position, count = 6, baseSpeed = 7f, emberRatio = 0.6f, scaleMul = 0.6f)
+        }
+        debris.update(dt)
         playerRenderer.update(dt, player, time)
         updateCamera(dt)
         updateWindowTitle()
@@ -191,7 +255,7 @@ class AncientMachinery : ApplicationAdapter() {
             logTimer = 0f
             Gdx.app.log(
                 "ancient",
-                "fps=${Gdx.graphics.framesPerSecond}, state=${player.state}, bone=${player.attachedBone}, instances=${colossusRenderer.instances}",
+                "fps=${Gdx.graphics.framesPerSecond}, state=${player.state}, bone=${player.attachedBone}, kills=${sentinels.kills}, debris=${debris.activeCount}",
             )
         }
 
@@ -200,7 +264,9 @@ class AncientMachinery : ApplicationAdapter() {
         groundRenderer.render(camera, colossus.position, time)
         groundDetail.render(camera, colossus.position, time)
         ruinsRenderer.render(camera, colossus.position, time)
+        floatingRenderer.render(camera, floatingPlatforms, colossus.position, time)
         colossusRenderer.render(camera, time)
+        combatRenderer.render(camera, sentinels, debris, lockedTarget, time)
         playerRenderer.render(camera, player, time)
         // Draw sky AFTER opaque geometry so hardware Early-Z skips cloud FBM behind terrain/ruins/colossus.
         skyRenderer.render(camera, time)
@@ -209,6 +275,10 @@ class AncientMachinery : ApplicationAdapter() {
         colossusRenderer.renderEyeGlow(camera, time)
         postProcessor.endAndComposite(camera, time)
         onAfterRender?.invoke()
+    }
+
+    private fun acquireLockTarget() {
+        lockedTarget = sentinels.findLockTarget(player.position, camera.direction)
     }
 
     private fun readPlayerInput(dt: Float) {
@@ -220,6 +290,8 @@ class AncientMachinery : ApplicationAdapter() {
             scriptJumpConsumed = true
             playerInput.jumpHeld = scriptJump
             playerInput.sprintHeld = scriptSprint
+            playerInput.attackJustPressed = scriptAttack && !scriptAttackConsumed
+            scriptAttackConsumed = true
             return
         }
         var mx = 0f
@@ -235,6 +307,10 @@ class AncientMachinery : ApplicationAdapter() {
         playerInput.sprintHeld =
             Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) ||
             Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)
+        playerInput.attackJustPressed = pendingClickAttack ||
+            Gdx.input.isKeyJustPressed(Input.Keys.F) ||
+            Gdx.input.isKeyJustPressed(Input.Keys.J)
+        pendingClickAttack = false
     }
 
     fun setCameraControl(yaw: Float? = null, pitch: Float? = null, dist: Float? = null, overview: Boolean? = null) {
@@ -296,6 +372,28 @@ class AncientMachinery : ApplicationAdapter() {
                 orbitPitch = 0.25f
                 playerDistance = 12f
             }
+            "platforms" -> {
+                val p = floatingPlatforms.active.firstOrNull { it.tier == 2 }
+                if (p != null) {
+                    overviewCamera = false
+                    setPlayerPos(p.baseX, p.currentY + p.thickness * 0.5f + Player.HALF_HEIGHT, p.baseZ)
+                    orbitYaw = colossus.heading + 0.5f
+                    orbitPitch = 0.16f
+                    playerDistance = 24f
+                }
+            }
+            "sentinel" -> {
+                val s = sentinels.sentinels.firstOrNull { it.alive }
+                if (s != null) {
+                    overviewCamera = false
+                    setPlayerPos(s.pos.x, null, s.pos.z + 2.4f)
+                    lockedTarget = s
+                    lockToggled = true
+                    orbitYaw = 0.25f
+                    orbitPitch = 0.16f
+                    playerDistance = 8.5f
+                }
+            }
         }
         snapCameraToTarget()
     }
@@ -323,13 +421,25 @@ class AncientMachinery : ApplicationAdapter() {
         if (walking != null) colossus.walking = walking
     }
 
-    fun setScriptedInput(mx: Float, my: Float, jump: Boolean, sprint: Boolean, duration: Float) {
+    fun setScriptedInput(
+        mx: Float, my: Float, jump: Boolean, sprint: Boolean, duration: Float,
+        attack: Boolean = false, lock: Boolean? = null,
+    ) {
         scriptMx = mx
         scriptMy = my
         scriptJump = jump
         scriptJumpConsumed = false
         scriptSprint = sprint
+        scriptAttack = attack
+        scriptAttackConsumed = false
         scriptTimer = duration.coerceIn(0f, 10f)
+        if (lock == true) {
+            lockToggled = true
+            acquireLockTarget()
+        } else if (lock == false) {
+            lockToggled = false
+            lockedTarget = null
+        }
     }
 
     fun stateJson(): String {
@@ -364,7 +474,15 @@ class AncientMachinery : ApplicationAdapter() {
             append("\"sprinting\":${player.sprinting},")
             append("\"attachedBone\":${player.attachedBone},")
             append("\"surface\":\"$mat\",")
-            append("\"nearWeakPoint\":${player.nearWeakPoint}")
+            append("\"nearWeakPoint\":${player.nearWeakPoint},")
+            append("\"attacking\":${player.isAttacking}")
+            append("},")
+            append("\"combat\":{")
+            append("\"sentinels\":${sentinels.sentinels.count { it.alive }},")
+            append("\"kills\":${sentinels.kills},")
+            append("\"debris\":${debris.activeCount},")
+            append("\"lockedId\":${lockedTarget?.id ?: -1},")
+            append("\"platforms\":${floatingPlatforms.active.size}")
             append("},")
             append("\"camera\":{")
             append("\"pos\":[${f(camera.position.x)},${f(camera.position.y)},${f(camera.position.z)}],")
@@ -413,6 +531,15 @@ class AncientMachinery : ApplicationAdapter() {
     }
 
     private fun updateCamera(dt: Float) {
+        // Gentle Ocarina-style camera framing toward locked Z-target when not manually dragging!
+        val lt = lockedTarget
+        if (!overviewCamera && !dragging && lt != null && lt.alive) {
+            val desiredYaw = atan2(player.position.x - lt.pos.x, player.position.z - lt.pos.z) + 0.18f
+            var diff = (desiredYaw - orbitYaw) % MathUtils.PI2
+            if (diff > MathUtils.PI) diff -= MathUtils.PI2
+            if (diff < -MathUtils.PI) diff += MathUtils.PI2
+            orbitYaw += diff * (1f - exp(-5f * dt))
+        }
         computeDesiredTarget(desiredTarget)
         val alpha = 1f - exp(-14f * dt)
         smoothTarget.lerp(desiredTarget, alpha)
@@ -447,10 +574,11 @@ class AncientMachinery : ApplicationAdapter() {
             else -> "AIR"
         }
         val walkLabel = if (colossus.walking) "WALK" else "PAUSED"
-        val key = "$stateLabel|$walkLabel|$seed"
+        val lockLabel = if (lockedTarget != null) " | LOCKED" else ""
+        val key = "$stateLabel|$walkLabel|$seed|${sentinels.kills}|$lockLabel"
         if (key != lastTitleState) {
             lastTitleState = key
-            Gdx.graphics.setTitle("Ancient Machinery | $stateLabel | Colossus: $walkLabel (seed $seed)")
+            Gdx.graphics.setTitle("Ancient Machinery | $stateLabel$lockLabel | Sentinels: ${sentinels.kills} | Colossus: $walkLabel")
         }
     }
 
@@ -460,6 +588,8 @@ class AncientMachinery : ApplicationAdapter() {
         if (::groundRenderer.isInitialized) groundRenderer.dispose()
         if (::groundDetail.isInitialized) groundDetail.dispose()
         if (::ruinsRenderer.isInitialized) ruinsRenderer.dispose()
+        if (::floatingRenderer.isInitialized) floatingRenderer.dispose()
+        if (::combatRenderer.isInitialized) combatRenderer.dispose()
         if (::playerRenderer.isInitialized) playerRenderer.dispose()
         if (::atmosphereParticles.isInitialized) atmosphereParticles.dispose()
         if (::postProcessor.isInitialized) postProcessor.dispose()
