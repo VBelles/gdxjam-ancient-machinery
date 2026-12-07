@@ -1,6 +1,6 @@
 [versions]
 gdx = "1.14.2"
-gdxTeavm = "006cd25-SNAPSHOT"
+gdxTeavm = "1.7.0"
 kotlin = "2.5.0"
 
 [libraries]

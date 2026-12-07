@@ -13,10 +13,7 @@ unlike the old GWT backend.
 | `web`    | TeaVM web launcher                        |
 | `assets` | Shared assets, working dir for desktop    |
 
-Versions: libGDX 1.14.2, gdx-teavm `006cd25-SNAPSHOT` (pre 1.7.0, TeaVM 0.17.1), Kotlin 2.5.0, Gradle 9.9.3.
-The snapshot is pinned to a commit so builds don't change under us. To move it, pick a newer one from
-[the snapshot repo](https://central.sonatype.com/repository/maven-snapshots/com/github/xpenatan/gdx-teavm/backend-web/maven-metadata.xml)
-and update both `gradle/libs.versions.toml` and `build.main.kts`.
+Versions: libGDX 1.14.2, gdx-teavm 1.7.0, Kotlin 2.5.0, Gradle 9.9.3.
 
 ## Build with Gradle
 

@@ -1,10 +1,9 @@
 #!/usr/bin/env kotlin
 @file:Repository("https://repo1.maven.org/maven2/")
-@file:Repository("https://central.sonatype.com/repository/maven-snapshots/")
 @file:DependsOn("com.badlogicgames.gdx:gdx:1.14.2")
 @file:DependsOn("com.badlogicgames.gdx:gdx-backend-lwjgl3:1.14.2")
 @file:DependsOn("com.badlogicgames.gdx:gdx-platform:jar:natives-desktop:1.14.2")
-@file:DependsOn("com.github.xpenatan.gdx-teavm:backend-web:006cd25-SNAPSHOT")
+@file:DependsOn("com.github.xpenatan.gdx-teavm:backend-web:1.7.0")
 
 import java.io.File
 import java.net.URLClassLoader
