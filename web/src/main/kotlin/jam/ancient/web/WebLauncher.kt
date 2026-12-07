@@ -6,12 +6,16 @@ import jam.ancient.AncientMachinery
 import org.teavm.jso.JSBody
 
 fun main() {
+    val mobile = prepareMobilePage()
     val config = WebApplicationConfiguration().apply {
         width = 0
         height = 0
         useGL30 = true
+        // Mobile viewport meta switches the page to CSS pixels (~844x390 in landscape);
+        // scale the WebGL backing buffer by devicePixelRatio so mobile renders at native resolution.
+        usePhysicalPixels = mobile
     }
-    WebApplication(AncientMachinery(touchControlsEnabled = prepareMobilePage()), config)
+    WebApplication(AncientMachinery(touchControlsEnabled = mobile), config)
 }
 
 /**
