@@ -10,6 +10,7 @@ import com.badlogic.gdx.graphics.VertexAttribute
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
 import jam.ancient.colossus.Colossus
+import jam.ancient.input.TouchControls
 import jam.ancient.player.Player
 import jam.ancient.world.ArenaInteractKind
 import jam.ancient.world.AwakeningCinematic
@@ -43,6 +44,7 @@ class HudRenderer : Disposable {
 
     private val rectShader = shader(RECT_VERTEX, RECT_FRAGMENT)
     private val texShader = shader(TEX_VERTEX, TEX_FRAGMENT)
+    private val circleShader = shader(RECT_VERTEX, CIRCLE_FRAGMENT)
     private val fontTex: Texture
     private val lmbTex: Texture
     private val rmbTex: Texture
@@ -69,6 +71,7 @@ class HudRenderer : Disposable {
         colossus: Colossus,
         player: Player,
         time: Float,
+        touch: TouchControls? = null,
     ) {
         val bw = Gdx.graphics.backBufferWidth.coerceAtLeast(1)
         val bh = Gdx.graphics.backBufferHeight.coerceAtLeast(1)
@@ -85,7 +88,12 @@ class HudRenderer : Disposable {
 
         if (cinematic.isPlaying) {
             // Subtle bottom-right skip pill during the cinematic
-            drawPillWithKey(screenW - 156f, 24f, "SPACE", "SKIP", highlight = false, alpha = 0.72f)
+            if (touch != null) {
+                val kw = measureText(TAP_TO_SKIP, 1.45f) + 16f
+                drawKeycap(screenW - kw - 24f, 24f, kw, 26f, TAP_TO_SKIP, highlight = false, alpha = 0.72f)
+            } else {
+                drawPillWithKey(screenW - 156f, 24f, "SPACE", "SKIP", highlight = false, alpha = 0.72f)
+            }
         } else {
             // 1. Floating world-space [E] prompts above puzzle mechanisms + subtle wordless 3-Wing Seal pips!
             if (cinematic.isDormant && sanctuary.solidsActive) {
@@ -95,14 +103,18 @@ class HudRenderer : Disposable {
                 renderArenaPrompts(camera, arena, colossus, player, time)
             }
 
-            // 2. Bottom-left controls strip with keycaps & mouse icons
-            renderBottomLeftControls(sanctuary, cinematic, player, time)
+            // 2. Bottom-left controls strip with keycaps & mouse icons, or on-screen touch controls
+            if (touch != null) {
+                if (!cinematic.isDefeated) renderTouchControls(touch, time)
+            } else {
+                renderBottomLeftControls(sanctuary, cinematic, player, time)
+            }
 
             // 3. Colossus 3-Island Seal Progress / Crown Strike HUD / defeat banner
             if (cinematic.isAwakened && !colossus.isDead) {
                 renderColossusHud(arena, colossus, player, time)
             } else if (cinematic.isDefeated) {
-                renderDefeatBanner()
+                renderDefeatBanner(touch != null)
             }
         }
 
@@ -355,11 +367,90 @@ class HudRenderer : Disposable {
         }
     }
 
-    private fun renderDefeatBanner() {
+    private fun renderDefeatBanner(touchMode: Boolean) {
         // Subtle top-center keycap hint to restart after collapse
+        if (touchMode) {
+            val w = restartButtonWidth()
+            drawKeycap(screenW * 0.5f - w * 0.5f, screenH - RESTART_BUTTON_TOP, w, RESTART_BUTTON_H, RESTART_LABEL, highlight = true, alpha = 0.85f)
+            return
+        }
         val px = screenW * 0.5f - 14f
         val py = screenH - 46f
         drawKeycap(px, py, 28f, 28f, "1", highlight = true, alpha = 0.85f)
+    }
+
+    private fun renderTouchControls(touch: TouchControls, time: Float) {
+        for (stick in arrayOf(touch.move, touch.look)) {
+            val baseA = if (stick.active) 0.55f else 0.28f
+            drawCircle(
+                stick.drawBaseX(), stick.drawBaseY(), TouchControls.STICK_RADIUS,
+                0.06f, 0.06f, 0.07f, baseA * 0.55f,
+                0.68f, 0.52f, 0.30f, baseA,
+                2f,
+            )
+            val knobA = if (stick.active) 0.90f else 0.45f
+            drawCircle(
+                stick.drawKnobX(), stick.drawKnobY(), TouchControls.KNOB_RADIUS,
+                0.22f, 0.15f, 0.09f, knobA * 0.85f,
+                1.0f, 0.78f, 0.42f, knobA,
+                2f,
+            )
+        }
+
+        val pulse = 0.75f + 0.25f * sin(time * 6f)
+        for (b in touch.buttons) {
+            val enabled = when (b) {
+                touch.attack -> touch.attackAvailable
+                else -> true
+            }
+            val glow = when (b) {
+                touch.interact -> touch.interactAvailable
+                touch.attack -> touch.attackUrgent
+                else -> false
+            }
+            val alpha = when {
+                b.pressed -> 0.95f
+                glow -> 0.88f
+                enabled -> 0.62f
+                else -> 0.28f
+            }
+            val fillR = if (b.pressed || glow) 0.36f else 0.08f
+            val fillG = if (b.pressed || glow) 0.19f else 0.08f
+            val fillB = if (b.pressed || glow) 0.07f else 0.09f
+            val bdG = if (glow) 0.72f * pulse else 0.50f
+            drawCircle(
+                b.x(), b.y(), b.radius,
+                fillR, fillG, fillB, alpha * 0.80f,
+                1.0f, bdG, 0.26f, alpha,
+                2.5f,
+            )
+            val scale = if (b.label.length > 2) 1.6f else 3f
+            val tw = measureText(b.label, scale)
+            drawText(b.label, b.x() - tw * 0.5f, b.y() - 3.5f * scale, scale, 1.0f, 0.93f, 0.82f, alpha)
+        }
+    }
+
+    private fun restartButtonWidth(): Float = measureText(RESTART_LABEL, 1.45f) + 24f
+
+    /** Restart button rect in HUD space, shown on touch devices after the colossus falls. */
+    fun restartButtonRect(screenW: Float): FloatArray {
+        val w = restartButtonWidth()
+        return floatArrayOf(screenW * 0.5f - w * 0.5f, 720f - RESTART_BUTTON_TOP, w, RESTART_BUTTON_H)
+    }
+
+    private fun drawCircle(
+        cx: Float, cy: Float, radius: Float,
+        r: Float, g: Float, b: Float, a: Float,
+        br: Float, bg: Float, bb: Float, ba: Float,
+        borderPx: Float,
+    ) {
+        circleShader.bind()
+        circleShader.setUniformf("u_screen", screenW, screenH)
+        circleShader.setUniformf("u_rect", cx - radius, cy - radius, radius * 2f, radius * 2f)
+        circleShader.setUniformf("u_fill", r, g, b, a)
+        circleShader.setUniformf("u_border", br, bg, bb, ba)
+        circleShader.setUniformf("u_borderPx", borderPx)
+        quad.render(circleShader, GL20.GL_TRIANGLES)
     }
 
     private fun drawPillWithKey(x: Float, y: Float, key: String, label: String, highlight: Boolean, alpha: Float) {
@@ -531,6 +622,7 @@ class HudRenderer : Disposable {
         quad.dispose()
         rectShader.dispose()
         texShader.dispose()
+        circleShader.dispose()
         fontTex.dispose()
         lmbTex.dispose()
         rmbTex.dispose()
@@ -539,6 +631,10 @@ class HudRenderer : Disposable {
 
     private companion object {
         const val FONT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-[]/ "
+        const val TAP_TO_SKIP = "TAP TO SKIP"
+        const val RESTART_LABEL = "RESTART"
+        const val RESTART_BUTTON_TOP = 52f
+        const val RESTART_BUTTON_H = 32f
 
         // Crisp 5x7 uppercase bitmap font rows (MSB = leftmost pixel)
         val GLYPHS = arrayOf(
@@ -618,6 +714,24 @@ void main() {
     // Subtle corner bevel
     if (dx + dy < 2.2) discard;
     fragColor = edge < u_borderPx ? u_border : u_fill;
+}
+"""
+
+        const val CIRCLE_FRAGMENT = """
+in vec2 v_px;
+in vec2 v_size;
+uniform vec4 u_fill;
+uniform vec4 u_border;
+uniform float u_borderPx;
+out vec4 fragColor;
+
+void main() {
+    float radius = v_size.x * 0.5;
+    float d = length(v_px - vec2(radius));
+    float aa = clamp(radius - d, 0.0, 1.0);
+    if (aa <= 0.0) discard;
+    vec4 c = d > radius - u_borderPx ? u_border : u_fill;
+    fragColor = vec4(c.rgb, c.a * aa);
 }
 """
 

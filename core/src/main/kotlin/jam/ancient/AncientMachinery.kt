@@ -14,6 +14,7 @@ import jam.ancient.colossus.Material
 import jam.ancient.combat.DebrisSystem
 import jam.ancient.combat.Sentinel
 import jam.ancient.combat.SentinelManager
+import jam.ancient.input.TouchControls
 import jam.ancient.player.Player
 import jam.ancient.player.PlayerInput
 import jam.ancient.player.PlayerState
@@ -45,7 +46,11 @@ import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.sin
 
-class AncientMachinery : ApplicationAdapter() {
+/**
+ * @param touchControlsEnabled shows on-screen joysticks and buttons (mobile web).
+ */
+class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapter() {
+    private val touch: TouchControls? = if (touchControlsEnabled) TouchControls() else null
     private lateinit var colossus: Colossus
     private lateinit var colossusRenderer: ColossusRenderer
     private lateinit var skyRenderer: SkyRenderer
@@ -145,6 +150,10 @@ class AncientMachinery : ApplicationAdapter() {
         Gdx.input.inputProcessor = object : InputAdapter() {
             override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
                 audioDirector.ensurePlaybackUnlocked()
+                if (touch != null) {
+                    handleTouchDown(touch, screenX, screenY, pointer)
+                    return true
+                }
                 if (button == Input.Buttons.RIGHT) {
                     rightButtonHeld = true
                     acquireLockTarget()
@@ -160,6 +169,10 @@ class AncientMachinery : ApplicationAdapter() {
             }
 
             override fun touchUp(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
+                if (touch != null) {
+                    touch.touchUp(pointer)
+                    return true
+                }
                 if (button == Input.Buttons.RIGHT) {
                     rightButtonHeld = false
                     if (!lockToggled && lockedTarget != null) {
@@ -176,6 +189,10 @@ class AncientMachinery : ApplicationAdapter() {
             }
 
             override fun touchDragged(screenX: Int, screenY: Int, pointer: Int): Boolean {
+                if (touch != null) {
+                    touch.touchDragged(screenX, screenY, pointer)
+                    return true
+                }
                 if (!dragging) return false
                 openingFramingActive = false
                 val dx = screenX - lastX
@@ -203,20 +220,7 @@ class AncientMachinery : ApplicationAdapter() {
                 when (keycode) {
                     Input.Keys.M -> audioDirector.toggleMusicMute()
                     Input.Keys.E -> handleInteract()
-                    Input.Keys.NUM_1 -> {
-                        cinematic.resetDormant(colossus, sanctuary, player, floatingPlatforms)
-                        colossusArena.reset()
-                        prevAltarUnsealed = false
-                        sentinels.reset()
-                        debris.clear()
-                        playerRenderer.resetCloak(player)
-                        orbitYaw = 0.36f
-                        orbitPitch = 0.25f
-                        playerDistance = 24.5f
-                        openingFramingActive = true
-                        overviewCamera = false
-                        snapCameraToTarget()
-                    }
+                    Input.Keys.NUM_1 -> resetToDormant()
                     Input.Keys.NUM_2 -> {
                         if (cinematic.isDormant) {
                             sanctuary.solveInstantly()
@@ -244,10 +248,7 @@ class AncientMachinery : ApplicationAdapter() {
                     }
                     Input.Keys.SPACE, Input.Keys.ENTER -> {
                         if (cinematic.isPlaying) {
-                            cinematic.skipActiveCinematic(colossus, sanctuary, player, floatingPlatforms)
-                            orbitYaw = player.facingYaw + MathUtils.PI
-                            orbitPitch = 0.12f
-                            snapCameraToTarget()
+                            skipCinematic()
                             return true
                         }
                         return false
@@ -287,6 +288,46 @@ class AncientMachinery : ApplicationAdapter() {
                 return true
             }
         }
+    }
+
+    private fun resetToDormant() {
+        cinematic.resetDormant(colossus, sanctuary, player, floatingPlatforms)
+        colossusArena.reset()
+        prevAltarUnsealed = false
+        sentinels.reset()
+        debris.clear()
+        playerRenderer.resetCloak(player)
+        orbitYaw = 0.36f
+        orbitPitch = 0.25f
+        playerDistance = 24.5f
+        openingFramingActive = true
+        overviewCamera = false
+        snapCameraToTarget()
+    }
+
+    private fun skipCinematic() {
+        cinematic.skipActiveCinematic(colossus, sanctuary, player, floatingPlatforms)
+        orbitYaw = player.facingYaw + MathUtils.PI
+        orbitPitch = 0.12f
+        snapCameraToTarget()
+    }
+
+    private fun handleTouchDown(touch: TouchControls, screenX: Int, screenY: Int, pointer: Int) {
+        if (cinematic.isPlaying) {
+            touch.releaseAll()
+            skipCinematic()
+            return
+        }
+        if (cinematic.isDefeated) {
+            val r = hudRenderer.restartButtonRect(touch.screenW)
+            if (touch.hitsRect(screenX, screenY, r[0], r[1], r[2], r[3])) {
+                touch.releaseAll()
+                resetToDormant()
+                return
+            }
+        }
+        touch.touchDown(screenX, screenY, pointer)
+        if (touch.look.active) openingFramingActive = false
     }
 
     private fun spawnColossus(newSeed: Long) {
@@ -621,7 +662,7 @@ class AncientMachinery : ApplicationAdapter() {
         sanctuaryRenderer.renderCoreBeacon(camera, colossus, cinematic, time)
         colossusRenderer.renderEyeGlow(camera, time)
         postProcessor.endAndComposite(camera, time)
-        hudRenderer.render(camera, sanctuary, colossusArena, cinematic, colossus, player, time)
+        hudRenderer.render(camera, sanctuary, colossusArena, cinematic, colossus, player, time, touch)
         onAfterRender?.invoke()
     }
 
@@ -663,6 +704,28 @@ class AncientMachinery : ApplicationAdapter() {
             Gdx.input.isKeyJustPressed(Input.Keys.F) ||
             Gdx.input.isKeyJustPressed(Input.Keys.J)
         pendingClickAttack = false
+        if (touch != null) readTouchInput(touch)
+    }
+
+    private fun readTouchInput(touch: TouchControls) {
+        val stick = touch.move
+        if (stick.active) {
+            playerInput.moveX = (playerInput.moveX + stick.valueX).coerceIn(-1f, 1f)
+            playerInput.moveY = (playerInput.moveY + stick.valueY).coerceIn(-1f, 1f)
+            if (stick.magnitude >= TouchControls.SPRINT_THRESHOLD) playerInput.sprintHeld = true
+        }
+        if (touch.consumeJustPressed(touch.jump)) playerInput.jumpJustPressed = true
+        if (touch.jump.pressed) playerInput.jumpHeld = true
+        if (touch.consumeJustPressed(touch.attack)) playerInput.attackJustPressed = true
+        if (touch.consumeJustPressed(touch.interact)) handleInteract()
+
+        touch.attackAvailable = player.hasWeapon
+        touch.attackUrgent = player.nearWeakPoint
+        touch.interactAvailable = when {
+            cinematic.isDormant -> sanctuary.nearestInteract != null
+            cinematic.isAwakened -> colossusArena.nearestInteract != null
+            else -> false
+        }
     }
 
     fun setCameraControl(yaw: Float? = null, pitch: Float? = null, dist: Float? = null, overview: Boolean? = null) {
@@ -1046,6 +1109,10 @@ class AncientMachinery : ApplicationAdapter() {
 
     private fun handleCameraKeys(dt: Float) {
         val rotSpeed = 1.6f * dt
+        if (touch != null && touch.look.active) {
+            orbitYaw += touch.lookYawDelta(dt)
+            orbitPitch = MathUtils.clamp(orbitPitch + touch.lookPitchDelta(dt), -0.35f, 1.35f)
+        }
         if (Gdx.input.isKeyPressed(Input.Keys.LEFT)) orbitYaw -= rotSpeed
         if (Gdx.input.isKeyPressed(Input.Keys.RIGHT)) orbitYaw += rotSpeed
         if (Gdx.input.isKeyPressed(Input.Keys.UP)) {
@@ -1096,7 +1163,7 @@ class AncientMachinery : ApplicationAdapter() {
         }
         // Gentle Ocarina-style camera framing toward locked Z-target when not manually dragging!
         val lt = lockedTarget
-        if (!overviewCamera && !dragging && lt != null && lt.alive) {
+        if (!overviewCamera && !dragging && touch?.look?.active != true && lt != null && lt.alive) {
             val desiredYaw = atan2(player.position.x - lt.pos.x, player.position.z - lt.pos.z) + 0.18f
             var diff = (desiredYaw - orbitYaw) % MathUtils.PI2
             if (diff > MathUtils.PI) diff -= MathUtils.PI2

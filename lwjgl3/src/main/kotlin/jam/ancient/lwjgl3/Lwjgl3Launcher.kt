@@ -13,7 +13,8 @@ fun main(args: Array<String>) {
         useVsync(false)
         setOpenGLEmulation(Lwjgl3ApplicationConfiguration.GLEmulation.GL30, 3, 2)
     }
-    val game = AncientMachinery()
+    // --touch previews the mobile on-screen controls with the mouse.
+    val game = AncientMachinery(touchControlsEnabled = "--touch" in args)
     if (inspectArg != null) {
         val port = inspectArg.substringAfter('=', "").toIntOrNull() ?: DebugInspector.DEFAULT_PORT
         DebugInspector(game, port)
