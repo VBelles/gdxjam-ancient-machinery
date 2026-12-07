@@ -3,6 +3,7 @@ package jam.ancient.render
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.Camera
 import com.badlogic.gdx.graphics.GL20
+import com.badlogic.gdx.graphics.glutils.ShaderProgram
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Vector3
@@ -47,6 +48,31 @@ class SanctuaryRenderer : Disposable {
     private val sunInStart = Vector3()
     private val areaVisible = BooleanArray(4) { true }
     private var pieceIndex = 0
+    private var shadowShader: ShaderProgram? = null
+
+    fun renderShadow(
+        shadow: ShadowMapper,
+        sanctuary: IntroSanctuary,
+        colossus: Colossus,
+        time: Float,
+        focus: Vector3,
+    ) {
+        // Only cast masonry shadows while the sanctuary is standing (not mid-assembly flight).
+        if (colossus.assembly > 0.02f) return
+        for (a in sanctuary.areas) {
+            val dx = a.centerX - focus.x
+            val dz = a.centerZ - focus.z
+            areaVisible[a.id] = dx * dx + dz * dz < 88f * 88f
+        }
+        val sh = shadow.modelDepthShader
+        sh.bind()
+        sh.setUniformMatrix("u_lightProjView", shadow.lightProjView)
+        shadowShader = sh
+
+        drawAllMasonry(sanctuary, time)
+
+        shadowShader = null
+    }
 
     fun render(
         camera: Camera,
@@ -54,6 +80,7 @@ class SanctuaryRenderer : Disposable {
         cinematic: AwakeningCinematic,
         colossus: Colossus,
         time: Float,
+        shadow: ShadowMapper? = null,
     ) {
         val asm = colossus.assembly
         val drawMasonry = asm < 0.985f
@@ -75,77 +102,12 @@ class SanctuaryRenderer : Disposable {
         colossusBodyTarget.set(colossus.position.x, colossus.position.y + 34f, colossus.position.z)
         solidShader.setUniformf("u_colossusTarget", colossusBodyTarget)
         solidShader.setUniformf("u_assembly", asm)
+        shadow?.bindToShader(solidShader)
 
         pieceIndex = 0
 
         if (drawMasonry) {
-            // 1. Solid masonry plinths, ziggurat terraces, colonnade walls & courtyard pavements
-            for (ab in sanctuary.areaBoxes) {
-                if (!areaVisible[ab.areaId]) continue
-                val s = ab.box
-                if (ab.drawCap && s.hx >= 1.0f && s.hy >= 0.6f) {
-                    // Seat the bronze cap solidly onto the top of the stone body with slight overlap so
-                    // there is never a gap at the beveled corners and the stone never pokes through the top.
-                    val capH = 0.22f
-                    val seat = 0.06f
-                    val bodyH = (s.hy * 2f - capH + seat).coerceAtLeast(0.1f)
-                    drawBox(s.cx, s.cy - (capH - seat) * 0.5f, s.cz, s.hx * 2f, bodyH, s.hz * 2f, s.yaw, 0f, 0f, 0.24f, 0.22f, 0.20f, 0f)
-                    drawBox(
-                        s.cx, s.cy + s.hy - capH * 0.5f, s.cz,
-                        s.hx * 2.05f, capH, s.hz * 2.05f,
-                        s.yaw, 0f, 0f,
-                        0.34f, 0.24f, 0.14f, 0f,
-                    )
-                } else {
-                    drawBox(s.cx, s.cy, s.cz, s.hx * 2f, s.hy * 2f, s.hz * 2f, s.yaw, 0f, 0f, 0.24f, 0.22f, 0.20f, 0f)
-                }
-            }
-
-            // 2. Desert Bronze Conduit Causeways leading from Central Hub to East, West, and North Precincts
-            drawCauseways(sanctuary)
-
-            // 3. Bronze Floor & Terrace Pressure Plates + Conduit Wiring
-            drawPressurePlates(sanctuary, time)
-
-            // 4. Sliding Stone Shutters across all Precincts
-            drawShutters(sanctuary)
-
-            // 5. Heavy Draggable Rune Cubes (6 total across the 3 Outer Precincts)
-            drawDraggableBlocks(sanctuary, time)
-
-            // 6. Awakening Levitating Slabs & Flush Cube Elevators
-            drawPlatforms(sanctuary, time)
-
-            // 7. Sun-Magnifier Frames, Rotating Pylons, Splitter Prisms & Relay Crystals
-            for (src in sanctuary.sources) {
-                if (!areaVisible[src.areaId]) continue
-                drawSunMagnifierFrame(src, lit = !sanctuary.bladePulled)
-            }
-            for (py in sanctuary.pylons) {
-                if (!areaVisible[py.areaId]) continue
-                drawPylonTurret(py, time)
-            }
-            for (rel in sanctuary.relays) {
-                if (!areaVisible[rel.areaId]) continue
-                drawRelayCrystal(rel.pos, lit = rel.lit, isLock = rel.isLockReceiver, time = time)
-            }
-
-            // 8. Giant Meshed Gear Assemblies (2-Ring Hub Gear & 3-Ring West Foundry Astrolabe) + Axle Cranks
-            for (g in sanctuary.gears) {
-                if (!areaVisible[g.areaId]) continue
-                drawGearAssembly(g, time)
-            }
-            for (cr in sanctuary.cranks) {
-                if (!areaVisible[cr.areaId]) continue
-                val g = sanctuary.gears[cr.gearIndex]
-                drawAxleCrank(
-                    cr.pos, cr.spinAngle,
-                    locked = !cr.unlocked,
-                    highlight = g.blocked && cr.unlocked,
-                    deltas = cr.deltas,
-                    time = time,
-                )
-            }
+            drawAllMasonry(sanctuary, time)
 
             // 9. Planted Ancient Relic Blade + 4-Tier Visual Seals on the Central Sword Altar
             if (areaVisible[IntroSanctuary.AREA_HUB] && !sanctuary.bladePulled) {
@@ -164,6 +126,76 @@ class SanctuaryRenderer : Disposable {
         // 11. Translucent Solar Magnifier Glass Lenses, Incoming Sun Shafts & Solar Beams (including Grand Wing Beams!)
         if (!sanctuary.bladePulled && asm < 0.05f) {
             renderBeamsAndGlass(camera, sanctuary, time)
+        }
+    }
+
+    private fun drawAllMasonry(sanctuary: IntroSanctuary, time: Float) {
+        // 1. Solid masonry plinths, ziggurat terraces, colonnade walls & courtyard pavements
+        for (ab in sanctuary.areaBoxes) {
+            if (!areaVisible[ab.areaId]) continue
+            val s = ab.box
+            if (ab.drawCap && s.hx >= 1.0f && s.hy >= 0.6f) {
+                // Seat the bronze cap solidly onto the top of the stone body with slight overlap so
+                // there is never a gap at the beveled corners and the stone never pokes through the top.
+                val capH = 0.22f
+                val seat = 0.06f
+                val bodyH = (s.hy * 2f - capH + seat).coerceAtLeast(0.1f)
+                drawBox(s.cx, s.cy - (capH - seat) * 0.5f, s.cz, s.hx * 2f, bodyH, s.hz * 2f, s.yaw, 0f, 0f, 0.24f, 0.22f, 0.20f, 0f)
+                drawBox(
+                    s.cx, s.cy + s.hy - capH * 0.5f, s.cz,
+                    s.hx * 2.05f, capH, s.hz * 2.05f,
+                    s.yaw, 0f, 0f,
+                    0.34f, 0.24f, 0.14f, 0f,
+                )
+            } else {
+                drawBox(s.cx, s.cy, s.cz, s.hx * 2f, s.hy * 2f, s.hz * 2f, s.yaw, 0f, 0f, 0.24f, 0.22f, 0.20f, 0f)
+            }
+        }
+
+        // 2. Desert Bronze Conduit Causeways leading from Central Hub to East, West, and North Precincts
+        drawCauseways(sanctuary)
+
+        // 3. Bronze Floor & Terrace Pressure Plates + Conduit Wiring
+        drawPressurePlates(sanctuary, time)
+
+        // 4. Sliding Stone Shutters across all Precincts
+        drawShutters(sanctuary)
+
+        // 5. Heavy Draggable Rune Cubes (6 total across the 3 Outer Precincts)
+        drawDraggableBlocks(sanctuary, time)
+
+        // 6. Awakening Levitating Slabs & Flush Cube Elevators
+        drawPlatforms(sanctuary, time)
+
+        // 7. Sun-Magnifier Frames, Rotating Pylons, Splitter Prisms & Relay Crystals
+        for (src in sanctuary.sources) {
+            if (!areaVisible[src.areaId]) continue
+            drawSunMagnifierFrame(src, lit = !sanctuary.bladePulled)
+        }
+        for (py in sanctuary.pylons) {
+            if (!areaVisible[py.areaId]) continue
+            drawPylonTurret(py, time)
+        }
+        for (rel in sanctuary.relays) {
+            if (!areaVisible[rel.areaId]) continue
+            drawRelayCrystal(rel.pos, lit = rel.lit, isLock = rel.isLockReceiver, time = time)
+        }
+
+        // 8. Giant Meshed Gear Assemblies (2-Ring Hub Gear & 3-Ring West Foundry Astrolabe) + Axle Cranks
+        for (g in sanctuary.gears) {
+            if (!areaVisible[g.areaId]) continue
+            drawGearAssembly(g, time)
+        }
+        for (cr in sanctuary.cranks) {
+            if (!areaVisible[cr.areaId]) continue
+            val g = sanctuary.gears[cr.gearIndex]
+            drawAxleCrank(
+                cr.pos, cr.spinAngle,
+                locked = !cr.unlocked,
+                highlight = g.blocked && cr.unlocked,
+                deltas = cr.deltas,
+                time = time,
+            )
         }
     }
 
@@ -716,6 +748,12 @@ class SanctuaryRenderer : Disposable {
         if (tiltX != 0f) model.rotateRad(Vector3.X, tiltX)
         if (tiltZ != 0f) model.rotateRad(Vector3.Z, tiltZ)
         model.scale(sx, sy, sz)
+        val sh = shadowShader
+        if (sh != null) {
+            sh.setUniformMatrix("u_model", model)
+            boxMesh.render(sh, GL20.GL_TRIANGLES)
+            return
+        }
         solidShader.setUniformMatrix("u_model", model)
         solidShader.setUniformf("u_color", r, g, b)
         solidShader.setUniformf("u_emissive", emissive)
@@ -731,6 +769,12 @@ class SanctuaryRenderer : Disposable {
         model.idt().translate(x, y, z)
         if (yaw != 0f) model.rotateRad(Vector3.Y, yaw)
         model.scale(radius, height, radius)
+        val sh = shadowShader
+        if (sh != null) {
+            sh.setUniformMatrix("u_model", model)
+            cylMesh.render(sh, GL20.GL_TRIANGLES)
+            return
+        }
         solidShader.setUniformMatrix("u_model", model)
         solidShader.setUniformf("u_color", r, g, b)
         solidShader.setUniformf("u_emissive", emissive)
@@ -816,16 +860,30 @@ uniform float u_emissive;
 out vec4 fragColor;
 
 ${Atmosphere.GLSL_FOG}
+${ShadowMapper.GLSL_SHADOW_SAMPLE}
 
 void main() {
     vec3 n = normalize(v_normal);
     vec3 viewDir = normalize(u_camPos - v_world);
     float diff = max(dot(n, u_lightDir), 0.0);
+    float shadow = sampleShadow(v_world, n, u_lightDir);
     float sky = 0.5 + 0.5 * n.y;
+    float bounce = max(-n.y, 0.0) * 0.22;
     float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
 
-    float grain = 0.92 + 0.08 * sin(v_world.x * 2.1 + v_world.z * 1.9) * cos(v_world.y * 2.4);
-    vec3 lit = u_color * grain * (diff * vec3(1.12, 0.94, 0.76) + sky * vec3(0.32, 0.37, 0.44)) + vec3(0.18, 0.17, 0.16) * rim * 0.45;
+    // Detect warm forged-bronze surfaces vs matte stone for subtle metallic specular sheen.
+    float bronzeMask = smoothstep(0.06, 0.16, u_color.r - u_color.b);
+    vec3 halfVec = normalize(u_lightDir + viewDir);
+    float specPow = mix(14.0, 34.0, bronzeMask);
+    float specStr = mix(0.06, 0.42, bronzeMask);
+    float spec = pow(max(dot(n, halfVec), 0.0), specPow) * specStr * shadow;
+
+    float grain = 0.91 + 0.09 * sin(v_world.x * 2.1 + v_world.z * 1.9) * cos(v_world.y * 2.4);
+    vec3 keyLight = diff * shadow * vec3(1.18, 0.98, 0.78);
+    vec3 ambLight = sky * vec3(0.28, 0.34, 0.42) + bounce * vec3(0.24, 0.19, 0.14);
+    vec3 lit = u_color * grain * (keyLight + ambLight);
+    lit += mix(vec3(0.85, 0.78, 0.70), vec3(1.05, 0.80, 0.52), bronzeMask) * spec;
+    lit += vec3(0.18, 0.18, 0.20) * rim * (0.28 + 0.32 * shadow);
     vec3 color = mix(lit, u_color, clamp(u_emissive, 0.0, 1.0));
     color += vec3(1.45, 0.32, 0.06) * v_flightGlow * (0.28 + 0.72 * rim);
     float fogScale = mix(1.0, 0.08, clamp(u_emissive, 0.0, 1.0));

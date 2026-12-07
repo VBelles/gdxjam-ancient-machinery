@@ -3,6 +3,7 @@ package jam.ancient.render
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.Camera
 import com.badlogic.gdx.graphics.GL20
+import com.badlogic.gdx.graphics.glutils.ShaderProgram
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Vector3
@@ -47,8 +48,20 @@ class ArenaRenderer : Disposable {
     private val tmpStart = Vector3()
     private val tmpEnd = Vector3()
     private val tmpCrown = Vector3()
+    private var shadowShader: ShaderProgram? = null
 
-    fun render(camera: Camera, arena: ColossusArena, colossus: Colossus, time: Float, reveal: Float = 1f) {
+    fun renderShadow(shadow: ShadowMapper, arena: ColossusArena, colossus: Colossus, time: Float, reveal: Float = 1f) {
+        if (!arena.active || reveal <= 0.01f) return
+        val easeRev = reveal * reveal * (3f - 2f * reveal)
+        val sh = shadow.modelDepthShader
+        sh.bind()
+        sh.setUniformMatrix("u_lightProjView", shadow.lightProjView)
+        shadowShader = sh
+        drawAllSolids(arena, colossus, easeRev, time)
+        shadowShader = null
+    }
+
+    fun render(camera: Camera, arena: ColossusArena, colossus: Colossus, time: Float, reveal: Float = 1f, shadow: ShadowMapper? = null) {
         if (!arena.active || reveal <= 0.01f) return
         val easeRev = reveal * reveal * (3f - 2f * reveal)
 
@@ -61,7 +74,15 @@ class ArenaRenderer : Disposable {
         solidShader.setUniformf("u_lightDir", Atmosphere.lightDir)
         solidShader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
         solidShader.setUniformf("u_time", time)
+        shadow?.bindToShader(solidShader)
 
+        drawAllSolids(arena, colossus, easeRev, time)
+
+        // 5. Additive Solar Beams, Active Tether Beam, Island Guiding Beacons & Exposed Crown Beacon!
+        renderBeamsAndBeacons(camera, arena, colossus, time, easeRev)
+    }
+
+    private fun drawAllSolids(arena: ColossusArena, colossus: Colossus, easeRev: Float, time: Float) {
         // 1. Stepping Platforms & Final Sky-Bridge Slabs
         for (p in arena.platforms) {
             val s = p.reveal * easeRev
@@ -131,9 +152,6 @@ class ArenaRenderer : Disposable {
             val ringY = pad.pos.y + 0.35f + lift * 1.85f
             drawCyl(pad.pos.x, ringY, pad.pos.z, r * (0.82f - lift * 0.28f), 0.10f, time * 2.1f, cr, cg, cb, (1f - lift) * 0.92f)
         }
-
-        // 5. Additive Solar Beams, Active Tether Beam, Island Guiding Beacons & Exposed Crown Beacon!
-        renderBeamsAndBeacons(camera, arena, colossus, time, easeRev)
     }
 
     /** Renders a single Fold-Out Floating Puzzle Island with animated unfolding/folding clockwork wing decks! */
@@ -504,6 +522,12 @@ class ArenaRenderer : Disposable {
         if (tiltX != 0f) model.rotateRad(Vector3.X, tiltX)
         if (tiltZ != 0f) model.rotateRad(Vector3.Z, tiltZ)
         model.scale(sx, sy, sz)
+        val sh = shadowShader
+        if (sh != null) {
+            sh.setUniformMatrix("u_model", model)
+            boxMesh.render(sh, GL20.GL_TRIANGLES)
+            return
+        }
         solidShader.setUniformMatrix("u_model", model)
         solidShader.setUniformf("u_color", r, g, b)
         solidShader.setUniformf("u_emissive", emissive)
@@ -518,6 +542,12 @@ class ArenaRenderer : Disposable {
         model.idt().translate(x, y, z)
         if (yaw != 0f) model.rotateRad(Vector3.Y, yaw)
         model.scale(radius, height, radius)
+        val sh = shadowShader
+        if (sh != null) {
+            sh.setUniformMatrix("u_model", model)
+            cylMesh.render(sh, GL20.GL_TRIANGLES)
+            return
+        }
         solidShader.setUniformMatrix("u_model", model)
         solidShader.setUniformf("u_color", r, g, b)
         solidShader.setUniformf("u_emissive", emissive)
@@ -538,6 +568,12 @@ class ArenaRenderer : Disposable {
             model.rotateRad(Vector3.Z, spin)
         }
         model.scale(radius, radius, 0.85f)
+        val sh = shadowShader
+        if (sh != null) {
+            sh.setUniformMatrix("u_model", model)
+            gearMesh.render(sh, GL20.GL_TRIANGLES)
+            return
+        }
         solidShader.setUniformMatrix("u_model", model)
         solidShader.setUniformf("u_color", r, g, b)
         solidShader.setUniformf("u_emissive", emissive)
@@ -588,16 +624,29 @@ uniform float u_emissive;
 out vec4 fragColor;
 
 ${Atmosphere.GLSL_FOG}
+${ShadowMapper.GLSL_SHADOW_SAMPLE}
 
 void main() {
     vec3 n = normalize(v_normal);
     vec3 viewDir = normalize(u_camPos - v_world);
     float diff = max(dot(n, u_lightDir), 0.0);
+    float shadow = sampleShadow(v_world, n, u_lightDir);
     float sky = 0.5 + 0.5 * n.y;
+    float bounce = max(-n.y, 0.0) * 0.22;
     float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
 
+    float bronzeMask = smoothstep(0.06, 0.16, u_color.r - u_color.b);
+    vec3 halfVec = normalize(u_lightDir + viewDir);
+    float specPow = mix(14.0, 34.0, bronzeMask);
+    float specStr = mix(0.06, 0.42, bronzeMask);
+    float spec = pow(max(dot(n, halfVec), 0.0), specPow) * specStr * shadow;
+
     float grain = 0.90 + 0.10 * sin(v_world.x * 1.9 + v_world.z * 1.7) * cos(v_world.y * 2.3);
-    vec3 lit = u_color * grain * (diff * vec3(1.10, 0.93, 0.75) + sky * vec3(0.30, 0.36, 0.44)) + vec3(0.18, 0.17, 0.16) * rim * 0.45;
+    vec3 keyLight = diff * shadow * vec3(1.16, 0.96, 0.76);
+    vec3 ambLight = sky * vec3(0.28, 0.34, 0.42) + bounce * vec3(0.24, 0.19, 0.14);
+    vec3 lit = u_color * grain * (keyLight + ambLight);
+    lit += mix(vec3(0.85, 0.78, 0.70), vec3(1.05, 0.80, 0.52), bronzeMask) * spec;
+    lit += vec3(0.18, 0.18, 0.20) * rim * (0.28 + 0.32 * shadow);
     vec3 color = mix(lit, u_color, clamp(u_emissive, 0.0, 1.0));
     float fogScale = mix(1.0, 0.08, clamp(u_emissive, 0.0, 1.0));
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, fogScale);

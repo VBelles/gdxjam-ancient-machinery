@@ -31,6 +31,7 @@ import jam.ancient.render.PlayerRenderer
 import jam.ancient.render.PostProcessor
 import jam.ancient.render.RuinsRenderer
 import jam.ancient.render.SanctuaryRenderer
+import jam.ancient.render.ShadowMapper
 import jam.ancient.render.SkyRenderer
 import jam.ancient.world.ArenaInteractKind
 import jam.ancient.world.AwakeningCinematic
@@ -64,6 +65,7 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
     private lateinit var combatRenderer: CombatRenderer
     private lateinit var playerRenderer: PlayerRenderer
     private lateinit var atmosphereParticles: AtmosphereParticlesRenderer
+    private lateinit var shadowMapper: ShadowMapper
     private lateinit var postProcessor: PostProcessor
     private lateinit var camera: PerspectiveCamera
 
@@ -137,6 +139,7 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
         combatRenderer = CombatRenderer()
         playerRenderer = PlayerRenderer()
         atmosphereParticles = AtmosphereParticlesRenderer()
+        shadowMapper = ShadowMapper(mapSize = if (touch != null) 1024 else 1536)
         postProcessor = PostProcessor()
         audioDirector.load()
 
@@ -648,17 +651,27 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
             )
         }
 
+        // Directional shadow depth pass (texel-snapped around focus target)
+        val shadowHalfExtent = if (overviewCamera || cinematic.isAwakened) 68f else 50f
+        shadowMapper.begin(smoothTarget, shadowHalfExtent)
+        ruinsRenderer.renderShadow(shadowMapper)
+        sanctuaryRenderer.renderShadow(shadowMapper, sanctuary, colossus, time, smoothTarget)
+        arenaRenderer.renderShadow(shadowMapper, colossusArena, colossus, time, reveal = cinematic.platformReveal)
+        colossusRenderer.renderShadow(shadowMapper)
+        playerRenderer.renderShadow(shadowMapper, player)
+        shadowMapper.end()
+
         postProcessor.beginScene()
         ScreenUtils.clear(Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b, 1f, true)
-        groundRenderer.render(camera, colossus.position, time)
+        groundRenderer.render(camera, colossus.position, time, shadowMapper)
         groundDetail.render(camera, colossus.position, time)
-        ruinsRenderer.render(camera, colossus.position, time)
-        sanctuaryRenderer.render(camera, sanctuary, cinematic, colossus, time)
-        arenaRenderer.render(camera, colossusArena, colossus, time, reveal = cinematic.platformReveal)
+        ruinsRenderer.render(camera, colossus.position, time, shadowMapper)
+        sanctuaryRenderer.render(camera, sanctuary, cinematic, colossus, time, shadowMapper)
+        arenaRenderer.render(camera, colossusArena, colossus, time, reveal = cinematic.platformReveal, shadow = shadowMapper)
         floatingRenderer.render(camera, floatingPlatforms, colossus, time, reveal = cinematic.platformReveal)
-        colossusRenderer.render(camera, time, sanctuary.centerX, sanctuary.centerZ)
+        colossusRenderer.render(camera, time, sanctuary.centerX, sanctuary.centerZ, shadowMapper)
         combatRenderer.render(camera, sentinels, debris, lockedTarget, time)
-        playerRenderer.render(camera, player, time)
+        playerRenderer.render(camera, player, time, shadowMapper)
         // Draw sky AFTER opaque geometry so hardware Early-Z skips cloud FBM behind terrain/ruins/colossus.
         skyRenderer.render(camera, time)
         atmosphereParticles.render(camera, time)
@@ -1224,6 +1237,7 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
         if (::combatRenderer.isInitialized) combatRenderer.dispose()
         if (::playerRenderer.isInitialized) playerRenderer.dispose()
         if (::atmosphereParticles.isInitialized) atmosphereParticles.dispose()
+        if (::shadowMapper.isInitialized) shadowMapper.dispose()
         if (::postProcessor.isInitialized) postProcessor.dispose()
         audioDirector.dispose()
     }

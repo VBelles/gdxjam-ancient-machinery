@@ -13,7 +13,6 @@ import com.badlogic.gdx.utils.Disposable
 import jam.ancient.player.CloakPhysics
 import jam.ancient.player.Player
 import jam.ancient.player.PlayerState
-import jam.ancient.world.Terrain
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -61,7 +60,30 @@ class PlayerRenderer : Disposable {
         cloak.update(dt, bodyTransform, time)
     }
 
-    fun render(camera: Camera, player: Player, time: Float) {
+    fun renderShadow(shadow: ShadowMapper, player: Player) {
+        buildBodyMatrix(player)
+        val airborne = player.state == PlayerState.FREE && (player.velocity.y > 1.5f || player.airTime > 0.12f)
+        val bob = if (!airborne) kotlin.math.abs(sin(player.animPhase)) * 0.045f * player.moveRatio else 0f
+        val sh = shadow.modelDepthShader
+        sh.bind()
+        sh.setUniformMatrix("u_lightProjView", shadow.lightProjView)
+
+        partTransform.set(bodyTransform).translate(0f, -0.02f + bob, 0f)
+        sh.setUniformMatrix("u_model", partTransform)
+        robe.render(sh, GL20.GL_TRIANGLES)
+
+        partTransform.set(bodyTransform).translate(0f, 0.36f + bob, -0.01f).scale(0.34f, 0.19f, 0.27f)
+        sh.setUniformMatrix("u_model", partTransform)
+        sphere.render(sh, GL20.GL_TRIANGLES)
+
+        Gdx.gl.glDisable(GL20.GL_CULL_FACE)
+        partTransform.set(bodyTransform).translate(0f, 0.44f + bob, 0.02f)
+        sh.setUniformMatrix("u_model", partTransform)
+        hood.render(sh, GL20.GL_TRIANGLES)
+        Gdx.gl.glEnable(GL20.GL_CULL_FACE)
+    }
+
+    fun render(camera: Camera, player: Player, time: Float, shadow: ShadowMapper? = null) {
         buildBodyMatrix(player)
 
         // 1. Mysterious hooded rogue figure
@@ -75,6 +97,7 @@ class PlayerRenderer : Disposable {
         bodyShader.setUniformf("u_time", time)
         bodyShader.setUniformf("u_emissive", 0f)
         bodyShader.setUniformf("u_emissiveColor", 1.24f, 0.68f, 0.22f)
+        shadow?.bindToShader(bodyShader)
 
         val swing = sin(player.animPhase) * 0.62f * player.moveRatio
         val airborne = player.state == PlayerState.FREE && (player.velocity.y > 1.5f || player.airTime > 0.12f)
@@ -132,18 +155,6 @@ class PlayerRenderer : Disposable {
         drawLimb(-0.11f, -0.26f + bob, 0f, 0.072f, 0.28f, leftLegPitch, 0.08f, 0.08f, 0.085f)
         drawLimb(0.11f, -0.26f + bob, 0f, 0.072f, 0.28f, rightLegPitch, 0.08f, 0.08f, 0.085f)
 
-        // Soft ground shadow directly below player when airborne so jumps onto colossus ledges are easy to judge
-        val groundY = Terrain.height(player.position.x, player.position.z)
-        if (player.state == PlayerState.FREE && player.position.y > groundY + Player.HALF_HEIGHT + 0.08f) {
-            val h = player.position.y - (groundY + Player.HALF_HEIGHT)
-            val s = (1f - h * 0.03f).coerceIn(0.3f, 1f)
-            partTransform.setToTranslation(player.position.x, groundY + 0.05f, player.position.z)
-                .scale(0.50f * s, 0.02f, 0.50f * s)
-            bodyShader.setUniformMatrix("u_model", partTransform)
-            bodyShader.setUniformf("u_color", 0.03f, 0.03f, 0.035f)
-            sphere.render(bodyShader, GL20.GL_TRIANGLES)
-        }
-
         // 2. Dynamic Verlet physics travel cloak (double-sided woven cloth with tattered hem)
         uploadCloakVertices()
         Gdx.gl.glDisable(GL20.GL_CULL_FACE)
@@ -153,6 +164,7 @@ class PlayerRenderer : Disposable {
         cloakShader.setUniformf("u_lightDir", Atmosphere.lightDir)
         cloakShader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
         cloakShader.setUniformf("u_time", time)
+        shadow?.bindToShader(cloakShader)
         cloakMesh.render(cloakShader, GL20.GL_TRIANGLES)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
 
@@ -803,15 +815,17 @@ uniform vec3 u_emissiveColor;
 out vec4 fragColor;
 
 ${Atmosphere.GLSL_FOG}
+${ShadowMapper.GLSL_SHADOW_SAMPLE}
 
 void main() {
     vec3 n = normalize(gl_FrontFacing ? v_normal : -v_normal);
     vec3 viewDir = normalize(u_camPos - v_world);
     float diff = max(dot(n, u_lightDir), 0.0);
+    float shadow = sampleShadow(v_world, n, u_lightDir);
     float sky = 0.5 + 0.5 * n.y;
     float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.6);
-    vec3 color = u_color * (diff * vec3(1.05, 0.90, 0.74) + sky * vec3(0.36, 0.42, 0.50));
-    color += vec3(0.22, 0.22, 0.25) * rim * step(0.05, dot(u_color, vec3(1.0)));
+    vec3 color = u_color * (diff * shadow * vec3(1.10, 0.94, 0.76) + sky * vec3(0.34, 0.40, 0.48));
+    color += vec3(0.22, 0.22, 0.25) * rim * (0.4 + 0.6 * shadow) * step(0.05, dot(u_color, vec3(1.0)));
     if (u_emissive > 0.001) {
         float bladeMask = smoothstep(-0.02, 0.24, v_localY);
         float pulse = 0.86 + 0.14 * sin(u_time * 4.2 - v_localY * 2.4);
@@ -850,6 +864,7 @@ uniform float u_time;
 out vec4 fragColor;
 
 ${Atmosphere.GLSL_FOG}
+${ShadowMapper.GLSL_SHADOW_SAMPLE}
 
 void main() {
     // Tattered wind-worn hem cutout along the bottom edge of the rogue's cloak.
@@ -871,11 +886,12 @@ void main() {
     base *= weave;
 
     float diff = max(dot(n, u_lightDir) * 0.7 + 0.3, 0.0);
+    float shadow = mix(0.35, 1.0, sampleShadow(v_world, n, u_lightDir));
     float sky = 0.5 + 0.5 * n.y;
     float sheen = pow(1.0 - max(dot(n, viewDir), 0.0), 2.3);
 
-    vec3 color = base * (diff * vec3(1.05, 0.90, 0.74) + sky * vec3(0.36, 0.42, 0.48));
-    color += vec3(0.22, 0.16, 0.15) * sheen;
+    vec3 color = base * (diff * shadow * vec3(1.08, 0.92, 0.76) + sky * vec3(0.34, 0.40, 0.48));
+    color += vec3(0.22, 0.16, 0.15) * sheen * shadow;
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 0.9);
     fragColor = vec4(color, 1.0);
 }

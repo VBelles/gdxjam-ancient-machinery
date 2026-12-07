@@ -18,7 +18,7 @@ class GroundRenderer : Disposable {
     private val mesh = buildGrid(GRID_CELLS, GRID_STEP)
     private val shader = shader(VERTEX, FRAGMENT)
 
-    fun render(camera: Camera, colossusPos: Vector3, time: Float) {
+    fun render(camera: Camera, colossusPos: Vector3, time: Float, shadow: ShadowMapper? = null) {
         val snapX = floor(camera.position.x / GRID_STEP) * GRID_STEP
         val snapZ = floor(camera.position.z / GRID_STEP) * GRID_STEP
 
@@ -32,6 +32,7 @@ class GroundRenderer : Disposable {
         shader.setUniformf("u_lightDir", Atmosphere.lightDir)
         shader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
         shader.setUniformf("u_time", time)
+        shadow?.bindToShader(shader)
         mesh.render(shader, GL20.GL_TRIANGLES)
     }
 
@@ -113,6 +114,7 @@ uniform float u_time;
 out vec4 fragColor;
 
 ${Atmosphere.GLSL_FOG}
+${ShadowMapper.GLSL_SHADOW_SAMPLE}
 
 float hash21(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -157,12 +159,13 @@ void main() {
     float colShadow = mix(0.40, 1.0, smoothstep(5.0, 20.0, dCol));
 
     float diff = max(dot(n, u_lightDir), 0.0);
+    float shadow = sampleShadow(v_world, n, u_lightDir);
     float sky = 0.5 + 0.5 * n.y;
     vec3 viewDir = normalize(u_camPos - v_world);
     float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * 0.10;
 
-    vec3 color = base * (diff * vec3(1.02, 0.88, 0.74) + sky * vec3(0.30, 0.35, 0.41)) * colShadow;
-    color += vec3(0.12, 0.13, 0.15) * rim;
+    vec3 color = base * (diff * shadow * vec3(1.08, 0.92, 0.76) + sky * vec3(0.28, 0.34, 0.42)) * mix(1.0, colShadow, 0.45);
+    color += vec3(0.12, 0.13, 0.15) * rim * (0.4 + 0.6 * shadow);
 
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);

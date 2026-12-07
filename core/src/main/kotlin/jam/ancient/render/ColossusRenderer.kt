@@ -24,6 +24,7 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
     private val rockMesh = jaggedBasaltMesh()
     private val ledgeMesh = weatheredStoneMesh()
     private val shader = shader(VERTEX, FRAGMENT)
+    private val depthShader = shader(DEPTH_VERTEX, ShadowMapper.DEPTH_FRAGMENT)
 
     private val gearMesh = gearMesh(12)
     private val gearShader = shader(GEAR_VERTEX, GEAR_FRAGMENT)
@@ -175,7 +176,19 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
         if (ledgeCount > 0) ledgeMesh.setInstanceData(ledgeData, 0, lo)
     }
 
-    fun render(camera: Camera, time: Float, sanctuaryX: Float = 0f, sanctuaryZ: Float = 92f) {
+    fun renderShadow(shadow: ShadowMapper) {
+        if (colossus.assembly < 0.85f) return
+        val bones = colossus.skeleton.bones
+        for ((i, bone) in bones.withIndex()) System.arraycopy(bone.world.`val`, 0, boneMatrices, i * 16, 16)
+        depthShader.bind()
+        depthShader.setUniformMatrix("u_lightProjView", shadow.lightProjView)
+        depthShader.setUniformMatrix4fv("u_bones[0]", boneMatrices, 0, bones.size * 16)
+        depthShader.setUniformf("u_cell", colossus.cell)
+        if (rockCount > 0) rockMesh.render(depthShader, GL20.GL_TRIANGLES)
+        if (ledgeCount > 0) ledgeMesh.render(depthShader, GL20.GL_TRIANGLES)
+    }
+
+    fun render(camera: Camera, time: Float, sanctuaryX: Float = 0f, sanctuaryZ: Float = 92f, shadow: ShadowMapper? = null) {
         val bones = colossus.skeleton.bones
         for ((i, bone) in bones.withIndex()) System.arraycopy(bone.world.`val`, 0, boneMatrices, i * 16, 16)
 
@@ -223,6 +236,7 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
         shader.setUniformf("u_eyeMid", eyeMid)
         shader.setUniformf("u_chestCore", chestCore)
         shader.setUniformf("u_jawCore", jawCore)
+        shadow?.bindToShader(shader)
         if (rockCount > 0) rockMesh.render(shader, GL20.GL_TRIANGLES)
         if (ledgeCount > 0) ledgeMesh.render(shader, GL20.GL_TRIANGLES)
 
@@ -291,6 +305,7 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
         rockMesh.dispose()
         ledgeMesh.dispose()
         shader.dispose()
+        depthShader.dispose()
         gearMesh.dispose()
         gearShader.dispose()
         eyeQuad.dispose()
@@ -300,6 +315,24 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
     private companion object {
         const val MAX_BONES = 32
         const val FLOATS = 12
+
+        val DEPTH_VERTEX = """
+in vec3 a_position;
+in vec4 a_inst0;
+in vec4 a_inst1;
+in vec4 a_inst2;
+uniform mat4 u_lightProjView;
+uniform mat4 u_bones[$MAX_BONES];
+uniform float u_cell;
+
+void main() {
+    mat4 bone = u_bones[int(a_inst0.w + 0.5)];
+    bool isRock = a_inst1.w > 0.5;
+    float scale = isRock ? u_cell * 1.42 : u_cell * 1.02;
+    vec3 localPos = a_inst0.xyz + a_position * scale;
+    gl_Position = u_lightProjView * (bone * vec4(localPos, 1.0));
+}
+"""
 
         val VERTEX = """
 in vec3 a_position;
@@ -546,6 +579,7 @@ uniform float u_crownExposed;
 out vec4 fragColor;
 
 ${Atmosphere.GLSL_FOG}
+${ShadowMapper.GLSL_SHADOW_SAMPLE}
 
 float hash(float n) { return fract(sin(n * 91.345) * 43758.5453); }
 float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -603,15 +637,16 @@ void main() {
     float diffuse = max(dot(n, u_lightDir), 0.0);
     float macroDiff = max(dot(macroN, u_lightDir), 0.0);
     float litDiff = mix(diffuse, macroDiff, 0.35);
+    float shadow = mix(0.25, 1.0, sampleShadow(v_world, macroN, u_lightDir));
     float sky = 0.5 + 0.5 * n.y;
     float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.6);
 
     vec3 halfVec = normalize(u_lightDir + viewDir);
     float specPow = isBronze ? 28.0 : 20.0;
     float specStr = isBronze ? (0.46 * (1.0 - patinaMask * 0.55)) : (0.15 * (0.4 + 0.6 * grain) + 0.12 * v_ridge);
-    float spec = pow(max(dot(n, halfVec), 0.0), specPow) * specStr;
+    float spec = pow(max(dot(n, halfVec), 0.0), specPow) * specStr * shadow;
 
-    vec3 color = base * (litDiff * vec3(1.12, 0.92, 0.74) * (0.34 + 0.66 * voxelAO) + sky * vec3(0.26, 0.31, 0.39) * voxelAO);
+    vec3 color = base * (litDiff * shadow * vec3(1.16, 0.95, 0.76) * (0.34 + 0.66 * voxelAO) + sky * vec3(0.26, 0.31, 0.39) * voxelAO);
     color += vec3(0.92, 0.74, 0.54) * spec * (0.35 + 0.65 * voxelAO);
     // Clean, subtle dark-dusk grazing rim (never white/frosty silhouette blobs)
     color += vec3(0.14, 0.155, 0.19) * rim * (0.35 + 0.65 * sky) * (0.45 + 0.55 * voxelAO);

@@ -31,6 +31,7 @@ class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
     private val treeMesh = buildGnarledTreeMesh()
 
     private val structShader = shader(STRUCT_VERTEX, STRUCT_FRAGMENT)
+    private val structDepthShader = shader(STRUCT_DEPTH_VERTEX, ShadowMapper.DEPTH_FRAGMENT)
     private val boulderShader = shader(BOULDER_VERTEX, BOULDER_FRAGMENT)
     private val treeShader = shader(TREE_VERTEX, TREE_FRAGMENT)
 
@@ -72,7 +73,15 @@ class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
         )
     }
 
-    fun render(camera: Camera, colossusPos: Vector3, time: Float) {
+    fun renderShadow(shadow: ShadowMapper) {
+        if (boxCount <= 0 && cylCount <= 0) return
+        structDepthShader.bind()
+        structDepthShader.setUniformMatrix("u_lightProjView", shadow.lightProjView)
+        if (boxCount > 0) boxMesh.render(structDepthShader, GL20.GL_TRIANGLES)
+        if (cylCount > 0) cylMesh.render(structDepthShader, GL20.GL_TRIANGLES)
+    }
+
+    fun render(camera: Camera, colossusPos: Vector3, time: Float, shadow: ShadowMapper? = null) {
         val cgx = floor(camera.position.x / WorldProps.CELL_SIZE).toInt()
         val cgz = floor(camera.position.z / WorldProps.CELL_SIZE).toInt()
         if (cgx != lastCellX || cgz != lastCellZ) {
@@ -93,6 +102,7 @@ class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
             structShader.setUniformf("u_lightDir", Atmosphere.lightDir)
             structShader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
             structShader.setUniformf("u_time", time)
+            shadow?.bindToShader(structShader)
             if (boxCount > 0) boxMesh.render(structShader, GL20.GL_TRIANGLES)
             if (cylCount > 0) cylMesh.render(structShader, GL20.GL_TRIANGLES)
         }
@@ -105,6 +115,7 @@ class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
             boulderShader.setUniformf("u_lightDir", Atmosphere.lightDir)
             boulderShader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
             boulderShader.setUniformf("u_time", time)
+            shadow?.bindToShader(boulderShader)
             boulderMesh.render(boulderShader, GL20.GL_TRIANGLES)
         }
 
@@ -170,6 +181,7 @@ class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
         boulderMesh.dispose()
         treeMesh.dispose()
         structShader.dispose()
+        structDepthShader.dispose()
         boulderShader.dispose()
         treeShader.dispose()
     }
@@ -297,6 +309,28 @@ class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
             }
         }
 
+        const val STRUCT_DEPTH_VERTEX = """
+in vec3 a_position;
+in vec4 a_inst0;
+in vec4 a_inst1;
+in vec4 a_inst2;
+uniform mat4 u_lightProjView;
+
+void main() {
+    float yaw = a_inst0.w;
+    float tx = a_inst1.w;
+    float tz = a_inst2.x;
+    float cy = cos(yaw), sy = sin(yaw);
+    float cx = cos(tx), sx = sin(tx);
+    float cz = cos(tz), sz = sin(tz);
+    mat3 rotY = mat3(cy, 0.0, sy, 0.0, 1.0, 0.0, -sy, 0.0, cy);
+    mat3 rotX = mat3(1.0, 0.0, 0.0, 0.0, cx, -sx, 0.0, sx, cx);
+    mat3 rotZ = mat3(cz, -sz, 0.0, sz, cz, 0.0, 0.0, 0.0, 1.0);
+    vec3 world = a_inst0.xyz + (rotY * rotX * rotZ) * (a_position * a_inst1.xyz);
+    gl_Position = u_lightProjView * vec4(world, 1.0);
+}
+"""
+
         val STRUCT_VERTEX = """
 in vec3 a_position;
 in vec3 a_normal;
@@ -356,6 +390,7 @@ out vec4 fragColor;
 
 ${Terrain.GLSL_HEIGHT}
 ${Atmosphere.GLSL_FOG}
+${ShadowMapper.GLSL_SHADOW_SAMPLE}
 
 float hash21(vec2 p) {
     return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -420,12 +455,13 @@ void main() {
     float colShadow = mix(0.45, 1.0, smoothstep(5.0, 20.0, dCol));
 
     float diff = max(dot(n, u_lightDir), 0.0);
+    float shadow = sampleShadow(v_world, n, u_lightDir);
     float sky = 0.5 + 0.5 * n.y;
     float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * 0.18;
     vec3 halfVec = normalize(u_lightDir + viewDir);
-    float spec = pow(max(dot(n, halfVec), 0.0), isBronze ? 22.0 : 10.0) * (isBronze ? 0.36 * (1.0 - patina * 0.55) : 0.04 * stoneGrain);
+    float spec = pow(max(dot(n, halfVec), 0.0), isBronze ? 22.0 : 10.0) * (isBronze ? 0.36 * (1.0 - patina * 0.55) : 0.04 * stoneGrain) * shadow;
 
-    vec3 color = base * (diff * vec3(1.05, 0.90, 0.74) * (0.6 + 0.4 * contactAO) + sky * vec3(0.32, 0.37, 0.44) * contactAO) * colShadow;
+    vec3 color = base * (diff * shadow * vec3(1.10, 0.94, 0.76) * (0.6 + 0.4 * contactAO) + sky * vec3(0.30, 0.36, 0.44) * contactAO) * mix(1.0, colShadow, 0.45);
     color += vec3(0.85, 0.72, 0.56) * spec * contactAO + vec3(0.18, 0.19, 0.21) * rim * contactAO;
 
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
@@ -474,6 +510,7 @@ out vec4 fragColor;
 
 ${Terrain.GLSL_HEIGHT}
 ${Atmosphere.GLSL_FOG}
+${ShadowMapper.GLSL_SHADOW_SAMPLE}
 
 float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 
@@ -511,11 +548,12 @@ void main() {
     float colShadow = mix(0.42, 1.0, smoothstep(5.0, 20.0, dCol));
 
     float diff = max(dot(n, u_lightDir), 0.0);
+    float shadow = sampleShadow(v_world, n, u_lightDir);
     float sky = 0.5 + 0.5 * n.y;
     vec3 viewDir = normalize(u_camPos - v_world);
     float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * 0.18;
 
-    vec3 color = rock * (diff * vec3(1.12, 0.94, 0.76) * (0.6 + 0.4 * contactAO) + sky * vec3(0.36, 0.42, 0.50) * contactAO) * colShadow;
+    vec3 color = rock * (diff * shadow * vec3(1.16, 0.96, 0.76) * (0.6 + 0.4 * contactAO) + sky * vec3(0.34, 0.40, 0.48) * contactAO) * mix(1.0, colShadow, 0.45);
     color += vec3(0.20, 0.21, 0.24) * rim * contactAO;
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);
