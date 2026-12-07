@@ -95,6 +95,7 @@ class AwakeningCinematic(private val audio: AudioDirector) {
 
         player.hasWeapon = false
         player.pullAnim = -1f
+        player.resetResonance()
         player.clearAttachments()
         player.position.set(sanctuary.spawnPos.x, Terrain.height(sanctuary.spawnPos.x, sanctuary.spawnPos.z) + Player.HALF_HEIGHT, sanctuary.spawnPos.z)
         player.velocity.setZero()
@@ -121,6 +122,7 @@ class AwakeningCinematic(private val audio: AudioDirector) {
         platforms.enabled = true
         player.hasWeapon = true
         player.pullAnim = -1f
+        player.resetResonance()
         audio.onMainThemeStart()
     }
 
@@ -163,6 +165,7 @@ class AwakeningCinematic(private val audio: AudioDirector) {
         colossus.walking = false
         platforms.enabled = false
         player.clearAttachments()
+        player.resetResonance()
         colossus.weakPointWorldPos(coreTarget)
         debris.burst(coreTarget, count = 42, baseSpeed = 20f, emberRatio = 0.85f, scaleMul = 1.4f)
         audio.onColossusCollapse()

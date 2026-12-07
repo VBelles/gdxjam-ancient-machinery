@@ -53,6 +53,9 @@ class Player {
         private set
     var nearWeakPoint = false
         private set
+    /** 0..1 directional resonance when facing or moving toward the awakened Colossus from afar. */
+    var colossusResonance = 0f
+        private set
     var hasWeapon = true
     /** -1 = inactive; 0..1 drives the cinematic two-handed Relic Blade pull & heroic overhead raise. */
     var pullAnim = -1f
@@ -146,6 +149,10 @@ class Player {
         facingYaw = yaw
     }
 
+    fun resetResonance() {
+        colossusResonance = 0f
+    }
+
     fun resetInFrontOf(colossus: Colossus) {
         clearAttachments()
         velocity.setZero()
@@ -153,6 +160,7 @@ class Player {
         airTime = 0f
         sprinting = false
         nearWeakPoint = false
+        colossusResonance = 0f
         attackTimer = 0f
         attackCooldown = 0f
         comboWindow = 0f
@@ -290,6 +298,38 @@ class Player {
 
         colossus.weakPointWorldPos(weakPos)
         nearWeakPoint = position.dst2(weakPos) < 4.0f * 4.0f
+
+        // Subtle directional compass resonance: glows & hums softly when facing/moving toward the awakened Colossus.
+        val targetResonance = if (hasWeapon && colossus.isAssembled && state != PlayerState.STANDING) {
+            val dx = colossus.position.x - position.x
+            val dz = colossus.position.z - position.z
+            val horizDist = sqrt(dx * dx + dz * dz)
+            val distFactor = smoothstep(22f, 44f, horizDist)
+            if (distFactor > 0.001f && horizDist > 1e-3f) {
+                val invDist = 1f / horizDist
+                val tx = dx * invDist
+                val tz = dz * invDist
+                val facingDot = sin(facingYaw) * tx + cos(facingYaw) * tz
+                val faceAlign = smoothstep(0.45f, 0.96f, facingDot)
+                val horizSpeed = sqrt(velocity.x * velocity.x + velocity.z * velocity.z)
+                val velToward = velocity.x * tx + velocity.z * tz
+                val moveFactor = (velToward / (RUN_SPEED * 0.55f)).coerceIn(0f, 1f)
+                val headingSignal = faceAlign * (0.38f + 0.62f * moveFactor)
+                val moveSignal = if (horizSpeed > 0.5f) {
+                    smoothstep(0.45f, 0.94f, velToward / horizSpeed) * moveFactor
+                } else {
+                    0f
+                }
+                max(headingSignal, moveSignal * 0.92f) * distFactor
+            } else {
+                0f
+            }
+        } else {
+            0f
+        }
+        val resRate = if (targetResonance > colossusResonance) 3.4f else 2.6f
+        colossusResonance += (targetResonance - colossusResonance) * min(1f, resRate * dt)
+        if (colossusResonance < 0.002f && targetResonance == 0f) colossusResonance = 0f
     }
 
     private fun updateFree(
@@ -746,6 +786,11 @@ class Player {
         camRight.set(-camFwd.z, 0f, camFwd.x)
         out.set(camRight).scl(input.moveX).mulAdd(camFwd, input.moveY)
         if (out.len2() > 1f) out.nor()
+    }
+
+    private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
     }
 
     private fun approach(current: Float, target: Float, maxDelta: Float): Float = when {

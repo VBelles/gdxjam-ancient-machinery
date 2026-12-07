@@ -31,8 +31,10 @@ class AudioDirector : Disposable {
     // Continuous environmental ambient beds
     private var ambDesertWind: Music? = null
     private var ambBeamHum: Music? = null
+    private var ambSwordGlow: Music? = null
     private var windVol = 0.16f
     private var beamHumVol = 0f
+    private var swordGlowVol = 0f
 
     private var activeMusic: Music? = null
     private var fadingMusic: Music? = null
@@ -87,6 +89,7 @@ class AudioDirector : Disposable {
 
         ambDesertWind = loadMusic("audio/amb_desert_wind.mp3", looping = true)?.also { safePlay(it) }
         ambBeamHum = loadMusic("audio/amb_beam_hum.mp3", looping = true)?.also { safePlay(it) }
+        ambSwordGlow = loadMusic("audio/amb_sword_glow.mp3", looping = true)?.also { safePlay(it) }
 
         sfxPylonTurn = loadSound("audio/pylon_turn.wav")
         sfxGearCrank = loadSound("audio/gear_crank.wav")
@@ -124,7 +127,7 @@ class AudioDirector : Disposable {
         sfxPlayerMantle = loadSound("audio/player_mantle.wav")
         sfxPlayerHurt = loadSound("audio/player_hurt.wav")
 
-        Gdx.app?.log("audio", "Loaded CC0 audio bank (3 music, 2 ambient beds, 32 sfx)")
+        Gdx.app?.log("audio", "Loaded CC0 audio bank (3 music, 3 ambient beds, 32 sfx)")
     }
 
     /** Call on first user click/key so browsers unlock WebAudio playback cleanly. */
@@ -135,6 +138,7 @@ class AudioDirector : Disposable {
         }
         ambDesertWind?.let { if (!it.isPlaying) { it.volume = windVol; safePlay(it) } }
         ambBeamHum?.let { if (!it.isPlaying) { it.volume = beamHumVol; safePlay(it) } }
+        ambSwordGlow?.let { if (!it.isPlaying) { it.volume = swordGlowVol; safePlay(it) } }
     }
 
     fun toggleMusicMute(): Boolean {
@@ -156,16 +160,24 @@ class AudioDirector : Disposable {
             fadingMusic?.volume = 0f
             ambDesertWind?.volume = 0f
             ambBeamHum?.volume = 0f
+            ambSwordGlow?.volume = 0f
         } else {
             activeMusic?.volume = if (musicMuted) 0f else activeVol
             ambDesertWind?.volume = windVol
             ambBeamHum?.volume = beamHumVol
+            ambSwordGlow?.volume = swordGlowVol
             ensurePlaybackUnlocked()
         }
         return muted
     }
 
-    fun update(dt: Float, altitudeAboveGround: Float = 0f, beamProximity: Float = 0f, beamsActive: Boolean = false) {
+    fun update(
+        dt: Float,
+        altitudeAboveGround: Float = 0f,
+        beamProximity: Float = 0f,
+        beamsActive: Boolean = false,
+        swordGlow: Float = 0f,
+    ) {
         val fadeRate = 0.75f * dt
         val musicSilent = muted || musicMuted
         val fm = fadingMusic
@@ -198,6 +210,11 @@ class AudioDirector : Disposable {
         val targetHum = if (beamsActive) beamProximity.coerceIn(0f, 1f) * 0.42f else 0f
         beamHumVol += (targetHum - beamHumVol) * min(1f, dt * 4.0f)
         ambBeamHum?.volume = if (muted) 0f else beamHumVol
+
+        // Subtle resonant sword glow hum when facing or heading toward the awakened Colossus
+        val targetSwordGlow = swordGlow.coerceIn(0f, 1f) * 0.30f
+        swordGlowVol += (targetSwordGlow - swordGlowVol) * min(1f, dt * 3.2f)
+        ambSwordGlow?.volume = if (muted) 0f else swordGlowVol
     }
 
     private fun switchMusic(trackName: String, next: Music?, volume: Float, restart: Boolean = false) {
@@ -445,6 +462,7 @@ class AudioDirector : Disposable {
         musicColossus?.dispose()
         ambDesertWind?.dispose()
         ambBeamHum?.dispose()
+        ambSwordGlow?.dispose()
         sfxPylonTurn?.dispose()
         sfxGearCrank?.dispose()
         sfxGearAligned?.dispose()

@@ -380,7 +380,14 @@ class AncientMachinery : ApplicationAdapter() {
         val altAboveGround = max(0f, player.position.y - Terrain.height(player.position.x, player.position.z))
         val closestBeamDist = sanctuary.distanceToClosestBeam(player.position)
         val beamProx = (1f - closestBeamDist / 18f).coerceIn(0f, 1f)
-        audioDirector.update(dt, altAboveGround, beamProx, beamsActive = cinematic.isDormant && !sanctuary.bladePulled)
+        val swordGlow = if (cinematic.isAwakened && !colossus.isDead) player.colossusResonance else 0f
+        audioDirector.update(
+            dt,
+            altAboveGround,
+            beamProx,
+            beamsActive = cinematic.isDormant && !sanctuary.bladePulled,
+            swordGlow = swordGlow,
+        )
 
         // Update world systems before player so floating platforms & colossus bones have zero lag.
         sanctuary.update(dt, time, player.position, player.facingYaw)
@@ -821,6 +828,7 @@ class AncientMachinery : ApplicationAdapter() {
             append("\"attachedPlatform\":${player.attachedPlatform?.tier ?: -1},")
             append("\"surface\":\"$mat\",")
             append("\"nearWeakPoint\":${player.nearWeakPoint},")
+            append("\"colossusResonance\":${f(player.colossusResonance)},")
             append("\"attacking\":${player.isAttacking}")
             append("},")
             append("\"combat\":{")

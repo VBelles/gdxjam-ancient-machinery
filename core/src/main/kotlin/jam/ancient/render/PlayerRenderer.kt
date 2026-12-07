@@ -29,10 +29,12 @@ class PlayerRenderer : Disposable {
     private val robe = buildDrapedRobeMesh()
     private val blade = buildAncientBladeMesh()
     private val slashArc = buildSlashArcMesh()
+    private val bladeGlowQuad = quadMesh()
     private val sphere = sphereMesh(10, 14)
     private val limbCapsule = capsuleMesh(10, 4)
     private val bodyShader = shader(BODY_VERTEX, BODY_FRAGMENT)
     private val slashShader = shader(SLASH_VERTEX, SLASH_FRAGMENT)
+    private val bladeGlowShader = shader(BLADE_GLOW_VERTEX, BLADE_GLOW_FRAGMENT)
 
     private val cloak = CloakPhysics()
     private val cloakMesh = buildCloakMesh()
@@ -41,6 +43,13 @@ class PlayerRenderer : Disposable {
 
     private val bodyTransform = Matrix4()
     private val partTransform = Matrix4()
+    private val bladeTransform = Matrix4()
+    private val bladeBase = Vector3()
+    private val bladeTip = Vector3()
+    private val bladeMid = Vector3()
+    private val bladeAxis = Vector3()
+    private val bladeSide = Vector3()
+    private val bladeView = Vector3()
 
     fun resetCloak(player: Player) {
         buildBodyMatrix(player)
@@ -64,6 +73,8 @@ class PlayerRenderer : Disposable {
         bodyShader.setUniformf("u_lightDir", Atmosphere.lightDir)
         bodyShader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
         bodyShader.setUniformf("u_time", time)
+        bodyShader.setUniformf("u_emissive", 0f)
+        bodyShader.setUniformf("u_emissiveColor", 1.24f, 0.68f, 0.22f)
 
         val swing = sin(player.animPhase) * 0.62f * player.moveRatio
         val airborne = player.state == PlayerState.FREE && (player.velocity.y > 1.5f || player.airTime > 0.12f)
@@ -145,7 +156,12 @@ class PlayerRenderer : Disposable {
         cloakMesh.render(cloakShader, GL20.GL_TRIANGLES)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
 
-        // 3. Additive luminous Ocarina-style sword slash arc trail during active swings!
+        // 3. Soft additive compass glow hugging the Relic Blade when heading toward the Colossus
+        if (player.hasWeapon && player.pullAnim < 0.70f && player.colossusResonance > 0.01f) {
+            renderBladeGlow(camera, player, time)
+        }
+
+        // 4. Additive luminous Ocarina-style sword slash arc trail during active swings!
         if (player.hasWeapon && player.isAttacking) {
             renderSlashArc(camera, player, bob)
         }
@@ -160,6 +176,7 @@ class PlayerRenderer : Disposable {
             partTransform.set(bodyTransform)
                 .translate(0f, 0.72f + ease * 0.36f, 0.36f - ease * 0.14f)
                 .rotateRad(Vector3.X, MathUtils.lerp(0.25f, -0.08f, ease))
+            bladeTransform.set(partTransform)
             bodyShader.setUniformMatrix("u_model", partTransform)
             // Blazing forged-gold & ember glow as the blade awakens in the rogue's hands!
             bodyShader.setUniformf("u_color", 1.85f, 0.92f, 0.42f)
@@ -201,10 +218,55 @@ class PlayerRenderer : Disposable {
                 .rotateRad(Vector3.X, 0.92f)
                 .rotateRad(Vector3.Z, -0.18f)
         }
+        bladeTransform.set(partTransform)
+        val res = player.colossusResonance
         bodyShader.setUniformMatrix("u_model", partTransform)
-        // Gleaming antique bronze-steel with warm golden sheen
-        bodyShader.setUniformf("u_color", 0.62f, 0.50f, 0.36f)
+        // Gleaming antique bronze-steel that warms into a soft golden-amber glow when heading toward the Colossus!
+        bodyShader.setUniformf(
+            "u_color",
+            MathUtils.lerp(0.62f, 0.96f, res),
+            MathUtils.lerp(0.50f, 0.66f, res),
+            MathUtils.lerp(0.36f, 0.28f, res),
+        )
+        bodyShader.setUniformf("u_emissive", res * 0.72f)
         blade.render(bodyShader, GL20.GL_TRIANGLES)
+        bodyShader.setUniformf("u_emissive", 0f)
+    }
+
+    private fun renderBladeGlow(camera: Camera, player: Player, time: Float) {
+        val res = player.colossusResonance
+        bladeBase.set(0f, 0.04f, 0f).mul(bladeTransform)
+        bladeTip.set(0f, 1.76f, 0f).mul(bladeTransform)
+        bladeMid.set(bladeBase).add(bladeTip).scl(0.5f)
+        bladeAxis.set(bladeTip).sub(bladeBase)
+        if (bladeAxis.len2() < 1e-4f) return
+        bladeAxis.nor()
+        bladeView.set(bladeMid).sub(camera.position)
+        bladeSide.set(bladeAxis).crs(bladeView)
+        if (bladeSide.len2() < 1e-5f) {
+            bladeSide.set(camera.direction).crs(camera.up)
+        }
+        bladeSide.nor()
+
+        Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
+        Gdx.gl.glDepthMask(false)
+        Gdx.gl.glDisable(GL20.GL_CULL_FACE)
+        Gdx.gl.glEnable(GL20.GL_BLEND)
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE)
+
+        bladeGlowShader.bind()
+        bladeGlowShader.setUniformMatrix("u_projView", camera.combined)
+        bladeGlowShader.setUniformf("u_base", bladeBase)
+        bladeGlowShader.setUniformf("u_tip", bladeTip)
+        bladeGlowShader.setUniformf("u_side", bladeSide)
+        bladeGlowShader.setUniformf("u_halfWidth", 0.18f + 0.14f * res)
+        bladeGlowShader.setUniformf("u_time", time)
+        bladeGlowShader.setUniformf("u_intensity", res * 0.48f)
+        bladeGlowQuad.render(bladeGlowShader, GL20.GL_TRIANGLES)
+
+        Gdx.gl.glDisable(GL20.GL_BLEND)
+        Gdx.gl.glDepthMask(true)
+        Gdx.gl.glEnable(GL20.GL_CULL_FACE)
     }
 
     private fun renderSlashArc(camera: Camera, player: Player, bob: Float) {
@@ -296,10 +358,12 @@ class PlayerRenderer : Disposable {
         robe.dispose()
         blade.dispose()
         slashArc.dispose()
+        bladeGlowQuad.dispose()
         sphere.dispose()
         limbCapsule.dispose()
         bodyShader.dispose()
         slashShader.dispose()
+        bladeGlowShader.dispose()
         cloakMesh.dispose()
         cloakShader.dispose()
     }
@@ -670,6 +734,44 @@ void main() {
             }
         }
 
+        val BLADE_GLOW_VERTEX = """
+in vec3 a_position;
+uniform mat4 u_projView;
+uniform vec3 u_base;
+uniform vec3 u_tip;
+uniform vec3 u_side;
+uniform float u_halfWidth;
+out vec2 v_uv;
+
+void main() {
+    float v = a_position.y + 0.5;
+    float u = a_position.x * 2.0;
+    vec3 spine = mix(u_base, u_tip, v);
+    vec3 world = spine + u_side * (u * u_halfWidth);
+    v_uv = vec2(u, v);
+    gl_Position = u_projView * vec4(world, 1.0);
+}
+"""
+
+        val BLADE_GLOW_FRAGMENT = """
+in vec2 v_uv;
+uniform float u_time;
+uniform float u_intensity;
+out vec4 fragColor;
+
+void main() {
+    float across = abs(v_uv.x);
+    float along = smoothstep(0.0, 0.20, v_uv.y) * smoothstep(1.0, 0.68, v_uv.y);
+    float core = exp(-across * across * 18.0);
+    float halo = exp(-across * across * 4.2) * 0.55;
+    float shimmer = 0.86 + 0.14 * sin(v_uv.y * 9.0 - u_time * 4.4);
+    float a = (core * 0.62 + halo * 0.45) * along * shimmer * u_intensity;
+    if (a < 0.005) discard;
+    vec3 col = mix(vec3(1.05, 0.42, 0.10), vec3(1.38, 0.96, 0.48), clamp(core * 1.15, 0.0, 1.0));
+    fragColor = vec4(col, clamp(a, 0.0, 0.85));
+}
+"""
+
         val BODY_VERTEX = """
 in vec3 a_position;
 in vec3 a_normal;
@@ -677,10 +779,12 @@ uniform mat4 u_projView;
 uniform mat4 u_model;
 out vec3 v_normal;
 out vec3 v_world;
+out float v_localY;
 void main() {
     vec4 world = u_model * vec4(a_position, 1.0);
     v_normal = normalize(mat3(u_model) * a_normal);
     v_world = world.xyz;
+    v_localY = a_position.y;
     gl_Position = u_projView * world;
 }
 """
@@ -688,11 +792,14 @@ void main() {
         val BODY_FRAGMENT = """
 in vec3 v_normal;
 in vec3 v_world;
+in float v_localY;
 uniform vec3 u_camPos;
 uniform vec3 u_lightDir;
 uniform vec3 u_fog;
 uniform vec3 u_color;
 uniform float u_time;
+uniform float u_emissive;
+uniform vec3 u_emissiveColor;
 out vec4 fragColor;
 
 ${Atmosphere.GLSL_FOG}
@@ -705,6 +812,12 @@ void main() {
     float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.6);
     vec3 color = u_color * (diff * vec3(1.05, 0.90, 0.74) + sky * vec3(0.36, 0.42, 0.50));
     color += vec3(0.22, 0.22, 0.25) * rim * step(0.05, dot(u_color, vec3(1.0)));
+    if (u_emissive > 0.001) {
+        float bladeMask = smoothstep(-0.02, 0.24, v_localY);
+        float pulse = 0.86 + 0.14 * sin(u_time * 4.2 - v_localY * 2.4);
+        float glow = u_emissive * bladeMask * pulse;
+        color = mix(color, u_emissiveColor * (0.85 + 0.35 * rim), clamp(glow, 0.0, 1.0));
+    }
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 0.9);
     fragColor = vec4(color, 1.0);
 }
