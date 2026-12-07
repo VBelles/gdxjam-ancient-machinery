@@ -144,6 +144,7 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
             near = 0.45f
             far = 340f
         }
+        touch?.updateLayout()
         spawnColossus(seed)
         snapCameraToTarget()
 
@@ -318,6 +319,7 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
             skipCinematic()
             return
         }
+        touch.updateLayout()
         if (cinematic.isDefeated) {
             val r = hudRenderer.restartButtonRect(touch.screenW)
             if (touch.hitsRect(screenX, screenY, r[0], r[1], r[2], r[3])) {
@@ -449,6 +451,7 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
         camera.viewportWidth = width.toFloat()
         camera.viewportHeight = height.toFloat()
         camera.update()
+        touch?.updateLayout()
     }
 
     override fun render() {

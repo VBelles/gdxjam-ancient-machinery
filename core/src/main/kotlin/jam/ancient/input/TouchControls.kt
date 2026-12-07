@@ -13,7 +13,9 @@ import kotlin.math.sqrt
  * Everything lives in the same 720-high virtual space the HUD uses, so layout and drawing agree.
  */
 class TouchControls {
-    class Stick(val homeX: () -> Float, val homeY: () -> Float) {
+    class Stick {
+        var homeX = 0f
+        var homeY = 0f
         var active = false
         var pointer = -1
         var baseX = 0f
@@ -27,21 +29,24 @@ class TouchControls {
 
         val magnitude: Float get() = min(1f, sqrt(valueX * valueX + valueY * valueY))
 
-        fun drawBaseX() = if (active) baseX else homeX()
-        fun drawBaseY() = if (active) baseY else homeY()
-        fun drawKnobX() = if (active) knobX else homeX()
-        fun drawKnobY() = if (active) knobY else homeY()
+        fun drawBaseX() = if (active) baseX else homeX
+        fun drawBaseY() = if (active) baseY else homeY
+        fun drawKnobX() = if (active) knobX else homeX
+        fun drawKnobY() = if (active) knobY else homeY
     }
 
-    class Button(val label: String, val x: () -> Float, val y: () -> Float, val radius: Float) {
+    class Button(val label: String) {
+        var x = 0f
+        var y = 0f
+        var radius = 50f
         var pointer = -1
         val pressed: Boolean get() = pointer >= 0
         internal var justPressed = false
 
         fun hit(px: Float, py: Float): Boolean {
-            val dx = px - x()
-            val dy = py - y()
-            val r = radius * 1.2f
+            val dx = px - x
+            val dy = py - y
+            val r = radius * 1.18f
             return dx * dx + dy * dy <= r * r
         }
     }
@@ -50,12 +55,25 @@ class TouchControls {
         private set
     val screenH = 720f
 
-    val move = Stick({ 150f }, { 160f })
-    val look = Stick({ screenW - 400f }, { 190f })
+    var uiUnit = 720f
+        private set
+    var stickRadius = 90f
+        private set
+    var knobRadius = 39.6f
+        private set
+    var borderWidth = 6.1f
+        private set
+    var marginX = 64f
+        private set
+    var marginY = 61.2f
+        private set
 
-    val attack = Button("ATTACK", { screenW - 120f }, { 120f }, 54f)
-    val jump = Button("JUMP", { screenW - 248f }, { 78f }, 42f)
-    val interact = Button("E", { screenW - 112f }, { 262f }, 40f)
+    val move = Stick()
+    val look = Stick()
+
+    val attack = Button("ATTACK")
+    val jump = Button("JUMP")
+    val interact = Button("E")
     val buttons = listOf(attack, jump, interact)
 
     /** Set by the game each frame so the HUD can highlight relevant buttons. */
@@ -63,10 +81,50 @@ class TouchControls {
     var attackAvailable = false
     var attackUrgent = false
 
+    init {
+        computeLayout(1280f, 720f)
+    }
+
+    private fun computeLayout(w: Float, h: Float) {
+        screenW = w
+        uiUnit = min(h, w * 0.62f)
+        marginX = max(w * 0.05f, uiUnit * 0.075f)
+        marginY = h * 0.085f
+        stickRadius = uiUnit * 0.125f
+        knobRadius = stickRadius * 0.44f
+        borderWidth = uiUnit * 0.0085f
+
+        val attackR = uiUnit * 0.092f
+        val jumpR = uiUnit * 0.076f
+        val interactR = uiUnit * 0.072f
+        val btnGap = uiUnit * 0.032f
+
+        move.homeX = marginX + stickRadius
+        move.homeY = marginY + stickRadius * 1.15f
+
+        attack.radius = attackR
+        attack.x = w - marginX - attackR * 1.05f
+        attack.y = marginY + attackR * 1.35f
+
+        jump.radius = jumpR
+        val dj = attackR + jumpR + btnGap
+        jump.x = attack.x - dj * 0.985f
+        jump.y = attack.y - dj * 0.174f
+
+        interact.radius = interactR
+        val di = attackR + interactR + btnGap
+        interact.x = attack.x - di * 0.242f
+        interact.y = attack.y + di * 0.970f
+
+        look.homeX = (jump.x - jump.radius) - stickRadius - uiUnit * 0.045f
+        look.homeY = marginY + stickRadius * 1.25f
+    }
+
     fun updateLayout() {
         val bw = Gdx.graphics.backBufferWidth.coerceAtLeast(1)
         val bh = Gdx.graphics.backBufferHeight.coerceAtLeast(1)
-        screenW = screenH * (bw.toFloat() / bh.toFloat())
+        val w = screenH * (bw.toFloat() / bh.toFloat())
+        computeLayout(w, screenH)
     }
 
     private fun toVirtualX(x: Int): Float = x.toFloat() / Gdx.graphics.width.coerceAtLeast(1) * screenW
@@ -96,8 +154,13 @@ class TouchControls {
         if (stick.active) return
         stick.active = true
         stick.pointer = pointer
-        stick.baseX = vx.coerceIn(STICK_RADIUS + 12f, screenW - STICK_RADIUS - 12f)
-        stick.baseY = vy.coerceIn(STICK_RADIUS + 12f, screenH - STICK_RADIUS - 12f)
+        val pad = stickRadius + 12f
+        val minX = min(pad, screenW * 0.5f)
+        val maxX = max(minX, screenW - pad)
+        val minY = min(pad, screenH * 0.5f)
+        val maxY = max(minY, screenH - pad)
+        stick.baseX = vx.coerceIn(minX, maxX)
+        stick.baseY = vy.coerceIn(minY, maxY)
         updateStick(stick, vx, vy)
     }
 
@@ -147,14 +210,14 @@ class TouchControls {
         var dx = vx - stick.baseX
         var dy = vy - stick.baseY
         val len = sqrt(dx * dx + dy * dy)
-        if (len > STICK_RADIUS) {
-            dx *= STICK_RADIUS / len
-            dy *= STICK_RADIUS / len
+        if (len > stickRadius) {
+            dx *= stickRadius / len
+            dy *= stickRadius / len
         }
         stick.knobX = stick.baseX + dx
         stick.knobY = stick.baseY + dy
-        val nx = dx / STICK_RADIUS
-        val ny = dy / STICK_RADIUS
+        val nx = dx / stickRadius
+        val ny = dy / stickRadius
         val mag = sqrt(nx * nx + ny * ny)
         if (mag < DEAD_ZONE) {
             stick.valueX = 0f
@@ -175,8 +238,6 @@ class TouchControls {
     }
 
     companion object {
-        const val STICK_RADIUS = 76f
-        const val KNOB_RADIUS = 32f
         const val SPRINT_THRESHOLD = 0.92f
         private const val DEAD_ZONE = 0.12f
         private const val LOOK_YAW_SPEED = 2.8f

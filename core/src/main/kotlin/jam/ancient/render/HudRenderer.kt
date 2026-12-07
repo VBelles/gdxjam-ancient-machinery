@@ -49,6 +49,8 @@ class HudRenderer : Disposable {
     private val lmbTex: Texture
     private val rmbTex: Texture
     private val lockTex: Texture
+    private val swordTex: Texture
+    private val jumpTex: Texture
 
     private val proj = Vector3()
     private val worldTmp = Vector3()
@@ -61,6 +63,8 @@ class HudRenderer : Disposable {
         lmbTex = buildMouseIcon(leftHighlighted = true)
         rmbTex = buildMouseIcon(leftHighlighted = false)
         lockTex = buildLockIcon()
+        swordTex = buildSwordIcon()
+        jumpTex = buildJumpIcon()
     }
 
     fun render(
@@ -89,8 +93,11 @@ class HudRenderer : Disposable {
         if (cinematic.isPlaying) {
             // Subtle bottom-right skip pill during the cinematic
             if (touch != null) {
-                val kw = measureText(TAP_TO_SKIP, 1.45f) + 16f
-                drawKeycap(screenW - kw - 24f, 24f, kw, 26f, TAP_TO_SKIP, highlight = false, alpha = 0.72f)
+                val kw = measureText(TAP_TO_SKIP, 2.0f) + 28f
+                drawKeycap(
+                    screenW - kw - 28f, 24f, kw, 42f, TAP_TO_SKIP,
+                    highlight = false, alpha = 0.82f, borderPx = 2.5f, textScale = 2.0f,
+                )
             } else {
                 drawPillWithKey(screenW - 156f, 24f, "SPACE", "SKIP", highlight = false, alpha = 0.72f)
             }
@@ -112,7 +119,7 @@ class HudRenderer : Disposable {
 
             // 3. Colossus 3-Island Seal Progress / Crown Strike HUD / defeat banner
             if (cinematic.isAwakened && !colossus.isDead) {
-                renderColossusHud(arena, colossus, player, time)
+                renderColossusHud(arena, colossus, player, time, touch != null)
             } else if (cinematic.isDefeated) {
                 renderDefeatBanner(touch != null)
             }
@@ -306,7 +313,7 @@ class HudRenderer : Disposable {
         )
     }
 
-    private fun renderColossusHud(arena: ColossusArena, colossus: Colossus, player: Player, time: Float) {
+    private fun renderColossusHud(arena: ColossusArena, colossus: Colossus, player: Player, time: Float, touchMode: Boolean) {
         val pipW = 36f
         val coreW = 20f
         val gap = 8f
@@ -357,8 +364,8 @@ class HudRenderer : Disposable {
             }
         }
 
-        // Pulsing wordless LMB icon when standing on the exposed head weak point
-        if (player.nearWeakPoint) {
+        // Pulsing wordless LMB icon when standing on the exposed head weak point (desktop only; touch pulses Attack)
+        if (!touchMode && player.nearWeakPoint) {
             val lmbPulse = 0.72f + 0.28f * sin(time * 8f)
             val mx = screenW * 0.5f - 15f
             val my = y - 52f
@@ -371,7 +378,10 @@ class HudRenderer : Disposable {
         // Subtle top-center keycap hint to restart after collapse
         if (touchMode) {
             val w = restartButtonWidth()
-            drawKeycap(screenW * 0.5f - w * 0.5f, screenH - RESTART_BUTTON_TOP, w, RESTART_BUTTON_H, RESTART_LABEL, highlight = true, alpha = 0.85f)
+            drawKeycap(
+                screenW * 0.5f - w * 0.5f, screenH - RESTART_BUTTON_TOP, w, RESTART_BUTTON_H,
+                RESTART_LABEL, highlight = true, alpha = 0.90f, borderPx = 2.5f, textScale = 2.1f,
+            )
             return
         }
         val px = screenW * 0.5f - 14f
@@ -380,57 +390,102 @@ class HudRenderer : Disposable {
     }
 
     private fun renderTouchControls(touch: TouchControls, time: Float) {
+        touch.updateLayout()
+        val bw = touch.borderWidth
+
         for (stick in arrayOf(touch.move, touch.look)) {
-            val baseA = if (stick.active) 0.55f else 0.28f
+            val bx = stick.drawBaseX()
+            val by = stick.drawBaseY()
+            val baseA = if (stick.active) 0.90f else 0.62f
+            val fillA = if (stick.active) 0.56f else 0.42f
+            val sprinting = stick === touch.move && stick.active && stick.magnitude >= TouchControls.SPRINT_THRESHOLD
+            val rimR = if (sprinting) 1.0f else 0.80f
+            val rimG = if (sprinting) 0.80f else 0.58f
+            val rimB = if (sprinting) 0.34f else 0.30f
+            val rimA = if (sprinting) 0.98f else baseA
+
             drawCircle(
-                stick.drawBaseX(), stick.drawBaseY(), TouchControls.STICK_RADIUS,
-                0.06f, 0.06f, 0.07f, baseA * 0.55f,
-                0.68f, 0.52f, 0.30f, baseA,
-                2f,
+                bx, by, touch.stickRadius,
+                0.06f, 0.06f, 0.08f, fillA,
+                rimR, rimG, rimB, rimA,
+                bw,
             )
-            val knobA = if (stick.active) 0.90f else 0.45f
+
+            // 4 subtle cardinal direction pips so the analog pad reads clearly at rest
+            val pipOff = touch.stickRadius * 0.76f
+            val pipR = bw * 0.60f
+            val pipA = baseA * 0.65f
+            drawCircle(bx, by + pipOff, pipR, 0.80f, 0.60f, 0.34f, pipA, 0.80f, 0.60f, 0.34f, pipA, 0f)
+            drawCircle(bx, by - pipOff, pipR, 0.80f, 0.60f, 0.34f, pipA, 0.80f, 0.60f, 0.34f, pipA, 0f)
+            drawCircle(bx - pipOff, by, pipR, 0.80f, 0.60f, 0.34f, pipA, 0.80f, 0.60f, 0.34f, pipA, 0f)
+            drawCircle(bx + pipOff, by, pipR, 0.80f, 0.60f, 0.34f, pipA, 0.80f, 0.60f, 0.34f, pipA, 0f)
+
+            val kx = stick.drawKnobX()
+            val ky = stick.drawKnobY()
+            val knobA = if (stick.active) 0.98f else 0.82f
             drawCircle(
-                stick.drawKnobX(), stick.drawKnobY(), TouchControls.KNOB_RADIUS,
-                0.22f, 0.15f, 0.09f, knobA * 0.85f,
-                1.0f, 0.78f, 0.42f, knobA,
-                2f,
+                kx, ky, touch.knobRadius,
+                0.24f, 0.17f, 0.11f, knobA * 0.92f,
+                1.0f, 0.80f, 0.44f, knobA,
+                bw * 0.90f,
+            )
+            drawCircle(
+                kx, ky, touch.knobRadius * 0.38f,
+                0.96f, 0.72f, 0.36f, knobA * 0.55f,
+                1.0f, 0.86f, 0.56f, knobA * 0.80f,
+                bw * 0.35f,
             )
         }
 
         val pulse = 0.75f + 0.25f * sin(time * 6f)
         for (b in touch.buttons) {
-            val enabled = when (b) {
-                touch.attack -> touch.attackAvailable
-                else -> true
-            }
-            val glow = when (b) {
-                touch.interact -> touch.interactAvailable
-                touch.attack -> touch.attackUrgent
+            val enabled = if (b === touch.attack) touch.attackAvailable else true
+            val glow = when {
+                b === touch.interact -> touch.interactAvailable
+                b === touch.attack -> touch.attackUrgent
                 else -> false
             }
             val alpha = when {
-                b.pressed -> 0.95f
-                glow -> 0.88f
-                enabled -> 0.62f
-                else -> 0.28f
+                b.pressed -> 0.98f
+                glow -> 0.96f
+                enabled -> 0.84f
+                else -> 0.38f
             }
+            val r = if (b.pressed) b.radius * 0.94f else b.radius
             val fillR = if (b.pressed || glow) 0.36f else 0.08f
             val fillG = if (b.pressed || glow) 0.19f else 0.08f
-            val fillB = if (b.pressed || glow) 0.07f else 0.09f
-            val bdG = if (glow) 0.72f * pulse else 0.50f
+            val fillB = if (b.pressed || glow) 0.07f else 0.10f
+            val bdG = if (glow) 0.74f * pulse else 0.56f
             drawCircle(
-                b.x(), b.y(), b.radius,
-                fillR, fillG, fillB, alpha * 0.80f,
+                b.x, b.y, r,
+                fillR, fillG, fillB, alpha * 0.86f,
                 1.0f, bdG, 0.26f, alpha,
-                2.5f,
+                bw,
             )
-            val scale = if (b.label.length > 2) 1.6f else 3f
-            val tw = measureText(b.label, scale)
-            drawText(b.label, b.x() - tw * 0.5f, b.y() - 3.5f * scale, scale, 1.0f, 0.93f, 0.82f, alpha)
+            when (b) {
+                touch.attack -> {
+                    val sz = r * 1.18f
+                    drawIcon(swordTex, b.x - sz * 0.5f + 2f, b.y - sz * 0.5f - 2f, sz, sz, 0f, 0f, 0f, alpha * 0.65f)
+                    drawIcon(swordTex, b.x - sz * 0.5f, b.y - sz * 0.5f, sz, sz, 1.0f, 0.94f, 0.82f, alpha)
+                }
+                touch.jump -> {
+                    val sz = r * 1.12f
+                    drawIcon(jumpTex, b.x - sz * 0.5f + 2f, b.y - sz * 0.5f - 2f, sz, sz, 0f, 0f, 0f, alpha * 0.65f)
+                    drawIcon(jumpTex, b.x - sz * 0.5f, b.y - sz * 0.5f, sz, sz, 1.0f, 0.94f, 0.82f, alpha)
+                }
+                else -> {
+                    val scale = r / 11.5f
+                    val tw = measureText(b.label, scale)
+                    val tx = b.x - tw * 0.5f
+                    val ty = b.y - 3.5f * scale
+                    drawText(b.label, tx + 2f, ty - 2f, scale, 0f, 0f, 0f, alpha * 0.65f)
+                    drawText(b.label, tx, ty, scale, 1.0f, 0.94f, 0.82f, alpha)
+                }
+            }
         }
     }
 
-    private fun restartButtonWidth(): Float = measureText(RESTART_LABEL, 1.45f) + 24f
+    private fun restartButtonWidth(): Float = measureText(RESTART_LABEL, 2.1f) + 32f
 
     /** Restart button rect in HUD space, shown on touch devices after the colossus falls. */
     fun restartButtonRect(screenW: Float): FloatArray {
@@ -461,6 +516,7 @@ class HudRenderer : Disposable {
     private fun drawKeycap(
         x: Float, y: Float, w: Float, h: Float,
         label: String, highlight: Boolean, highlightPulse: Float = 1f, alpha: Float = 0.92f,
+        borderPx: Float = 1.5f, textScale: Float? = null,
     ) {
         val bgR = if (highlight) 0.34f * highlightPulse else 0.08f
         val bgG = if (highlight) 0.18f * highlightPulse else 0.08f
@@ -468,8 +524,8 @@ class HudRenderer : Disposable {
         val bdR = if (highlight) 1.0f else 0.56f
         val bdG = if (highlight) 0.70f else 0.42f
         val bdB = if (highlight) 0.26f else 0.26f
-        drawPanel(x, y, w, h, bgR, bgG, bgB, alpha * 0.85f, bdR, bdG, bdB, alpha)
-        val scale = if (label.length > 2) 1.45f else 1.8f
+        drawPanel(x, y, w, h, bgR, bgG, bgB, alpha * 0.85f, bdR, bdG, bdB, alpha, borderPx)
+        val scale = textScale ?: if (label.length > 2) 1.45f else 1.8f
         val tw = measureText(label, scale)
         val th = 7f * scale
         drawText(label, x + (w - tw) * 0.5f, y + (h - th) * 0.5f + 0.5f, scale, 0.98f, 0.93f, 0.82f, alpha)
@@ -485,13 +541,14 @@ class HudRenderer : Disposable {
         x: Float, y: Float, w: Float, h: Float,
         r: Float, g: Float, b: Float, a: Float,
         br: Float, bg: Float, bb: Float, ba: Float,
+        borderPx: Float = 1.5f,
     ) {
         rectShader.bind()
         rectShader.setUniformf("u_screen", screenW, screenH)
         rectShader.setUniformf("u_rect", x, y, w, h)
         rectShader.setUniformf("u_fill", r, g, b, a)
         rectShader.setUniformf("u_border", br, bg, bb, ba)
-        rectShader.setUniformf("u_borderPx", 1.5f)
+        rectShader.setUniformf("u_borderPx", borderPx)
         quad.render(rectShader, GL20.GL_TRIANGLES)
     }
 
@@ -618,6 +675,72 @@ class HudRenderer : Disposable {
         }
     }
 
+    private fun buildSwordIcon(): Texture {
+        val pm = Pixmap(20, 20, Pixmap.Format.RGBA8888)
+        pm.setColor(0f, 0f, 0f, 0f)
+        pm.fill()
+        pm.setColor(1f, 1f, 1f, 1f)
+        // Thick diagonal blade from (7, 12) up-right to (16, 3) + tapered tip
+        for (i in 0..9) {
+            val cx = 7 + i
+            val cy = 12 - i
+            for (dy in -1..1) {
+                for (dx in -1..1) {
+                    if (kotlin.math.abs(dx) + kotlin.math.abs(dy) <= 1) {
+                        pm.drawPixel(cx + dx, cy + dy)
+                    }
+                }
+            }
+        }
+        pm.drawPixel(17, 2)
+        // Bold wide crossguard perpendicular to the blade
+        for (k in -4..4) {
+            val cx = 7 + k
+            val cy = 12 + k
+            pm.drawPixel(cx, cy)
+            pm.drawPixel(cx + 1, cy)
+            pm.drawPixel(cx, cy + 1)
+        }
+        // Chunky hilt & pommel
+        for (k in 1..3) {
+            val cx = 7 - k
+            val cy = 12 + k
+            pm.drawPixel(cx, cy)
+            pm.drawPixel(cx - 1, cy)
+            pm.drawPixel(cx, cy + 1)
+        }
+        for (y in 16..18) {
+            for (x in 1..3) {
+                pm.drawPixel(x, y)
+            }
+        }
+        return Texture(pm).apply {
+            setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
+            pm.dispose()
+        }
+    }
+
+    private fun buildJumpIcon(): Texture {
+        val pm = Pixmap(20, 20, Pixmap.Format.RGBA8888)
+        pm.setColor(0f, 0f, 0f, 0f)
+        pm.fill()
+        pm.setColor(1f, 1f, 1f, 1f)
+        // Two stacked bold upward chevrons (3px thick)
+        for (x in 3..16) {
+            val dist = if (x <= 9) 9 - x else x - 10
+            val yTop = 3 + dist
+            val yBot = 10 + dist
+            for (t in 0..2) {
+                pm.drawPixel(x, yTop + t)
+                pm.drawPixel(x, yBot + t)
+            }
+        }
+        return Texture(pm).apply {
+            setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
+            pm.dispose()
+        }
+    }
+
     override fun dispose() {
         quad.dispose()
         rectShader.dispose()
@@ -627,14 +750,16 @@ class HudRenderer : Disposable {
         lmbTex.dispose()
         rmbTex.dispose()
         lockTex.dispose()
+        swordTex.dispose()
+        jumpTex.dispose()
     }
 
     private companion object {
         const val FONT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-[]/ "
         const val TAP_TO_SKIP = "TAP TO SKIP"
         const val RESTART_LABEL = "RESTART"
-        const val RESTART_BUTTON_TOP = 52f
-        const val RESTART_BUTTON_H = 32f
+        const val RESTART_BUTTON_TOP = 72f
+        const val RESTART_BUTTON_H = 48f
 
         // Crisp 5x7 uppercase bitmap font rows (MSB = leftmost pixel)
         val GLYPHS = arrayOf(
@@ -727,11 +852,18 @@ out vec4 fragColor;
 
 void main() {
     float radius = v_size.x * 0.5;
-    float d = length(v_px - vec2(radius));
-    float aa = clamp(radius - d, 0.0, 1.0);
-    if (aa <= 0.0) discard;
-    vec4 c = d > radius - u_borderPx ? u_border : u_fill;
-    fragColor = vec4(c.rgb, c.a * aa);
+    vec2 rel = v_px - vec2(radius);
+    float d = length(rel);
+    float fw = max(fwidth(d), 0.75);
+    float outerA = smoothstep(radius, radius - fw, d);
+    if (outerA <= 0.0) discard;
+    float innerEdge = max(0.0, radius - u_borderPx);
+    float borderT = smoothstep(innerEdge - fw, innerEdge + fw, d);
+    float ny = rel.y / max(radius, 1.0);
+    vec3 fillRgb = u_fill.rgb * (1.0 + ny * 0.22);
+    vec3 borderRgb = u_border.rgb * (1.0 + ny * 0.14);
+    vec4 c = mix(vec4(fillRgb, u_fill.a), vec4(borderRgb, u_border.a), borderT);
+    fragColor = vec4(c.rgb, c.a * outerA);
 }
 """
 
