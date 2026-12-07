@@ -93,6 +93,12 @@ class DebugInspector(private val game: AncientMachinery, port: Int = DEFAULT_POR
                 game.stateJson()
             }
         }
+        handle("/interact") { _ ->
+            onRenderThread {
+                game.handleInteract()
+                game.stateJson()
+            }
+        }
         handle("/screenshot") { q ->
             val outPath = q["out"] ?: File(System.getProperty("java.io.tmpdir"), "ancient_frame.png").absolutePath
             onRenderThread {

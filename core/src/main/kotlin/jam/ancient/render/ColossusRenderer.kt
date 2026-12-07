@@ -213,6 +213,7 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
         shader.setUniform4fv("u_hitDir[0]", hitDirUniform, 0, hitDirUniform.size)
         shader.setUniformf("u_assembly", colossus.assembly)
         shader.setUniformf("u_eyeGlow", colossus.eyeGlow)
+        shader.setUniformf("u_crownExposed", if (colossus.isCrownVulnerable) 1.0f else if (colossus.isTethered) 0.55f else 0.16f)
         shader.setUniformf("u_colossusOrigin", colossus.position)
         shader.setUniformf("u_corePos", colossus.corePos)
         shader.setUniformf("u_sanctuaryXZ", sanctuaryX, sanctuaryZ)
@@ -451,11 +452,18 @@ void main() {
         float scAng = h4 * 6.2831853;
         float scDist = 20.0 + sqrt(h5) * 175.0;
         vec2 scXZ = u_colossusOrigin.xz + vec2(cos(scAng) * scDist * 1.05, sin(scAng) * scDist + 32.0);
-        // Keep the sanctuary courtyard clean of stray colossus rocks
-        vec2 fromSanct = scXZ - u_sanctuaryXZ;
-        float sanctD = length(fromSanct);
-        if (sanctD < 34.0) {
-            scXZ += (fromSanct / max(sanctD, 0.001)) * (36.0 - sanctD + h7 * 45.0);
+        // Keep all 4 sanctuary precincts (Hub + East + West + North) clean of stray dormant colossus rocks
+        vec2 c0 = u_sanctuaryXZ;
+        vec2 c1 = u_sanctuaryXZ + vec2(60.0, 0.0);
+        vec2 c2 = u_sanctuaryXZ + vec2(-60.0, 0.0);
+        vec2 c3 = u_sanctuaryXZ + vec2(0.0, -58.0);
+        for (int ci = 0; ci < 4; ci++) {
+            vec2 ctr = ci == 0 ? c0 : (ci == 1 ? c1 : (ci == 2 ? c2 : c3));
+            vec2 fromC = scXZ - ctr;
+            float cd = length(fromC);
+            if (cd < 32.0) {
+                scXZ += (fromC / max(cd, 0.001)) * (34.0 - cd + h7 * 36.0);
+            }
         }
 
         // Most pieces rest half-buried or submerged under the desert sand so the desert looks serene until awakening!
@@ -534,6 +542,7 @@ uniform vec3 u_jawCore;
 uniform float u_time;
 uniform float u_gaitPhase;
 uniform float u_eyeGlow;
+uniform float u_crownExposed;
 out vec4 fragColor;
 
 ${Atmosphere.GLSL_FOG}
@@ -658,10 +667,13 @@ void main() {
         color = mix(color, vec3(3.4, 0.22, 0.04) * pulse, glowAmt);
         fogScale = mix(1.0, 0.04, glowAmt);
     } else if (material > ${Material.CORE - 0.5f}) {
-        // Glowing head sanctum weak-point sigil!
-        float pulse = 0.85 + 0.35 * sin(u_time * 2.4 + seed * 6.28);
-        color = mix(color, vec3(2.4, 0.26, 0.06) * pulse, glowAmt);
-        fogScale = mix(1.0, 0.14, glowAmt);
+        // Glowing head sanctum weak-point sigil: dim/armored while standing -> blazing solar-crimson when tethered & kneeling!
+        float pulse = 0.85 + 0.35 * sin(u_time * (2.4 + u_crownExposed * 4.5) + seed * 6.28);
+        vec3 dimSeal = vec3(0.42, 0.12, 0.06);
+        vec3 blazingCore = vec3(3.1, 0.68, 0.14) * pulse;
+        vec3 coreCol = mix(dimSeal, blazingCore, clamp(u_crownExposed, 0.0, 1.0));
+        color = mix(color, coreCol, glowAmt);
+        fogScale = mix(1.0, mix(0.65, 0.08, u_crownExposed), glowAmt);
     }
 
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, fogScale);

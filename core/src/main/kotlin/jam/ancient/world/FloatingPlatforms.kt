@@ -108,38 +108,9 @@ class FloatingPlatforms {
     }
 
     private fun buildOrbitRing() {
+        // Stepping platforms & Fold-Out Floating Puzzle Islands are now managed by ColossusArena;
+        // FloatingPlatformRenderer still draws the 220-piece mystical orbiting aura field around the Colossus.
         active.clear()
-        val steps = 20
-        for (i in 0 until steps) {
-            val t = i.toFloat() / (steps - 1) // 0 at ankle -> 1 at shoulder/head launch deck
-            // Contour-hugging spiral woven cleanly inside the 64m giant's mystical aura:
-            // clear of striding legs (~22.8m), arcing outside the huge forearms/shoulders (~26.8m),
-            // then tucking closely beside the crown battlements (~21.2m) for the final leap!
-            val baseAngle = 0.20f + i * 0.36f
-            val armBulge = sin(t * MathUtils.PI)
-            val topTuck = MathUtils.clamp((t - 0.78f) / 0.22f, 0f, 1f)
-            val orbitR = 22.8f + armBulge * 4.2f - topTuck * topTuck * 2.2f + sin(i * 1.15f) * 0.65f
-            val height = 2.4f + i * 2.90f // reaches ~57.5m (right beside the 64m giant's shoulders & horned head!)
-            val isKeyDeck = i == 0 || i == steps / 2 || i == steps - 1
-            val platRadius = when {
-                i == 0 -> 3.9f
-                i == steps - 1 -> 4.6f
-                isKeyDeck -> 3.95f
-                else -> 3.25f
-            }
-            val spin = (if (i % 2 == 0) 0.32f else -0.32f) * (0.85f + (i % 3) * 0.14f)
-            active += FloatingPlatform(
-                tier = i,
-                baseAngle = baseAngle,
-                orbitRadius = orbitR,
-                heightOffset = height,
-                radius = platRadius,
-                thickness = if (isKeyDeck) 1.30f else 1.05f,
-                phase = i * 0.62f,
-                bobAmp = 0.22f,
-                spinSpeed = spin,
-            )
-        }
     }
 
     fun update(

@@ -8,8 +8,11 @@ import jam.ancient.colossus.Material
 import jam.ancient.colossus.SurfaceHit
 import jam.ancient.combat.Sentinel
 import jam.ancient.combat.SentinelManager
+import jam.ancient.world.ArenaMovingPlatform
+import jam.ancient.world.ColossusArena
 import jam.ancient.world.FloatingPlatform
 import jam.ancient.world.FloatingPlatforms
+import jam.ancient.world.FoldOutIsland
 import jam.ancient.world.IntroSanctuary
 import jam.ancient.world.SanctuaryPlatform
 import jam.ancient.world.Terrain
@@ -87,6 +90,8 @@ class Player {
         get() = state == PlayerState.STANDING ||
             attachedPlatform != null ||
             attachedSanctuaryPlat != null ||
+            attachedArenaPlat != null ||
+            attachedIsland != null ||
             (position.y - (Terrain.height(position.x, position.z) + HALF_HEIGHT) > 0.32f)
     private var prevStepBucket = 0
     private var comboWindow = 0f
@@ -99,6 +104,11 @@ class Player {
         private set
     var attachedSanctuaryPlat: SanctuaryPlatform? = null
         private set
+    var attachedArenaPlat: ArenaMovingPlatform? = null
+        private set
+    var attachedIsland: FoldOutIsland? = null
+        private set
+    private var launchGlideTimer = 0f
     var surfaceMaterial = Material.EMPTY
         private set
     val localPos = Vector3()
@@ -141,8 +151,29 @@ class Player {
         attachedBone = -1
         attachedPlatform = null
         attachedSanctuaryPlat = null
+        attachedArenaPlat = null
+        attachedIsland = null
         surfaceMaterial = Material.EMPTY
         lastPlatVel.setZero()
+        launchGlideTimer = 0f
+    }
+
+    /** Launches the rogue smoothly along a deterministic ballistic arc toward [target] (used by Aether Launch Pads & crown recoil!). */
+    fun launchToward(target: Vector3, flightTime: Float, extraApex: Float = 2.4f) {
+        clearAttachments()
+        val t = flightTime.coerceIn(0.65f, 1.85f)
+        val vx = (target.x - position.x) / t
+        val vz = (target.z - position.z) / t
+        val vy = ((target.y - position.y) + 0.5f * GRAVITY * t * t) / t + extraApex
+        velocity.set(vx, vy, vz)
+        onGround = false
+        coyoteTimer = 0f
+        jumpBuffer = 0f
+        launchGlideTimer = t * 0.92f
+        val hLen2 = vx * vx + vz * vz
+        if (hLen2 > 0.5f) {
+            facingYaw = atan2(vx, vz)
+        }
     }
 
     fun faceDirection(yaw: Float) {
@@ -169,8 +200,8 @@ class Player {
         jumpBuffer = 0f
         val sinH = MathUtils.sin(colossus.heading)
         val cosH = MathUtils.cos(colossus.heading)
-        val px = colossus.position.x + sinH * 58f + cosH * 10f
-        val pz = colossus.position.z + cosH * 58f - sinH * 10f
+        val px = colossus.position.x + sinH * 46f + cosH * 6f
+        val pz = colossus.position.z + cosH * 46f - sinH * 6f
         position.set(px, Terrain.height(px, pz) + HALF_HEIGHT, pz)
         facingYaw = atan2(colossus.position.x - position.x, colossus.position.z - position.z)
         worldNormal.set(Vector3.Y)
@@ -181,6 +212,9 @@ class Player {
         hurtTimer = 0.65f
         if (state == PlayerState.STANDING) detachToFree()
         attachedPlatform = null
+        attachedArenaPlat = null
+        attachedIsland = null
+        launchGlideTimer = 0f
         velocity.set(dir.x * 11f, 5.5f, dir.z * 11f)
         onGround = false
     }
@@ -190,6 +224,7 @@ class Player {
         colossus: Colossus,
         worldProps: WorldProps,
         sanctuary: IntroSanctuary,
+        arena: ColossusArena,
         platforms: FloatingPlatforms,
         sentinels: SentinelManager,
         lockedTarget: Sentinel?,
@@ -212,10 +247,12 @@ class Player {
         hurtTimer = max(0f, hurtTimer - dt)
         attackCooldown = max(0f, attackCooldown - dt)
         comboWindow = max(0f, comboWindow - dt)
-        isDraggingBlock = sanctuary.grabbedBlock != null
+        launchGlideTimer = max(0f, launchGlideTimer - dt)
+        isDraggingBlock = sanctuary.grabbedBlock != null || arena.grabbedBlock != null
         sprinting = input.sprintHeld && !isAttacking && !isDraggingBlock
         if (isDraggingBlock && input.jumpJustPressed) {
             sanctuary.releaseGrabbedBlock()
+            arena.releaseGrabbedBlock()
             isDraggingBlock = false
         }
 
@@ -246,7 +283,7 @@ class Player {
         }
 
         when (state) {
-            PlayerState.FREE -> updateFree(dt, colossus, worldProps, sanctuary, platforms, lockedTarget, camera, input)
+            PlayerState.FREE -> updateFree(dt, colossus, worldProps, sanctuary, arena, platforms, lockedTarget, camera, input)
             PlayerState.STANDING -> updateStanding(dt, colossus, lockedTarget, camera, input)
         }
 
@@ -270,7 +307,7 @@ class Player {
                 sentinels.applyPlayerSlash(position, forwardVec, SLASH_REACH, dmg, hitSentinels, onSentinelHit)
 
                 if (!hitColossusThisSlash) {
-                    if (nearWeakPoint && colossus.isAssembled) {
+                    if (nearWeakPoint && colossus.isCrownVulnerable) {
                         hitColossusThisSlash = true
                         colossus.weakPointWorldPos(weakPos)
                         onWeakPointStrike?.invoke(weakPos)
@@ -279,7 +316,7 @@ class Player {
                         slashProbe.y += 0.35f
                         if (colossus.findClosestSurface(slashProbe, maxDist = 2.25f, out = slashHit)) {
                             hitColossusThisSlash = true
-                            if (slashHit.material == Material.CORE) {
+                            if (slashHit.material == Material.CORE && colossus.isCrownVulnerable) {
                                 onWeakPointStrike?.invoke(slashHit.worldPoint)
                             } else {
                                 val intensity = if (attackStep == 2) 1.25f else 1.0f
@@ -297,7 +334,8 @@ class Player {
         }
 
         colossus.weakPointWorldPos(weakPos)
-        nearWeakPoint = position.dst2(weakPos) < 4.0f * 4.0f
+        val wpReach = if (colossus.isCrownVulnerable) 5.2f else 4.0f
+        nearWeakPoint = colossus.isCrownVulnerable && position.dst2(weakPos) < wpReach * wpReach
 
         // Subtle directional compass resonance: glows & hums softly when facing/moving toward the awakened Colossus.
         val targetResonance = if (hasWeapon && colossus.isAssembled && state != PlayerState.STANDING) {
@@ -337,12 +375,13 @@ class Player {
         colossus: Colossus,
         worldProps: WorldProps,
         sanctuary: IntroSanctuary,
+        arena: ColossusArena,
         platforms: FloatingPlatforms,
         lockedTarget: Sentinel?,
         camera: Camera,
         input: PlayerInput,
     ) {
-        // Carry player FIRST by the attached orbiting platform's exact 3D delta so bobbing/orbiting never causes slip!
+        // Carry player FIRST by any attached moving/orbiting platform's exact 3D delta so lifts & bridges never slip!
         val ridePlat = attachedPlatform
         if (ridePlat != null) {
             position.add(ridePlat.dx, ridePlat.dy, ridePlat.dz)
@@ -360,6 +399,28 @@ class Player {
                 coyoteTimer = COYOTE_TIME
             }
         }
+        val rideArena = attachedArenaPlat
+        if (rideArena != null) {
+            if (!rideArena.isSolid) {
+                attachedArenaPlat = null
+            } else {
+                position.add(rideArena.dx, rideArena.dy, rideArena.dz)
+                if (dt > 1e-4f) lastPlatVel.set(rideArena.dx / dt, 0f, rideArena.dz / dt)
+                onGround = true
+                coyoteTimer = COYOTE_TIME
+            }
+        }
+        val rideIsland = attachedIsland
+        if (rideIsland != null) {
+            if (!rideIsland.isSolid || !arena.active) {
+                attachedIsland = null
+            } else {
+                position.add(rideIsland.dx, rideIsland.dy, rideIsland.dz)
+                if (dt > 1e-4f) lastPlatVel.set(rideIsland.dx / dt, 0f, rideIsland.dz / dt)
+                onGround = true
+                coyoteTimer = COYOTE_TIME
+            }
+        }
 
         computeHorizontalWish(camera, input, wishDir)
         val topSpeed = when {
@@ -369,14 +430,22 @@ class Player {
         }
         val controlScale = if (isAttacking) 0.45f else 1f
         val hasInput = wishDir.len2() > 0.01f
-        val reversing = hasInput && (velocity.x * wishDir.x + velocity.z * wishDir.z < 0f)
-        val accel = when {
-            !onGround -> AIR_ACCEL
-            !hasInput || reversing -> GROUND_STOP_DECEL
-            else -> GROUND_ACCEL
+        if (launchGlideTimer > 0f && !onGround) {
+            // Preserve deterministic Aether Launch Pad arc with gentle optional air-nudge!
+            if (hasInput) {
+                velocity.x += wishDir.x * 11f * dt
+                velocity.z += wishDir.z * 11f * dt
+            }
+        } else {
+            val reversing = hasInput && (velocity.x * wishDir.x + velocity.z * wishDir.z < 0f)
+            val accel = when {
+                !onGround -> AIR_ACCEL
+                !hasInput || reversing -> GROUND_STOP_DECEL
+                else -> GROUND_ACCEL
+            }
+            velocity.x = approach(velocity.x, wishDir.x * topSpeed * controlScale, accel * dt)
+            velocity.z = approach(velocity.z, wishDir.z * topSpeed * controlScale, accel * dt)
         }
-        velocity.x = approach(velocity.x, wishDir.x * topSpeed * controlScale, accel * dt)
-        velocity.z = approach(velocity.z, wishDir.z * topSpeed * controlScale, accel * dt)
 
         // When Z-targeting a sentinel, always face the locked enemy (Ocarina-of-Time strafing!).
         if (lockedTarget != null && lockedTarget.alive) {
@@ -390,13 +459,16 @@ class Player {
         var justJumped = false
         if ((onGround || coyoteTimer > 0f) && jumpBuffer > 0f) {
             velocity.y = JUMP_SPEED
-            // Inherit horizontal platform velocity when jumping off an orbiting slab so vertical jumps stay aligned!
-            if (attachedPlatform != null || lastPlatVel.len2() > 0.01f) {
-                velocity.x += lastPlatVel.x * 0.90f
-                velocity.z += lastPlatVel.z * 0.90f
+            // Inherit horizontal platform velocity when jumping off a moving slab/island so jumps stay aligned with the Colossus!
+            if (attachedPlatform != null || attachedArenaPlat != null || attachedIsland != null || lastPlatVel.len2() > 0.01f) {
+                velocity.x += lastPlatVel.x * 0.92f
+                velocity.z += lastPlatVel.z * 0.92f
             }
             attachedPlatform = null
             attachedSanctuaryPlat = null
+            attachedArenaPlat = null
+            attachedIsland = null
+            launchGlideTimer = 0f
             onGround = false
             justJumped = true
             justJumpedThisFrame = true
@@ -404,11 +476,11 @@ class Player {
             jumpBuffer = 0f
         }
 
-        if (!input.jumpHeld && velocity.y > 5.5f) {
+        if (launchGlideTimer <= 0f && !input.jumpHeld && velocity.y > 5.5f) {
             velocity.y -= GRAVITY * 1.15f * dt
         }
 
-        if (attachedPlatform == null && attachedSanctuaryPlat == null) {
+        if (attachedPlatform == null && attachedSanctuaryPlat == null && attachedArenaPlat == null && attachedIsland == null) {
             velocity.y -= GRAVITY * dt
         } else {
             velocity.y = 0f
@@ -416,11 +488,12 @@ class Player {
         position.mulAdd(velocity, dt)
 
         val groundY = Terrain.height(position.x, position.z) + HALF_HEIGHT
-        val snapMargin = if (wasGrounded && attachedPlatform == null && attachedSanctuaryPlat == null && !justJumped && velocity.y <= 0f) GROUND_SNAP else 0f
+        val snapMargin = if (wasGrounded && attachedPlatform == null && attachedSanctuaryPlat == null && attachedArenaPlat == null && attachedIsland == null && !justJumped && velocity.y <= 0f) GROUND_SNAP else 0f
         if (position.y <= groundY + snapMargin) {
             position.y = groundY
             if (velocity.y < 0f) velocity.y = 0f
             onGround = true
+            launchGlideTimer = 0f
             coyoteTimer = COYOTE_TIME
             if (attachedPlatform != null && position.y > attachedPlatform!!.topY + HALF_HEIGHT + 0.3f) {
                 attachedPlatform = null
@@ -429,7 +502,7 @@ class Player {
             onGround = false
         }
 
-        // 1. Solid world props (boulders, temple plinths, arches, dead tree trunks) + Intro Sanctuary masonry
+        // 1. Solid world props (boulders, temple plinths, arches, dead tree trunks) + Sanctuary masonry
         val feetOffset = HALF_HEIGHT - RADIUS
         for (pass in 0..1) {
             val isFeet = pass == 0
@@ -441,6 +514,7 @@ class Player {
                 if (vn < 0f) velocity.mulAdd(propNormal, -vn)
                 if (isFeet && propNormal.y > 0.52f) {
                     onGround = true
+                    launchGlideTimer = 0f
                     coyoteTimer = COYOTE_TIME
                 }
             }
@@ -451,8 +525,162 @@ class Player {
                 if (vn < 0f) velocity.mulAdd(propNormal, -vn)
                 if (isFeet && propNormal.y > 0.52f) {
                     onGround = true
+                    launchGlideTimer = 0f
                     coyoteTimer = COYOTE_TIME
                 }
+            }
+        }
+
+        // 1b-island. Fold-Out Floating Puzzle Islands moving WITH the marching Colossus!
+        val curIsl = attachedIsland
+        if (curIsl != null && !justJumped) {
+            val feetY = position.y - HALF_HEIGHT
+            if (curIsl.isSolid &&
+                curIsl.containsHoriz(position.x, position.z, margin = RADIUS * 0.55f) &&
+                feetY <= curIsl.topY + GROUND_SNAP &&
+                feetY >= curIsl.topY - 1.55f
+            ) {
+                position.y = max(groundY, curIsl.topY + HALF_HEIGHT)
+                velocity.y = 0f
+                onGround = true
+                launchGlideTimer = 0f
+                coyoteTimer = COYOTE_TIME
+            } else {
+                attachedIsland = null
+                coyoteTimer = COYOTE_TIME
+            }
+        }
+        if (attachedIsland == null && !justJumped && velocity.y <= 1.8f) {
+            queryPos.set(position.x, position.y - HALF_HEIGHT, position.z)
+            val landIsl = arena.findIslandTopSupport(queryPos, margin = RADIUS * 0.45f, maxUp = 0.70f, maxDown = 0.45f)
+            if (landIsl != null) {
+                attachedIsland = landIsl
+                attachedArenaPlat = null
+                position.y = max(groundY, landIsl.topY + HALF_HEIGHT)
+                velocity.y = 0f
+                onGround = true
+                launchGlideTimer = 0f
+                coyoteTimer = COYOTE_TIME
+                if (dt > 1e-4f) lastPlatVel.set(landIsl.dx / dt, 0f, landIsl.dz / dt)
+            }
+        }
+        // Solid underside & Rune Cube resolution on Fold-Out Islands + forgiving auto-mantle onto island rims!
+        for (pass in 0..1) {
+            val isFeet = pass == 0
+            val yOff = if (isFeet) -feetOffset else feetOffset
+            queryPos.set(position.x, position.y + yOff, position.z)
+            if (arena.resolveIslandSolids(queryPos, RADIUS, propNormal)) {
+                position.set(queryPos.x, queryPos.y - yOff, queryPos.z)
+                val vn = velocity.dot(propNormal)
+                if (vn < 0f) velocity.mulAdd(propNormal, -vn)
+                val islSup = arena.lastIslandSupport
+                if (isFeet && islSup != null && propNormal.y > 0.55f && !justJumped && velocity.y <= 1.8f) {
+                    attachedIsland = islSup
+                    position.y = max(groundY, islSup.topY + HALF_HEIGHT)
+                    velocity.y = 0f
+                    onGround = true
+                    launchGlideTimer = 0f
+                    coyoteTimer = COYOTE_TIME
+                    if (dt > 1e-4f) lastPlatVel.set(islSup.dx / dt, 0f, islSup.dz / dt)
+                }
+            }
+        }
+        if (attachedIsland == null && !onGround && velocity.y > -6.5f && hasInput) {
+            queryPos.set(position.x, position.y - HALF_HEIGHT, position.z)
+            val steppedIsl = arena.findIslandStepUpTop(queryPos, maxStepUp = 1.25f, outTopPos = stepUpTop)
+            if (steppedIsl != null) {
+                attachedIsland = steppedIsl
+                attachedArenaPlat = null
+                position.set(stepUpTop.x, stepUpTop.y + HALF_HEIGHT, stepUpTop.z)
+                velocity.y = 0f
+                onGround = true
+                launchGlideTimer = 0f
+                coyoteTimer = COYOTE_TIME
+                justMantledThisFrame = true
+                if (dt > 1e-4f) lastPlatVel.set(steppedIsl.dx / dt, 0f, steppedIsl.dz / dt)
+            }
+        }
+
+        // 1c. Monumental Arena moving platforms (Gear-Lift, Oscillating Piston Bridge, Awakening Slabs, Dynamic Sky-Bridge!)
+        val curArena = attachedArenaPlat
+        if (curArena != null && !justJumped) {
+            val feetY = position.y - HALF_HEIGHT
+            if (curArena.isSolid &&
+                curArena.containsHoriz(position.x, position.z, margin = RADIUS * 0.48f) &&
+                feetY <= curArena.topY + GROUND_SNAP &&
+                feetY >= curArena.topY - 1.45f
+            ) {
+                position.y = max(groundY, curArena.topY + HALF_HEIGHT)
+                velocity.y = 0f
+                onGround = true
+                launchGlideTimer = 0f
+                coyoteTimer = COYOTE_TIME
+            } else {
+                attachedArenaPlat = null
+                coyoteTimer = COYOTE_TIME
+            }
+        }
+        if (attachedArenaPlat == null && !justJumped && velocity.y <= 1.6f) {
+            queryPos.set(position.x, position.y - HALF_HEIGHT, position.z)
+            val landArena = arena.findTopSupport(queryPos, margin = RADIUS * 0.40f, maxUp = 0.65f, maxDown = 0.42f)
+            if (landArena != null) {
+                attachedArenaPlat = landArena
+                position.y = max(groundY, landArena.topY + HALF_HEIGHT)
+                velocity.y = 0f
+                onGround = true
+                launchGlideTimer = 0f
+                coyoteTimer = COYOTE_TIME
+                if (dt > 1e-4f) lastPlatVel.set(landArena.dx / dt, 0f, landArena.dz / dt)
+            }
+        }
+        var hitArenaPlatSide = false
+        if (attachedArenaPlat == null) {
+            for (pass in 0..1) {
+                val isFeet = pass == 0
+                val yOff = if (isFeet) -feetOffset else feetOffset
+                queryPos.set(position.x, position.y + yOff, position.z)
+                if (arena.resolvePlatforms(queryPos, RADIUS, platNormal)) {
+                    position.set(queryPos.x, queryPos.y - yOff, queryPos.z)
+                    val vn = velocity.dot(platNormal)
+                    if (vn < 0f) velocity.mulAdd(platNormal, -vn)
+                    val sup = arena.lastSupport
+                    if (isFeet && sup != null && platNormal.y > 0.55f && !justJumped && velocity.y <= 1.6f) {
+                        attachedArenaPlat = sup
+                        position.y = max(groundY, sup.topY + HALF_HEIGHT)
+                        velocity.y = 0f
+                        onGround = true
+                        launchGlideTimer = 0f
+                        coyoteTimer = COYOTE_TIME
+                        if (dt > 1e-4f) lastPlatVel.set(sup.dx / dt, 0f, sup.dz / dt)
+                        break
+                    } else if (platNormal.y <= 0.45f) {
+                        hitArenaPlatSide = true
+                    }
+                }
+            }
+        }
+        if (hitArenaPlatSide && !onGround && velocity.y > -6.5f && hasInput) {
+            queryPos.set(position.x, position.y - HALF_HEIGHT, position.z)
+            val steppedArena = arena.findStepUpTop(queryPos, maxStepUp = 1.25f, outTopPos = stepUpTop)
+            if (steppedArena != null) {
+                attachedArenaPlat = steppedArena
+                position.set(stepUpTop.x, stepUpTop.y + HALF_HEIGHT, stepUpTop.z)
+                velocity.y = 0f
+                onGround = true
+                launchGlideTimer = 0f
+                coyoteTimer = COYOTE_TIME
+                justMantledThisFrame = true
+                if (dt > 1e-4f) lastPlatVel.set(steppedArena.dx / dt, 0f, steppedArena.dz / dt)
+            }
+        }
+
+        // 1d. Aether Launch Pads: stepping on an active glowing launch pad vaults cleanly to its target!
+        if (onGround && !isDraggingBlock) {
+            queryPos.set(position.x, position.y - HALF_HEIGHT, position.z)
+            val pad = arena.checkLaunchPadTrigger(queryPos)
+            if (pad != null) {
+                launchToward(pad.target, pad.flightTime, pad.extraApex)
+                return
             }
         }
 
@@ -591,7 +819,7 @@ class Player {
                 }
             }
         }
-        if (attachedPlatform == null && onGround) lastPlatVel.setZero()
+        if (attachedPlatform == null && attachedArenaPlat == null && attachedIsland == null && onGround) lastPlatVel.setZero()
 
         // Forgiving auto step-up onto an orbiting platform lip when jumping right to its edge!
         if (hitPlatformSide && !onGround && velocity.y > -6f && hasInput) {
@@ -609,11 +837,11 @@ class Player {
         }
 
         // 3. Colossus vertical landing probe (sticks solidly onto feet, ledges, shoulders & head without corner-sliding!)
-        if (!justJumped && velocity.y <= 2.5f && attachedPlatform == null) {
+        if (!justJumped && velocity.y <= 2.5f && attachedPlatform == null && attachedArenaPlat == null && attachedIsland == null) {
             queryPos.set(position.x, position.y - HALF_HEIGHT, position.z)
-            if (colossus.findFloorAt(queryPos, maxUp = 0.65f, maxDown = 0.45f, preferredBone = -1, out = hit)) {
+            if (colossus.findFloorAt(queryPos, maxUp = 0.75f, maxDown = 0.55f, preferredBone = -1, out = hit)) {
                 colossus.skeleton.pointVelocity(hit.bone, hit.worldPoint, dt, boneVel)
-                if (velocity.y - boneVel.y <= 2.5f) {
+                if (velocity.y - boneVel.y <= 3.0f) {
                     enterStanding(colossus, hit)
                     return
                 }
@@ -754,6 +982,9 @@ class Player {
     private fun enterStanding(colossus: Colossus, hit: SurfaceHit) {
         state = PlayerState.STANDING
         attachedPlatform = null
+        attachedArenaPlat = null
+        attachedIsland = null
+        launchGlideTimer = 0f
         lastPlatVel.setZero()
         velocity.setZero()
         onGround = true

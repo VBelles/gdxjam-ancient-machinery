@@ -18,6 +18,8 @@ enum class AwakeningPhase {
     ASSEMBLING,
     HANDOFF,
     AWAKENED,
+    CROWN_STRIKE,
+    LEAP_OFF,
     COLLAPSING,
     DEFEATED,
 }
@@ -47,11 +49,18 @@ class AwakeningCinematic(private val audio: AudioDirector) {
         get() = phase == AwakeningPhase.PULLING_BLADE ||
             phase == AwakeningPhase.CORE_FLIGHT ||
             phase == AwakeningPhase.ASSEMBLING ||
-            phase == AwakeningPhase.HANDOFF
+            phase == AwakeningPhase.HANDOFF ||
+            phase == AwakeningPhase.CROWN_STRIKE ||
+            phase == AwakeningPhase.LEAP_OFF ||
+            phase == AwakeningPhase.COLLAPSING
 
     val isDormant: Boolean get() = phase == AwakeningPhase.DORMANT
     val isAwakened: Boolean get() = phase == AwakeningPhase.AWAKENED
     val isDefeated: Boolean get() = phase == AwakeningPhase.DEFEATED
+    val isEndingCinematic: Boolean
+        get() = phase == AwakeningPhase.CROWN_STRIKE ||
+            phase == AwakeningPhase.LEAP_OFF ||
+            phase == AwakeningPhase.COLLAPSING
 
     private var bladeEventFired = false
     private var coreLaunchFired = false
@@ -69,6 +78,13 @@ class AwakeningCinematic(private val audio: AudioDirector) {
     private val handoffStartPos = Vector3()
     private val handoffStartLook = Vector3()
     private val dustPos = Vector3()
+    private val leapStartPos = Vector3()
+    private val leapMidPos = Vector3()
+    private val leapEndPos = Vector3()
+    private val collapseStartPos = Vector3()
+    private val leapAwayDir = Vector3(0f, 0f, 1f)
+    private var leapLandedFired = false
+    private var strikeBlastFired = false
 
     fun resetDormant(colossus: Colossus, sanctuary: IntroSanctuary, player: Player, platforms: FloatingPlatforms) {
         phase = AwakeningPhase.DORMANT
@@ -86,7 +102,7 @@ class AwakeningCinematic(private val audio: AudioDirector) {
         rumbleTimer = 0f
 
         sanctuary.reset()
-        colossus.hp = Colossus.MAX_HP
+        colossus.resetEncounter()
         colossus.walking = false
         colossus.assembly = 0f
         colossus.eyeGlow = 0f
@@ -114,7 +130,7 @@ class AwakeningCinematic(private val audio: AudioDirector) {
         coreScale = 1f
         corePulseBoost = 0f
 
-        colossus.hp = Colossus.MAX_HP
+        colossus.resetEncounter()
         colossus.assembly = 1f
         colossus.eyeGlow = 1f
         colossus.walking = true
@@ -155,9 +171,61 @@ class AwakeningCinematic(private val audio: AudioDirector) {
         audio.onSwordPullStart()
     }
 
-    /** Triggers the Colossus defeat collapse, scattering both the giant & sanctuary puzzle pieces back onto the floor! */
-    fun triggerCollapse(colossus: Colossus, sanctuary: IntroSanctuary, player: Player, platforms: FloatingPlatforms, debris: DebrisSystem) {
+    /**
+     * Triggers the climactic 3-act Victory Cinematic when the player lands the final strike on the kneeling Crown:
+     * 1. CROWN_STRIKE: tight hero shot plunging the Relic Blade into the blazing crown core
+     * 2. LEAP_OFF: rogue vaults far off the collapsing titan; camera waits at the desert landing point watching them land!
+     * 3. COLLAPSING: from the landed foreground vantage, watch the 64m Colossus shatter and scatter back to its initial desert dunes!
+     */
+    fun startCrownFinisher(
+        colossus: Colossus,
+        sanctuary: IntroSanctuary,
+        player: Player,
+        platforms: FloatingPlatforms,
+        debris: DebrisSystem,
+    ) {
         if (phase != AwakeningPhase.AWAKENED) return
+        phase = AwakeningPhase.CROWN_STRIKE
+        phaseTime = 0f
+        rumbleTimer = 0f
+        trailTimer = 0f
+        strikeBlastFired = false
+        leapLandedFired = false
+
+        colossus.hp = 0
+        colossus.walking = false
+        colossus.holdKneelingPose()
+        platforms.enabled = false
+        player.clearAttachments()
+        player.velocity.setZero()
+        player.resetResonance()
+        player.pullAnim = 0.25f
+
+        colossus.weakPointWorldPos(coreTarget)
+        val sinH = sin(colossus.heading)
+        val cosH = cos(colossus.heading)
+        // Stand heroically on the front bronze rim of the crown altar facing the blazing Core!
+        player.position.set(coreTarget.x + sinH * 1.9f, coreTarget.y + 0.85f, coreTarget.z + cosH * 1.9f)
+        player.faceDirection(colossus.heading + MathUtils.PI)
+
+        // Compute dramatic escape landing point in the OPEN central desert valley lane (guaranteed free of side-valley ruin pillars!)
+        val dirSign = if (cosH >= 0f) 1f else -1f
+        val landZ = colossus.position.z + dirSign * 64f
+        val landX = Terrain.valleyCenterX(landZ)
+        leapAwayDir.set(landX - colossus.position.x, 0f, landZ - colossus.position.z).nor()
+        leapStartPos.set(player.position)
+        leapEndPos.set(landX, Terrain.height(landX, landZ) + Player.HALF_HEIGHT, landZ)
+        leapMidPos.set(leapStartPos).lerp(leapEndPos, 0.44f).add(0f, 19.0f, 0f)
+        collapseStartPos.set(colossus.position)
+
+        colossus.triggerHitRipple(coreTarget, Vector3.Y, intensity = 2.0f)
+        debris.burst(coreTarget, count = 36, baseSpeed = 16f, emberRatio = 0.94f, scaleMul = 1.05f)
+        audio.onWeakPointStrike()
+    }
+
+    /** Triggers the Colossus defeat collapse directly (e.g. K hotkey or skipping Leap-Off). */
+    fun triggerCollapse(colossus: Colossus, sanctuary: IntroSanctuary, player: Player, platforms: FloatingPlatforms, debris: DebrisSystem) {
+        if (phase != AwakeningPhase.AWAKENED && phase != AwakeningPhase.CROWN_STRIKE && phase != AwakeningPhase.LEAP_OFF) return
         phase = AwakeningPhase.COLLAPSING
         phaseTime = 0f
         rumbleTimer = 0f
@@ -165,10 +233,48 @@ class AwakeningCinematic(private val audio: AudioDirector) {
         colossus.walking = false
         platforms.enabled = false
         player.clearAttachments()
+        player.pullAnim = -1f
         player.resetResonance()
+        collapseStartPos.set(colossus.position)
+        if (leapEndPos.len2() < 1f) {
+            val sinH = sin(colossus.heading)
+            val cosH = cos(colossus.heading)
+            leapAwayDir.set(sinH, 0f, cosH).nor()
+            leapEndPos.set(player.position)
+        }
         colossus.weakPointWorldPos(coreTarget)
         debris.burst(coreTarget, count = 42, baseSpeed = 20f, emberRatio = 0.85f, scaleMul = 1.4f)
         audio.onColossusCollapse()
+    }
+
+    fun skipActiveCinematic(
+        colossus: Colossus,
+        sanctuary: IntroSanctuary,
+        player: Player,
+        platforms: FloatingPlatforms,
+    ) {
+        if (isEndingCinematic) {
+            colossus.hp = 0
+            colossus.assembly = 0f
+            colossus.eyeGlow = 0f
+            colossus.walking = false
+            colossus.position.set(colossus.initialPos)
+            platformReveal = 0f
+            coreVisibility = 0f
+            platforms.enabled = false
+            sanctuary.solidsActive = true
+            player.clearAttachments()
+            player.pullAnim = -1f
+            if (leapEndPos.len2() > 1f) {
+                player.position.set(leapEndPos)
+                player.faceDirection(kotlin.math.atan2(colossus.initialPos.x - leapEndPos.x, colossus.initialPos.z - leapEndPos.z))
+            }
+            phase = AwakeningPhase.DEFEATED
+            phaseTime = 0f
+            audio.onIntroReset()
+        } else {
+            skipToAwakened(colossus, sanctuary, player, platforms)
+        }
     }
 
     fun update(
@@ -382,15 +488,101 @@ class AwakeningCinematic(private val audio: AudioDirector) {
                 platforms.enabled = true
             }
 
+            AwakeningPhase.CROWN_STRIKE -> {
+                phaseTime += dt
+                val dur = 1.55f
+                val u = (phaseTime / dur).coerceIn(0f, 1f)
+                colossus.holdKneelingPose()
+                colossus.weakPointWorldPos(coreTarget)
+                val sinH = sin(colossus.heading)
+                val cosH = cos(colossus.heading)
+                player.position.set(coreTarget.x + sinH * 1.9f, coreTarget.y + 0.85f, coreTarget.z + cosH * 1.9f)
+                player.faceDirection(colossus.heading + MathUtils.PI)
+                // Heroic blade strike -> overhead surge pose cleanly beside the rising shattered Core!
+                player.pullAnim = (0.45f + u * 0.50f).coerceIn(0f, 1f)
+                colossus.corePos.set(coreTarget).add(0f, 1.95f + u * 2.4f, 0f)
+                coreVisibility = (u * 1.35f).coerceIn(0f, 1f)
+                coreScale = 0.85f + u * 0.75f
+                corePulseBoost = 2.6f
+                platformReveal = (1f - u * 1.2f).coerceIn(0f, 1f)
+
+                trailTimer += dt
+                if (trailTimer > 0.12f) {
+                    trailTimer = 0f
+                    debris.burst(coreTarget, count = 10, baseSpeed = 12f, emberRatio = 0.92f, scaleMul = 0.72f)
+                    onShake(0.32f + u * 0.45f)
+                }
+
+                if (u >= 1f) {
+                    if (!strikeBlastFired) {
+                        strikeBlastFired = true
+                        debris.burst(coreTarget, count = 44, baseSpeed = 22f, emberRatio = 0.95f, scaleMul = 1.25f)
+                        onShake(0.85f)
+                        audio.onCoreLaunch()
+                        audio.onColossusAwakened()
+                    }
+                    player.pullAnim = -1f
+                    leapStartPos.set(player.position)
+                    leapMidPos.set(leapStartPos).lerp(leapEndPos, 0.44f).add(0f, 18.5f, 0f)
+                    phase = AwakeningPhase.LEAP_OFF
+                    phaseTime = 0f
+                }
+            }
+
+            AwakeningPhase.LEAP_OFF -> {
+                phaseTime += dt
+                val dur = 2.05f
+                val u = (phaseTime / dur).coerceIn(0f, 1f)
+                val omt = 1f - u
+                // Smooth soaring parabolic escape leap from the collapsing skull down to the desert landing vantage!
+                player.position.set(
+                    omt * omt * leapStartPos.x + 2f * omt * u * leapMidPos.x + u * u * leapEndPos.x,
+                    omt * omt * leapStartPos.y + 2f * omt * u * leapMidPos.y + u * u * leapEndPos.y,
+                    omt * omt * leapStartPos.z + 2f * omt * u * leapMidPos.z + u * u * leapEndPos.z,
+                )
+                val lookBackYaw = kotlin.math.atan2(colossus.position.x - player.position.x, colossus.position.z - player.position.z)
+                val jumpFwdYaw = kotlin.math.atan2(leapEndPos.x - leapStartPos.x, leapEndPos.z - leapStartPos.z)
+                // Face forward during the jump, then spin gracefully on landing to face the dying Colossus!
+                player.faceDirection(if (u < 0.80f) jumpFwdYaw else lookBackYaw)
+                colossus.holdKneelingPose()
+                platformReveal = 0f
+                coreVisibility = (1f - u * 1.4f).coerceIn(0f, 1f)
+
+                // Colossus begins cracking apart right as the rogue clears its horns!
+                if (u > 0.65f) {
+                    val crackT = (u - 0.65f) / 0.35f
+                    colossus.assembly = 1f - crackT * 0.08f
+                }
+
+                if (u >= 1f) {
+                    player.position.set(leapEndPos)
+                    player.velocity.setZero()
+                    player.faceDirection(lookBackYaw)
+                    if (!leapLandedFired) {
+                        leapLandedFired = true
+                        debris.burst(leapEndPos, count = 18, baseSpeed = 8.5f, emberRatio = 0.14f, scaleMul = 0.70f)
+                        onShake(0.42f)
+                        audio.onPlayerLand(1.25f, onStone = false)
+                        audio.onColossusCollapse()
+                    }
+                    collapseStartPos.set(colossus.position)
+                    phase = AwakeningPhase.COLLAPSING
+                    phaseTime = 0f
+                    rumbleTimer = 0f
+                }
+            }
+
             AwakeningPhase.COLLAPSING -> {
                 phaseTime += dt
-                val dur = 3.4f
+                val dur = 4.2f
                 val u = (phaseTime / dur).coerceIn(0f, 1f)
                 val ease = u * u * (3f - 2f * u)
-                // Colossus shatters back across the desert AND all Sanctuary puzzle pieces crash back to the floor!
-                colossus.assembly = 1f - ease
-                colossus.eyeGlow = (1f - u * 2.2f).coerceIn(0f, 1f)
-                platformReveal = (1f - u * 2.5f).coerceIn(0f, 1f)
+                // Colossus shatters back across the desert AND its scattered pieces smoothly return to their initial valley positions!
+                colossus.assembly = (0.92f * (1f - ease)).coerceIn(0f, 1f)
+                colossus.position.set(collapseStartPos).lerp(colossus.initialPos, ease * ease)
+                colossus.position.y = Terrain.height(colossus.position.x, colossus.position.z)
+                colossus.eyeGlow = (1f - u * 2.0f).coerceIn(0f, 1f)
+                platformReveal = 0f
                 coreVisibility = 0f
                 colossus.walking = false
                 platforms.enabled = false
@@ -399,17 +591,18 @@ class AwakeningCinematic(private val audio: AudioDirector) {
                 if (rumbleTimer > 0.28f && u < 0.92f) {
                     rumbleTimer = 0f
                     val ang = time * 3.1f
-                    val rad = 8f + ease * 42f
+                    val rad = 8f + ease * 48f
                     val dx = colossus.position.x + cos(ang) * rad
                     val dz = colossus.position.z + sin(ang) * rad
                     dustPos.set(dx, Terrain.height(dx, dz) + 1.2f, dz)
-                    debris.burst(dustPos, count = 12, baseSpeed = 13f, emberRatio = 0.25f, scaleMul = 1.1f)
-                    onShake(0.45f * (1f - u * 0.6f))
+                    debris.burst(dustPos, count = 14, baseSpeed = 14f, emberRatio = 0.28f, scaleMul = 1.15f)
+                    onShake(0.50f * (1f - u * 0.65f))
                 }
 
                 if (u >= 1f) {
                     colossus.assembly = 0f
                     colossus.eyeGlow = 0f
+                    colossus.position.set(colossus.initialPos)
                     platformReveal = 0f
                     sanctuary.solidsActive = true
                     phase = AwakeningPhase.DEFEATED
@@ -508,6 +701,60 @@ class AwakeningCinematic(private val audio: AudioDirector) {
                 camPos.set(handoffStartPos).lerp(gameplayCamPos, ease)
                 camLook.set(handoffStartLook).lerp(gameplayCamLook, ease)
                 camera.fieldOfView = 57f + ease * 1f
+            }
+
+            AwakeningPhase.CROWN_STRIKE -> {
+                val u = (phaseTime / 1.55f).coerceIn(0f, 1f)
+                val ease = u * u * (3f - 2f * u)
+                colossus.weakPointWorldPos(coreTarget)
+                val ang = colossus.heading + 0.65f - ease * 0.45f
+                val dist = 7.4f + ease * 2.8f
+                camPos.set(
+                    coreTarget.x + sin(ang) * dist,
+                    coreTarget.y + 2.6f + ease * 1.4f,
+                    coreTarget.z + cos(ang) * dist,
+                )
+                camLook.set(coreTarget.x, coreTarget.y + 1.8f, coreTarget.z)
+                camera.fieldOfView = 50f + ease * 4f
+            }
+
+            AwakeningPhase.LEAP_OFF -> {
+                val u = (phaseTime / 2.05f).coerceIn(0f, 1f)
+                val ease = u * u * (3f - 2f * u)
+                // Camera waits right at the open desert landing vantage watching the rogue soar in & touch down!
+                val rightX = -leapAwayDir.z
+                val rightZ = leapAwayDir.x
+                camPos.set(
+                    leapEndPos.x + leapAwayDir.x * (12.5f - ease * 1.5f) + rightX * (4.4f - ease * 1.2f),
+                    leapEndPos.y + 2.8f + (1f - ease) * 1.0f,
+                    leapEndPos.z + leapAwayDir.z * (12.5f - ease * 1.5f) + rightZ * (4.4f - ease * 1.2f),
+                )
+                val colMidY = colossus.position.y + 24f
+                camLook.set(
+                    MathUtils.lerp(player.position.x, colossus.position.x, ease * 0.42f),
+                    MathUtils.lerp(player.position.y + 0.6f, colMidY * 0.58f + leapEndPos.y * 0.42f, ease * 0.48f),
+                    MathUtils.lerp(player.position.z, colossus.position.z, ease * 0.42f),
+                )
+                camera.fieldOfView = 56f + ease * 3f
+            }
+
+            AwakeningPhase.COLLAPSING -> {
+                val u = (phaseTime / 4.2f).coerceIn(0f, 1f)
+                val ease = u * u * (3f - 2f * u)
+                // Wide heroic shot behind the landed rogue watching the 64m Colossus shatter & return to the desert dunes!
+                val rightX = -leapAwayDir.z
+                val rightZ = leapAwayDir.x
+                camPos.set(
+                    leapEndPos.x + leapAwayDir.x * (13.5f + ease * 7.5f) + rightX * (3.6f - ease * 0.8f),
+                    leapEndPos.y + 3.4f + ease * 3.8f,
+                    leapEndPos.z + leapAwayDir.z * (13.5f + ease * 7.5f) + rightZ * (3.6f - ease * 0.8f),
+                )
+                camLook.set(
+                    MathUtils.lerp(leapEndPos.x, colossus.position.x, 0.78f),
+                    colossus.position.y + 22f * (1f - ease * 0.55f),
+                    MathUtils.lerp(leapEndPos.z, colossus.position.z, 0.78f),
+                )
+                camera.fieldOfView = 59f + ease * 4f
             }
 
             else -> return false

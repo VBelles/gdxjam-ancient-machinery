@@ -17,6 +17,7 @@ import jam.ancient.combat.SentinelManager
 import jam.ancient.player.Player
 import jam.ancient.player.PlayerInput
 import jam.ancient.player.PlayerState
+import jam.ancient.render.ArenaRenderer
 import jam.ancient.render.Atmosphere
 import jam.ancient.render.AtmosphereParticlesRenderer
 import jam.ancient.render.ColossusRenderer
@@ -30,7 +31,9 @@ import jam.ancient.render.PostProcessor
 import jam.ancient.render.RuinsRenderer
 import jam.ancient.render.SanctuaryRenderer
 import jam.ancient.render.SkyRenderer
+import jam.ancient.world.ArenaInteractKind
 import jam.ancient.world.AwakeningCinematic
+import jam.ancient.world.ColossusArena
 import jam.ancient.world.FloatingPlatforms
 import jam.ancient.world.InteractKind
 import jam.ancient.world.IntroSanctuary
@@ -50,6 +53,7 @@ class AncientMachinery : ApplicationAdapter() {
     private lateinit var groundDetail: GroundDetailRenderer
     private lateinit var ruinsRenderer: RuinsRenderer
     private lateinit var sanctuaryRenderer: SanctuaryRenderer
+    private lateinit var arenaRenderer: ArenaRenderer
     private lateinit var hudRenderer: HudRenderer
     private lateinit var floatingRenderer: FloatingPlatformRenderer
     private lateinit var combatRenderer: CombatRenderer
@@ -61,6 +65,7 @@ class AncientMachinery : ApplicationAdapter() {
     private val audioDirector = AudioDirector()
     private val worldProps = WorldProps()
     private val sanctuary = IntroSanctuary()
+    private val colossusArena = ColossusArena()
     private val cinematic = AwakeningCinematic(audioDirector)
     private val floatingPlatforms = FloatingPlatforms()
     private val debris = DebrisSystem()
@@ -121,6 +126,7 @@ class AncientMachinery : ApplicationAdapter() {
         groundDetail = GroundDetailRenderer()
         ruinsRenderer = RuinsRenderer(worldProps)
         sanctuaryRenderer = SanctuaryRenderer()
+        arenaRenderer = ArenaRenderer()
         hudRenderer = HudRenderer()
         floatingRenderer = FloatingPlatformRenderer()
         combatRenderer = CombatRenderer()
@@ -131,7 +137,7 @@ class AncientMachinery : ApplicationAdapter() {
 
         camera = PerspectiveCamera(58f, Gdx.graphics.width.toFloat(), Gdx.graphics.height.toFloat()).apply {
             near = 0.45f
-            far = 255f
+            far = 340f
         }
         spawnColossus(seed)
         snapCameraToTarget()
@@ -199,7 +205,8 @@ class AncientMachinery : ApplicationAdapter() {
                     Input.Keys.E -> handleInteract()
                     Input.Keys.NUM_1 -> {
                         cinematic.resetDormant(colossus, sanctuary, player, floatingPlatforms)
-        prevAltarUnsealed = false
+                        colossusArena.reset()
+                        prevAltarUnsealed = false
                         sentinels.reset()
                         debris.clear()
                         playerRenderer.resetCloak(player)
@@ -219,10 +226,13 @@ class AncientMachinery : ApplicationAdapter() {
                     }
                     Input.Keys.NUM_3 -> {
                         cinematic.skipToAwakened(colossus, sanctuary, player, floatingPlatforms)
+                        colossusArena.reset()
+                        sentinels.reset()
                         player.resetInFrontOf(colossus)
                         playerRenderer.resetCloak(player)
                         orbitYaw = player.facingYaw + MathUtils.PI
-                        orbitPitch = 0.08f
+                        orbitPitch = 0.14f
+                        playerDistance = 18f
                         overviewCamera = false
                         snapCameraToTarget()
                     }
@@ -234,9 +244,9 @@ class AncientMachinery : ApplicationAdapter() {
                     }
                     Input.Keys.SPACE, Input.Keys.ENTER -> {
                         if (cinematic.isPlaying) {
-                            cinematic.skipToAwakened(colossus, sanctuary, player, floatingPlatforms)
-                            orbitYaw = 0f
-                            orbitPitch = 0.08f
+                            cinematic.skipActiveCinematic(colossus, sanctuary, player, floatingPlatforms)
+                            orbitYaw = player.facingYaw + MathUtils.PI
+                            orbitPitch = 0.12f
                             snapCameraToTarget()
                             return true
                         }
@@ -288,6 +298,7 @@ class AncientMachinery : ApplicationAdapter() {
         lockedTarget = null
         lockToggled = false
         cinematic.resetDormant(colossus, sanctuary, player, floatingPlatforms)
+        colossusArena.reset()
         prevAltarUnsealed = false
         floatingPlatforms.update(time, colossus.position, colossus.heading)
         playerRenderer.resetCloak(player)
@@ -300,61 +311,94 @@ class AncientMachinery : ApplicationAdapter() {
     }
 
     fun handleInteract(): Boolean {
-        if (cinematic.isPlaying || !cinematic.isDormant) return false
-        val wasUnsealed = sanctuary.altarUnsealed
-        val wasWestUnlocked = sanctuary.westCrankUnlocked
-        val wasEastLit = sanctuary.eastRelayLit
-        val wasNorthLit = sanctuary.northPrismLit
-        val kind = sanctuary.triggerInteract()
-        if (kind == null) {
-            if (sanctuary.nearLockedWestCrank) {
+        if (cinematic.isPlaying) return false
+        if (cinematic.isAwakened && !colossus.isDead) {
+            return handleArenaInteract()
+        }
+        if (!cinematic.isDormant) return false
+        val target = sanctuary.triggerInteract()
+        if (target == null) {
+            if (sanctuary.nearLockedTarget) {
                 audioDirector.onCrankLocked()
                 cameraShake = max(cameraShake, 0.08f)
             }
             return false
         }
-        when (kind) {
-            InteractKind.DRAG_BLOCK_0, InteractKind.DRAG_BLOCK_1 -> {
+        when (target.kind) {
+            InteractKind.DRAG_BLOCK -> {
                 audioDirector.onBlockDrag()
             }
-            InteractKind.PYLON_1 -> {
-                debris.burst(sanctuary.pylon1Pos, count = 8, baseSpeed = 6.5f, emberRatio = 0.7f, scaleMul = 0.45f)
+            InteractKind.PYLON -> {
+                val py = sanctuary.pylons[target.index]
+                debris.burst(py.pos, count = 8, baseSpeed = 6.5f, emberRatio = 0.7f, scaleMul = 0.45f)
                 cameraShake = max(cameraShake, 0.12f)
-                audioDirector.onMechanismTurn("pylon_1")
+                audioDirector.onMechanismTurn(py.id)
             }
-            InteractKind.PYLON_2 -> {
-                debris.burst(sanctuary.pylon2Pos, count = 8, baseSpeed = 6.5f, emberRatio = 0.7f, scaleMul = 0.45f)
-                cameraShake = max(cameraShake, 0.12f)
-                audioDirector.onMechanismTurn("pylon_2")
-            }
-            InteractKind.PYLON_3 -> {
-                debris.burst(sanctuary.pylon3Pos, count = 8, baseSpeed = 6.5f, emberRatio = 0.7f, scaleMul = 0.45f)
-                cameraShake = max(cameraShake, 0.12f)
-                audioDirector.onMechanismTurn("pylon_3")
-            }
-            InteractKind.GEAR_CRANK_WEST -> {
-                debris.burst(sanctuary.gearCenter, count = 16, baseSpeed = 9.0f, emberRatio = 0.45f, scaleMul = 0.65f)
-                cameraShake = max(cameraShake, 0.26f)
-                audioDirector.onGearCrank(sanctuary.gearsAligned)
-            }
-            InteractKind.GEAR_CRANK_EAST -> {
-                debris.burst(sanctuary.gearCenter, count = 12, baseSpeed = 7.5f, emberRatio = 0.55f, scaleMul = 0.55f)
-                cameraShake = max(cameraShake, 0.18f)
-                audioDirector.onGearCrank(sanctuary.gearsAligned)
+            InteractKind.GEAR_CRANK -> {
+                val cr = sanctuary.cranks[target.index]
+                val g = sanctuary.gears[cr.gearIndex]
+                debris.burst(g.center, count = 14, baseSpeed = 8.5f, emberRatio = 0.50f, scaleMul = 0.60f)
+                cameraShake = max(cameraShake, 0.22f)
+                audioDirector.onGearCrank(g.aligned)
             }
             InteractKind.SWORD_ALTAR -> {
                 cinematic.startPullCinematic(colossus, sanctuary, player)
                 playerRenderer.resetCloak(player)
             }
         }
-        if ((!wasEastLit && sanctuary.eastRelayLit) || (!wasNorthLit && sanctuary.northPrismLit)) {
+        if (sanctuary.justPoweredAnySlab) {
             audioDirector.onSlabRise()
         }
-        if (!wasWestUnlocked && sanctuary.westCrankUnlocked) {
-            debris.burst(sanctuary.westCrankPos, count = 20, baseSpeed = 9.5f, emberRatio = 0.85f, scaleMul = 0.55f)
+        if (sanctuary.justUnchainedAnyLock) {
+            debris.burst(target.pos, count = 20, baseSpeed = 9.5f, emberRatio = 0.85f, scaleMul = 0.55f)
             cameraShake = max(cameraShake, 0.28f)
             audioDirector.onMechanismTurn("west_crank_unchained")
             audioDirector.onSlabRise()
+        }
+        if (sanctuary.justSolvedAnyWing) {
+            debris.burst(sanctuary.cagedCorePos, count = 22, baseSpeed = 10f, emberRatio = 0.90f, scaleMul = 0.65f)
+            cameraShake = max(cameraShake, 0.34f)
+            audioDirector.onAltarUnsealed()
+        }
+        return true
+    }
+
+    private fun handleArenaInteract(): Boolean {
+        val kind = colossusArena.triggerInteract(colossus)
+        if (kind == null) {
+            if (colossusArena.nearLockedHarpoon) {
+                audioDirector.onCrankLocked()
+                cameraShake = max(cameraShake, 0.09f)
+            }
+            return false
+        }
+        when (kind) {
+            ArenaInteractKind.ISLAND0_CUBE -> {
+                audioDirector.onBlockDrag()
+            }
+            ArenaInteractKind.ISLAND1_PYLON_A -> {
+                debris.burst(colossusArena.i1PylonAPos, count = 10, baseSpeed = 7f, emberRatio = 0.72f, scaleMul = 0.48f)
+                cameraShake = max(cameraShake, 0.14f)
+                audioDirector.onMechanismTurn("island1_pylon_a")
+            }
+            ArenaInteractKind.ISLAND1_PYLON_B -> {
+                debris.burst(colossusArena.i1PylonBPos, count = 10, baseSpeed = 7f, emberRatio = 0.75f, scaleMul = 0.48f)
+                cameraShake = max(cameraShake, 0.16f)
+                audioDirector.onMechanismTurn("island1_pylon_b")
+            }
+            ArenaInteractKind.ISLAND2_CRANK_WEST, ArenaInteractKind.ISLAND2_CRANK_EAST -> {
+                debris.burst(colossusArena.i2GearCenter, count = 14, baseSpeed = 8.5f, emberRatio = 0.52f, scaleMul = 0.60f)
+                cameraShake = max(cameraShake, 0.24f)
+                audioDirector.onGearCrank(colossusArena.i2GearsAligned)
+            }
+            ArenaInteractKind.ISLAND2_HARPOON -> {
+                val chestPt = colossus.chestCoreWorldPos(Vector3())
+                debris.burst(colossusArena.i2HarpoonPos, count = 26, baseSpeed = 12f, emberRatio = 0.92f, scaleMul = 0.65f)
+                debris.burst(chestPt, count = 34, baseSpeed = 15f, emberRatio = 0.95f, scaleMul = 0.95f)
+                cameraShake = max(cameraShake, 0.68f)
+                audioDirector.onCoreLaunch()
+                audioDirector.onColossusAwakened()
+            }
         }
         return true
     }
@@ -406,7 +450,7 @@ class AncientMachinery : ApplicationAdapter() {
                 cameraShake = max(cameraShake, 0.22f)
             }
         }
-        if (sanctuary.grabbedBlock != null && player.moveRatio > 0.15f) {
+        if ((sanctuary.grabbedBlock != null || colossusArena.grabbedBlock != null) && player.moveRatio > 0.15f) {
             blockDragSoundTimer += dt
             if (blockDragSoundTimer > 0.36f) {
                 blockDragSoundTimer = 0f
@@ -414,6 +458,18 @@ class AncientMachinery : ApplicationAdapter() {
             }
         } else {
             blockDragSoundTimer = 0.25f
+        }
+        if (sanctuary.justPoweredAnySlab && cinematic.isDormant) {
+            audioDirector.onSlabRise()
+        }
+        if (sanctuary.justUnchainedAnyLock && cinematic.isDormant) {
+            cameraShake = max(cameraShake, 0.24f)
+            audioDirector.onMechanismTurn("west_crank_unchained")
+        }
+        if (sanctuary.justSolvedAnyWing && cinematic.isDormant) {
+            debris.burst(sanctuary.cagedCorePos, count = 22, baseSpeed = 10f, emberRatio = 0.90f, scaleMul = 0.65f)
+            cameraShake = max(cameraShake, 0.34f)
+            audioDirector.onAltarUnsealed()
         }
         if (!prevAltarUnsealed && sanctuary.altarUnsealed && cinematic.isDormant) {
             debris.burst(sanctuary.cagedCorePos, count = 24, baseSpeed = 10.5f, emberRatio = 0.90f, scaleMul = 0.70f)
@@ -425,17 +481,20 @@ class AncientMachinery : ApplicationAdapter() {
         cinematic.update(dt, time, colossus, sanctuary, player, floatingPlatforms, debris) { shake ->
             cameraShake = max(cameraShake, shake)
         }
-        if ((sanctuary.gearBlocked || sanctuary.shutterBlockingBeam) && !cinematic.isPlaying) {
+        if (sanctuary.activeSparkPoints.isNotEmpty() && !cinematic.isPlaying) {
             gearSparkTimer += dt
             if (gearSparkTimer > 0.26f) {
                 gearSparkTimer = 0f
-                if (sanctuary.gearBlocked) {
-                    debris.burst(sanctuary.gearBlockPoint, count = 4, baseSpeed = 6.5f, emberRatio = 0.92f, scaleMul = 0.32f)
-                    audioDirector.onBeamSpark(player.position.dst(sanctuary.gearBlockPoint))
+                var nearestSparkDist = Float.MAX_VALUE
+                for (sp in sanctuary.activeSparkPoints) {
+                    val d = player.position.dst(sp)
+                    if (d < 46f) {
+                        debris.burst(sp, count = 3, baseSpeed = 6.0f, emberRatio = 0.92f, scaleMul = 0.30f)
+                    }
+                    if (d < nearestSparkDist) nearestSparkDist = d
                 }
-                if (sanctuary.shutterBlockingBeam) {
-                    debris.burst(sanctuary.shutterBlockPoint, count = 3, baseSpeed = 5.5f, emberRatio = 0.90f, scaleMul = 0.28f)
-                    audioDirector.onBeamSpark(player.position.dst(sanctuary.shutterBlockPoint))
+                if (nearestSparkDist < 32f) {
+                    audioDirector.onBeamSpark(nearestSparkDist)
                 }
             }
         }
@@ -448,6 +507,40 @@ class AncientMachinery : ApplicationAdapter() {
             cameraShake = max(cameraShake, 0.36f * prox * prox)
             audioDirector.onColossusStep(dist)
         }
+        if (colossus.justKnelt) {
+            stepBurstPos.set(colossus.position).add(0f, 1.4f, 0f)
+            debris.burst(stepBurstPos, count = 34, baseSpeed = 14.5f, emberRatio = 0.24f, scaleMul = 1.15f)
+            cameraShake = max(cameraShake, 0.72f)
+            audioDirector.onColossusStep(12f)
+            audioDirector.onSlabRise()
+        }
+        if (colossus.justBrokeFree) {
+            cameraShake = max(cameraShake, 0.55f)
+            audioDirector.onMechanismTurn("west_crank_unchained")
+            audioDirector.onColossusAwakened()
+        }
+
+        // Update Orbiting 3-Stage Fold-Out Puzzle Islands, Stepping Platforms, Launch Pads & Final Sky-Bridge!
+        colossusArena.active = (cinematic.isAwakened || cinematic.phase == jam.ancient.world.AwakeningPhase.HANDOFF) && !colossus.isDead
+        colossusArena.update(dt, time, colossus, player.position, player.facingYaw)
+        if (colossusArena.justExpandedAnyIsland) {
+            audioDirector.onSlabRise()
+            cameraShake = max(cameraShake, 0.14f)
+        }
+        if (colossusArena.i0Plate.justPressed) {
+            audioDirector.onPlateClick(true)
+            cameraShake = max(cameraShake, 0.18f)
+        } else if (colossusArena.i0Plate.justReleased) {
+            audioDirector.onPlateClick(false)
+        }
+        if (colossusArena.justSolvedIsland >= 0) {
+            val isl = colossusArena.islands[colossusArena.justSolvedIsland]
+            debris.burst(isl.center, count = 24, baseSpeed = 10.5f, emberRatio = 0.92f, scaleMul = 0.70f)
+            cameraShake = max(cameraShake, 0.34f)
+            audioDirector.onAltarUnsealed()
+            audioDirector.onSlabRise()
+        }
+
         floatingPlatforms.update(time, colossus.position, colossus.heading, colossus.stepAge, colossus.stepStrength)
         if (lockedTarget != null && (!lockedTarget!!.alive || lockedTarget!!.pos.dst(player.position) > 34f)) {
             lockedTarget = if (rightButtonHeld || lockToggled) sentinels.findLockTarget(player.position, camera.direction) else null
@@ -455,28 +548,28 @@ class AncientMachinery : ApplicationAdapter() {
         }
         if (!cinematic.isPlaying) {
             player.update(
-                dt, colossus, worldProps, sanctuary, floatingPlatforms, sentinels, lockedTarget, camera, playerInput,
+                dt, colossus, worldProps, sanctuary, colossusArena, floatingPlatforms, sentinels, lockedTarget, camera, playerInput,
                 onColossusDeflect = { hitPt, _ ->
                     debris.burst(hitPt, count = 10, baseSpeed = 9.5f, emberRatio = 0.72f, scaleMul = 0.48f)
                     cameraShake = max(cameraShake, 0.28f)
                     audioDirector.onSwordDeflect()
                 },
-                onWeakPointStrike = { wpPt ->
-                    if (cinematic.isAwakened && !colossus.isDead) {
-                        colossus.hp = (colossus.hp - 1).coerceAtLeast(0)
-                        colossus.triggerHitRipple(wpPt, Vector3.Y, intensity = 1.6f)
-                        debris.burst(wpPt, count = 26, baseSpeed = 13f, emberRatio = 0.92f, scaleMul = 0.85f)
-                        cameraShake = max(cameraShake, 0.65f)
-                        audioDirector.onWeakPointStrike()
-                        if (colossus.isDead) {
-                            cinematic.triggerCollapse(colossus, sanctuary, player, floatingPlatforms, debris)
-                        }
+                onWeakPointStrike = { _ ->
+                    if (cinematic.isAwakened && !colossus.isDead && colossus.consumeCrownStrike()) {
+                        // Single lethal Crown Strike -> dramatic Crown Plunge, Heroic Leap-Off & Colossus Collapse Return Cinematic!
+                        cinematic.startCrownFinisher(colossus, sanctuary, player, floatingPlatforms, debris)
+                        cameraShake = max(cameraShake, 0.85f)
                     }
                 },
                 onSentinelHit = { killed ->
                     audioDirector.onSentinelHit(killed)
                 },
             )
+            colossusArena.justTriggeredLaunchPad?.let { pad ->
+                debris.burst(pad.pos, count = 18, baseSpeed = 10.5f, emberRatio = 0.92f, scaleMul = 0.55f)
+                cameraShake = max(cameraShake, 0.22f)
+                audioDirector.onCoreLaunch()
+            }
             if (player.justJumpedThisFrame) audioDirector.onPlayerJump()
             if (player.justSlashedThisFrame) audioDirector.onSwordSlash(player.attackStep)
             if (player.justLandedAirTime > 0f) audioDirector.onPlayerLand(player.justLandedAirTime, player.onStoneSurface)
@@ -485,7 +578,7 @@ class AncientMachinery : ApplicationAdapter() {
         }
         if (cinematic.isAwakened) {
             sentinels.update(
-                dt, time, player.position, Player.RADIUS, floatingPlatforms,
+                dt, time, player.position, Player.RADIUS, floatingPlatforms, colossusArena,
                 onPlayerHit = { knockDir ->
                     player.applyKnockback(knockDir)
                     debris.burst(player.position, count = 6, baseSpeed = 7f, emberRatio = 0.6f, scaleMul = 0.6f)
@@ -516,6 +609,7 @@ class AncientMachinery : ApplicationAdapter() {
         groundDetail.render(camera, colossus.position, time)
         ruinsRenderer.render(camera, colossus.position, time)
         sanctuaryRenderer.render(camera, sanctuary, cinematic, colossus, time)
+        arenaRenderer.render(camera, colossusArena, colossus, time, reveal = cinematic.platformReveal)
         floatingRenderer.render(camera, floatingPlatforms, colossus, time, reveal = cinematic.platformReveal)
         colossusRenderer.render(camera, time, sanctuary.centerX, sanctuary.centerZ)
         combatRenderer.render(camera, sentinels, debris, lockedTarget, time)
@@ -527,7 +621,7 @@ class AncientMachinery : ApplicationAdapter() {
         sanctuaryRenderer.renderCoreBeacon(camera, colossus, cinematic, time)
         colossusRenderer.renderEyeGlow(camera, time)
         postProcessor.endAndComposite(camera, time)
-        hudRenderer.render(camera, sanctuary, cinematic, colossus, player, time)
+        hudRenderer.render(camera, sanctuary, colossusArena, cinematic, colossus, player, time)
         onAfterRender?.invoke()
     }
 
@@ -649,9 +743,39 @@ class AncientMachinery : ApplicationAdapter() {
                 orbitPitch = 0.24f
                 playerDistance = 24f
             }
+            "east" -> {
+                cinematic.resetDormant(colossus, sanctuary, player, floatingPlatforms)
+                prevAltarUnsealed = false
+                val a = sanctuary.areas[IntroSanctuary.AREA_EAST]
+                setPlayerPos(a.centerX - 18f, a.refY + Player.HALF_HEIGHT, a.centerZ)
+                overviewCamera = false
+                orbitYaw = -1.25f
+                orbitPitch = 0.26f
+                playerDistance = 26f
+            }
+            "west" -> {
+                cinematic.resetDormant(colossus, sanctuary, player, floatingPlatforms)
+                prevAltarUnsealed = false
+                val a = sanctuary.areas[IntroSanctuary.AREA_WEST]
+                setPlayerPos(a.centerX + 18f, a.refY + Player.HALF_HEIGHT, a.centerZ)
+                overviewCamera = false
+                orbitYaw = 1.25f
+                orbitPitch = 0.26f
+                playerDistance = 26f
+            }
+            "north" -> {
+                cinematic.resetDormant(colossus, sanctuary, player, floatingPlatforms)
+                prevAltarUnsealed = false
+                val a = sanctuary.areas[IntroSanctuary.AREA_NORTH]
+                setPlayerPos(a.centerX, a.refY + Player.HALF_HEIGHT, a.centerZ + 18f)
+                overviewCamera = false
+                orbitYaw = 0.25f
+                orbitPitch = 0.28f
+                playerDistance = 28f
+            }
             "gear" -> {
                 cinematic.resetDormant(colossus, sanctuary, player, floatingPlatforms)
-        prevAltarUnsealed = false
+                prevAltarUnsealed = false
                 sanctuary.alignToGearBlocked()
                 setPlayerPos(sanctuary.westCrankPos.x - 1.2f, sanctuary.refY + 2.8f + Player.HALF_HEIGHT, sanctuary.westCrankPos.z + 1.2f)
                 overviewCamera = false
@@ -661,8 +785,9 @@ class AncientMachinery : ApplicationAdapter() {
             }
             "pylon1" -> {
                 cinematic.resetDormant(colossus, sanctuary, player, floatingPlatforms)
-        prevAltarUnsealed = false
-                setPlayerPos(sanctuary.pylon1Pos.x - 1.5f, null, sanctuary.pylon1Pos.z + 2.2f)
+                prevAltarUnsealed = false
+                val a = sanctuary.areas[IntroSanctuary.AREA_EAST]
+                setPlayerPos(a.centerX + 4.5f, a.refY + Player.HALF_HEIGHT, a.centerZ + 14.0f)
                 overviewCamera = false
                 orbitYaw = -0.25f
                 orbitPitch = 0.18f
@@ -687,12 +812,73 @@ class AncientMachinery : ApplicationAdapter() {
             }
             "awakened" -> {
                 cinematic.skipToAwakened(colossus, sanctuary, player, floatingPlatforms)
+                colossusArena.reset()
+                colossusArena.active = true
+                sentinels.reset()
                 player.resetInFrontOf(colossus)
                 playerRenderer.resetCloak(player)
                 overviewCamera = false
                 orbitYaw = player.facingYaw + MathUtils.PI
-                orbitPitch = 0.08f
-                playerDistance = 14.5f
+                orbitPitch = 0.14f
+                playerDistance = 18.0f
+            }
+            "arena" -> {
+                cinematic.skipToAwakened(colossus, sanctuary, player, floatingPlatforms)
+                colossusArena.reset()
+                colossusArena.active = true
+                colossusArena.solveUpToIsland(1)
+                for (step in 0 until 24) colossusArena.update(0.05f, time + step * 0.05f, colossus, colossus.position, 0f)
+                overviewCamera = true
+                orbitYaw = 0.55f
+                orbitPitch = 0.24f
+                overviewDistance = 98f
+            }
+            "island0", "island1", "island2" -> {
+                cinematic.skipToAwakened(colossus, sanctuary, player, floatingPlatforms)
+                colossusArena.reset()
+                colossusArena.active = true
+                val idx = name.last() - '0'
+                if (idx > 0) colossusArena.solveUpToIsland(idx - 1)
+                // Prime island coordinates & smoothly unfold the target island around the player!
+                colossusArena.update(0.016f, time, colossus, colossus.position, 0f)
+                val isl = colossusArena.islands[idx]
+                for (step in 0 until 32) {
+                    colossusArena.update(0.05f, time + step * 0.05f, colossus, isl.center, isl.yaw)
+                }
+                val stand = isl.toWorld(0f, Player.HALF_HEIGHT, 0f)
+                setPlayerPos(stand.x, stand.y, stand.z)
+                player.faceDirection(isl.yaw)
+                overviewCamera = false
+                orbitYaw = isl.yaw + 0.35f
+                orbitPitch = 0.28f
+                playerDistance = 19f
+            }
+            "kneel" -> {
+                cinematic.skipToAwakened(colossus, sanctuary, player, floatingPlatforms)
+                colossusArena.reset()
+                colossusArena.active = true
+                colossusArena.solveUpToIsland(2)
+                colossusArena.update(0.016f, time, colossus, colossus.position, 0f)
+                val isl2 = colossusArena.islands[2]
+                for (step in 0 until 24) {
+                    colossusArena.update(0.05f, time + step * 0.05f, colossus, isl2.center, isl2.yaw)
+                }
+                colossus.triggerTetherStagger(2, colossusArena.i2HarpoonPos)
+                for (step in 0 until 45) {
+                    colossus.update(0.05f)
+                    colossusArena.update(0.05f, time + step * 0.05f, colossus, isl2.center, isl2.yaw)
+                }
+                val stand = isl2.toWorld(-1.2f, Player.HALF_HEIGHT, -1.5f)
+                setPlayerPos(stand.x, stand.y, stand.z)
+                player.faceDirection(isl2.yaw + MathUtils.PI)
+                overviewCamera = false
+                orbitYaw = isl2.yaw + 0.28f
+                orbitPitch = 0.16f
+                playerDistance = 15.5f
+            }
+            "finisher" -> {
+                applyPreset("kneel")
+                cinematic.startCrownFinisher(colossus, sanctuary, player, floatingPlatforms, debris)
             }
             "sentinel" -> {
                 val s = sentinels.sentinels.firstOrNull { it.alive }
@@ -798,20 +984,30 @@ class AncientMachinery : ApplicationAdapter() {
             append("\"instances\":${colossusRenderer.instances},")
             append("\"stepAge\":${f(colossus.stepAge)},")
             append("\"activeHits\":${colossus.hitAge.count { it < 1.35f }},")
+            append("\"fightState\":\"${colossus.fightState}\",")
+            append("\"kneelAmount\":${f(colossus.kneelAmount)},")
+            append("\"kneelTimeLeft\":${f(colossus.kneelTimeLeft)},")
+            append("\"tetherBastion\":${colossus.tetherBastionIndex},")
+            append("\"crownVulnerable\":${colossus.isCrownVulnerable},")
             append("\"weakPoint\":[${f(wp.x)},${f(wp.y)},${f(wp.z)}]")
+            append("},")
+            append("\"arena\":{")
+            append("\"active\":${colossusArena.active},")
+            append("\"islandsUnlocked\":[${colossusArena.islands[0].unlocked},${colossusArena.islands[1].unlocked},${colossusArena.islands[2].unlocked}],")
+            append("\"islandsSolved\":[${colossusArena.islands[0].solved},${colossusArena.islands[1].solved},${colossusArena.islands[2].solved}],")
+            append("\"islandsExpand\":[${f(colossusArena.islands[0].expand)},${f(colossusArena.islands[1].expand)},${f(colossusArena.islands[2].expand)}],")
+            append("\"nearestInteract\":\"${colossusArena.nearestInteract?.kind ?: "NONE"}\"")
             append("},")
             append("\"intro\":{")
             append("\"phase\":\"${cinematic.phase}\",")
             append("\"phaseTime\":${f(cinematic.phaseTime)},")
-            append("\"pylon1\":${sanctuary.pylon1Step},")
-            append("\"pylon2\":${sanctuary.pylon2Step},")
-            append("\"pylon3\":${sanctuary.pylon3Step},")
-            append("\"outerGear\":${sanctuary.outerGearStep},")
-            append("\"innerGear\":${sanctuary.innerGearStep},")
+            append("\"eastWingSolved\":${sanctuary.eastWingSolved},")
+            append("\"westWingSolved\":${sanctuary.westWingSolved},")
+            append("\"northWingSolved\":${sanctuary.northWingSolved},")
+            append("\"wingsSolved\":${sanctuary.wingsSolvedCount},")
+            append("\"hubGearAligned\":${sanctuary.hubGearAligned},")
+            append("\"westGearAligned\":${sanctuary.westGearAligned},")
             append("\"westCrankUnlocked\":${sanctuary.westCrankUnlocked},")
-            append("\"eastRelayLit\":${sanctuary.eastRelayLit},")
-            append("\"northPrismLit\":${sanctuary.northPrismLit},")
-            append("\"gearBlocked\":${sanctuary.gearBlocked},")
             append("\"altarUnsealed\":${sanctuary.altarUnsealed},")
             append("\"bladePulled\":${sanctuary.bladePulled},")
             append("\"colossusHp\":${colossus.hp},")
@@ -951,6 +1147,7 @@ class AncientMachinery : ApplicationAdapter() {
         if (::groundDetail.isInitialized) groundDetail.dispose()
         if (::ruinsRenderer.isInitialized) ruinsRenderer.dispose()
         if (::sanctuaryRenderer.isInitialized) sanctuaryRenderer.dispose()
+        if (::arenaRenderer.isInitialized) arenaRenderer.dispose()
         if (::hudRenderer.isInitialized) hudRenderer.dispose()
         if (::floatingRenderer.isInitialized) floatingRenderer.dispose()
         if (::combatRenderer.isInitialized) combatRenderer.dispose()

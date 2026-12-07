@@ -3,6 +3,7 @@ package jam.ancient.combat
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.RandomXS128
 import com.badlogic.gdx.math.Vector3
+import jam.ancient.world.ColossusArena
 import jam.ancient.world.FloatingPlatforms
 import jam.ancient.world.Terrain
 import kotlin.math.abs
@@ -80,32 +81,33 @@ class SentinelManager(private val debris: DebrisSystem) {
         playerPos: Vector3,
         playerRadius: Float,
         platforms: FloatingPlatforms,
+        arena: ColossusArena,
         onPlayerHit: (knockDir: Vector3) -> Unit,
         onAggro: ((dist: Float) -> Unit)? = null,
         onTelegraph: ((dist: Float) -> Unit)? = null,
         onLunge: ((dist: Float) -> Unit)? = null,
     ) {
-        if (!colossusGuardiansSpawned && platforms.active.isNotEmpty()) {
+        if (!colossusGuardiansSpawned && arena.platforms.size >= 9) {
             colossusGuardiansSpawned = true
-            // Spawn 3 guardian sentinels patrolling the orbiting colossus platforms!
-            for (tier in intArrayOf(5, 11, 17)) {
-                val p = platforms.active.getOrNull(tier) ?: continue
-                sentinels += Sentinel(nextId++, Vector3(p.x, p.y + 2.6f, p.z), tier * 0.27f, platformTier = tier)
+            // Spawn 2 Clockwork Sentinel guardians patrolling the Stage 2 & Stage 3 high stepping platforms!
+            for (platIdx in intArrayOf(5, 8)) {
+                val p = arena.platforms.getOrNull(platIdx) ?: continue
+                sentinels += Sentinel(nextId++, Vector3(p.x, p.y + 3.0f, p.z), platIdx * 0.27f, platformTier = platIdx)
             }
         }
         val curBand = floor(playerPos.z / BAND_SPACING).toInt()
         for (b in (curBand - 1)..(curBand + 2)) {
             if (spawnedBands.add(b)) spawnBand(b)
         }
-        // Update orbiting guardian home anchors so they travel with the colossus' platforms!
+        // Update orbiting guardian home anchors so they travel infinitely WITH the marching Colossus' platforms!
         for (s in sentinels) {
             if (s.platformTier >= 0) {
-                val p = platforms.active.getOrNull(s.platformTier)
-                if (p != null) s.home.set(p.x, p.y + 2.6f, p.z)
+                val p = arena.platforms.getOrNull(s.platformTier)
+                if (p != null) s.home.set(p.x, p.y + 3.0f, p.z)
             }
         }
         // Prune far-away ground sentinels & band records so infinite travel stays constant memory.
-        sentinels.removeAll { !it.alive || (it.platformTier < 0 && abs(it.home.z - playerPos.z) > BAND_SPACING * 3.5f) }
+        sentinels.removeAll { !it.alive || (it.platformTier == -1 && abs(it.home.z - playerPos.z) > BAND_SPACING * 3.5f) }
         spawnedBands.removeAll { abs(it - curBand) > 4 }
 
         for (s in sentinels) {

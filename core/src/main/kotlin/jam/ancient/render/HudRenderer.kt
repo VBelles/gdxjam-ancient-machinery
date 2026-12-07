@@ -11,7 +11,9 @@ import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
 import jam.ancient.colossus.Colossus
 import jam.ancient.player.Player
+import jam.ancient.world.ArenaInteractKind
 import jam.ancient.world.AwakeningCinematic
+import jam.ancient.world.ColossusArena
 import jam.ancient.world.InteractKind
 import jam.ancient.world.IntroSanctuary
 import kotlin.math.sin
@@ -62,6 +64,7 @@ class HudRenderer : Disposable {
     fun render(
         camera: Camera,
         sanctuary: IntroSanctuary,
+        arena: ColossusArena,
         cinematic: AwakeningCinematic,
         colossus: Colossus,
         player: Player,
@@ -84,17 +87,20 @@ class HudRenderer : Disposable {
             // Subtle bottom-right skip pill during the cinematic
             drawPillWithKey(screenW - 156f, 24f, "SPACE", "SKIP", highlight = false, alpha = 0.72f)
         } else {
-            // 1. Floating world-space [E] prompts above puzzle mechanisms!
+            // 1. Floating world-space [E] prompts above puzzle mechanisms + subtle wordless 3-Wing Seal pips!
             if (cinematic.isDormant && sanctuary.solidsActive) {
                 renderWorldPrompts(camera, sanctuary, player, time)
+                renderSanctuarySealPips(sanctuary, time)
+            } else if (cinematic.isAwakened && arena.active) {
+                renderArenaPrompts(camera, arena, colossus, player, time)
             }
 
             // 2. Bottom-left controls strip with keycaps & mouse icons
             renderBottomLeftControls(sanctuary, cinematic, player, time)
 
-            // 3. Colossus weak-point HP bar / defeat banner
+            // 3. Colossus 3-Island Seal Progress / Crown Strike HUD / defeat banner
             if (cinematic.isAwakened && !colossus.isDead) {
-                renderColossusHud(colossus, player, time)
+                renderColossusHud(arena, colossus, player, time)
             } else if (cinematic.isDefeated) {
                 renderDefeatBanner()
             }
@@ -113,18 +119,18 @@ class HudRenderer : Disposable {
 
         for (t in sanctuary.interactTargets) {
             val isNearest = (t === activeTarget)
-            val isLockedWest = (t.kind == InteractKind.GEAR_CRANK_WEST && !sanctuary.westCrankUnlocked)
-            if (!isLockedWest && !sanctuary.isTargetAvailable(t)) continue
+            val isLocked = sanctuary.isTargetLocked(t)
+            if (!isLocked && !sanctuary.isTargetAvailable(t)) continue
 
             val dist = player.position.dst(t.pos)
             if (!isNearest && dist > 13.5f) continue
-            if (isLockedWest && dist > 11.0f) continue
+            if (isLocked && dist > 11.0f) continue
 
             worldTmp.set(t.pos.x, t.pos.y + 1.85f + bob, t.pos.z)
             if (!projectToHud(camera, worldTmp, proj)) continue
             if (proj.x < 32f || proj.x > screenW - 32f || proj.y < 48f || proj.y > screenH - 32f) continue
 
-            if (isLockedWest) {
+            if (isLocked) {
                 val close = dist <= t.radius + 0.8f
                 val alpha = if (close) 0.94f else (1f - (dist - 4.5f) / 7.5f).coerceIn(0.32f, 0.78f)
                 val sz = if (close) 30f else 24f
@@ -147,6 +153,63 @@ class HudRenderer : Disposable {
             } else {
                 // Subtle distant floating [E] hint
                 val alpha = (1f - (dist - 4.5f) / 9.5f).coerceIn(0.26f, 0.72f)
+                val sz = 24f
+                val px = proj.x - sz * 0.5f
+                val py = proj.y
+                drawPanel(px, py, sz, sz, 0.07f, 0.06f, 0.06f, alpha * 0.80f, 0.78f, 0.52f, 0.24f, alpha)
+                drawText("E", px + 7f, py + 5f, 2f, 1.0f, 0.86f, 0.62f, alpha)
+            }
+        }
+    }
+
+    private fun renderArenaPrompts(
+        camera: Camera,
+        arena: ColossusArena,
+        colossus: Colossus,
+        player: Player,
+        time: Float,
+    ) {
+        val bob = sin(time * 3.8f) * 0.14f
+        val pulse = 0.82f + 0.18f * sin(time * 5.2f)
+        val activeTarget = arena.nearestInteract
+
+        for (t in arena.interactTargets) {
+            val isNearest = (t === activeTarget)
+            val isHarpoon = t.kind == ArenaInteractKind.ISLAND2_HARPOON
+            val isl = arena.islands[t.islandIndex]
+            if (isl.expand < 0.70f) continue
+            if (isHarpoon && colossus.isTethered) continue
+            val isLocked = isHarpoon && !isl.solved
+            if (!isLocked && !arena.isTargetAvailable(t, colossus)) continue
+
+            val dist = player.position.dst(t.pos)
+            if (!isNearest && dist > 16.5f) continue
+            if (isLocked && dist > 12.0f) continue
+
+            worldTmp.set(t.pos.x, t.pos.y + 1.95f + bob, t.pos.z)
+            if (!projectToHud(camera, worldTmp, proj)) continue
+            if (proj.x < 32f || proj.x > screenW - 32f || proj.y < 48f || proj.y > screenH - 32f) continue
+
+            if (isLocked) {
+                val close = dist <= t.radius + 0.8f
+                val alpha = if (close) 0.94f else (1f - (dist - 4.5f) / 7.5f).coerceIn(0.32f, 0.78f)
+                val sz = if (close) 30f else 24f
+                val px = proj.x - sz * 0.5f
+                val py = proj.y
+                drawPanel(px, py, sz, sz, 0.08f, 0.04f, 0.04f, alpha * 0.85f, 0.90f, 0.24f, 0.12f, alpha)
+                val ico = sz - 10f
+                drawIcon(lockTex, px + 5f, py + 5f, ico, ico, 1.0f, 0.36f, 0.18f, alpha)
+            } else if (isNearest) {
+                val sz = 32f
+                val px = proj.x - sz * 0.5f
+                val py = proj.y
+                val br = if (isHarpoon) 1.0f else 0.94f
+                val bg = if (isHarpoon) 0.76f * pulse else 0.62f * pulse
+                val bb = 0.22f
+                drawPanel(px, py, sz, sz, 0.16f, 0.09f, 0.05f, 0.94f, br, bg, bb, 0.98f)
+                drawText("E", px + 10.5f, py + 9f, 2.2f, 1.0f, 0.95f, 0.82f, 1f)
+            } else {
+                val alpha = (1f - (dist - 4.5f) / 12.0f).coerceIn(0.26f, 0.72f)
                 val sz = 24f
                 val px = proj.x - sz * 0.5f
                 val py = proj.y
@@ -189,36 +252,105 @@ class HudRenderer : Disposable {
         }
     }
 
-    private fun renderColossusHud(colossus: Colossus, player: Player, time: Float) {
-        val pipW = 46f
+    /** Minimalist wordless top-center progress pips for the 3 Outer Precinct Seals + Central Convergence Core. */
+    private fun renderSanctuarySealPips(sanctuary: IntroSanctuary, time: Float) {
+        val pipW = 28f
         val gap = 8f
-        val totalW = pipW * Colossus.MAX_HP + gap * (Colossus.MAX_HP - 1)
-        val x = (screenW - totalW) * 0.5f
-        val y = screenH - 36f
+        val coreW = 14f
+        val totalW = pipW * 3 + coreW + gap * 3
+        val x0 = (screenW - totalW) * 0.5f
+        val y = screenH - 32f
+        val pulse = 0.85f + 0.15f * sin(time * 4.5f)
 
-        // Minimalist 3-pip crimson core health bar
-        for (i in 0 until Colossus.MAX_HP) {
-            val alive = i < colossus.hp
-            val px = x + i * (pipW + gap)
+        val states = booleanArrayOf(sanctuary.westWingSolved, sanctuary.northWingSolved, sanctuary.eastWingSolved)
+        var cx = x0
+        for (i in 0 until 3) {
+            val lit = states[i]
             drawPanel(
-                px, y, pipW, 9f,
-                if (alive) 0.92f else 0.12f,
-                if (alive) 0.18f else 0.10f,
-                if (alive) 0.06f else 0.10f,
-                0.88f,
-                if (alive) 1.0f else 0.35f,
-                if (alive) 0.48f else 0.28f,
-                if (alive) 0.16f else 0.22f,
+                cx, y, pipW, 8f,
+                if (lit) 0.96f else 0.10f,
+                if (lit) 0.52f else 0.09f,
+                if (lit) 0.12f else 0.09f,
+                0.86f,
+                if (lit) 1.0f else 0.42f,
+                if (lit) 0.78f * pulse else 0.30f,
+                if (lit) 0.28f else 0.20f,
                 0.85f,
             )
+            cx += pipW + gap
+        }
+        // Final Central Convergence Seal pip
+        val coreLit = sanctuary.altarUnsealed
+        drawPanel(
+            cx, y - 2f, coreW, 12f,
+            if (coreLit) 1.0f else 0.12f,
+            if (coreLit) 0.28f else 0.08f,
+            if (coreLit) 0.08f else 0.08f,
+            0.90f,
+            if (coreLit) 1.0f else 0.55f,
+            if (coreLit) 0.72f * pulse else 0.28f,
+            if (coreLit) 0.22f else 0.18f,
+            0.90f,
+        )
+    }
+
+    private fun renderColossusHud(arena: ColossusArena, colossus: Colossus, player: Player, time: Float) {
+        val pipW = 36f
+        val coreW = 20f
+        val gap = 8f
+        val totalW = pipW * 3 + coreW + gap * 3
+        val x = (screenW - totalW) * 0.5f
+        val y = screenH - 36f
+        val pulse = 0.82f + 0.18f * sin(time * 6.0f)
+
+        // 3 Floating Puzzle Island Seal pips + 1 Final Crown Core pip!
+        var cx = x
+        for (i in 0 until 3) {
+            val solved = arena.islands.getOrNull(i)?.solved == true
+            drawPanel(
+                cx, y, pipW, 9f,
+                if (solved) 0.98f else 0.12f,
+                if (solved) 0.60f else 0.10f,
+                if (solved) 0.14f else 0.10f,
+                0.88f,
+                if (solved) 1.0f else 0.40f,
+                if (solved) 0.82f * pulse else 0.30f,
+                if (solved) 0.26f else 0.22f,
+                0.86f,
+            )
+            cx += pipW + gap
+        }
+        // Final Colossus Crown Core pip (blazes crimson-gold once tethered & kneeling!)
+        val vuln = colossus.isCrownVulnerable
+        drawPanel(
+            cx, y - 2f, coreW, 13f,
+            if (vuln) 1.0f else 0.78f,
+            if (vuln) 0.34f * pulse else 0.14f,
+            if (vuln) 0.08f else 0.06f,
+            0.92f,
+            1.0f,
+            if (vuln) 0.82f * pulse else 0.42f,
+            if (vuln) 0.24f else 0.16f,
+            0.92f,
+        )
+
+        // Golden Tether Timer Bar directly beneath while the Colossus is kneeling!
+        if (colossus.isKneeling) {
+            val frac = colossus.kneelTimeFraction
+            val barY = y - 11f
+            val warnPulse = if (colossus.kneelTimeLeft < 5.0f) 0.55f + 0.45f * sin(time * 14f) else 1f
+            drawPanel(x, barY, totalW, 5f, 0.09f, 0.08f, 0.08f, 0.78f, 0.45f, 0.34f, 0.20f, 0.75f)
+            if (frac > 0.01f) {
+                drawPanel(x + 1f, barY + 1f, (totalW - 2f) * frac, 3f, 1.0f * warnPulse, 0.72f * warnPulse, 0.18f, 0.94f, 1.0f, 0.85f, 0.36f, 0.95f)
+            }
         }
 
-        // Pulsing wordless LMB icon when standing on the head weak point
+        // Pulsing wordless LMB icon when standing on the exposed head weak point
         if (player.nearWeakPoint) {
-            val pulse = 0.72f + 0.28f * sin(time * 8f)
+            val lmbPulse = 0.72f + 0.28f * sin(time * 8f)
             val mx = screenW * 0.5f - 15f
-            val my = y - 40f
-            drawPanel(mx, my, 30f, 34f, 0.14f, 0.05f, 0.04f, 0.88f, 1.0f, 0.42f, 0.14f, pulse)
+            val my = y - 52f
+            drawPanel(mx, my, 30f, 34f, 0.14f, 0.05f, 0.04f, 0.88f, 1.0f, 0.42f, 0.14f, lmbPulse)
             drawIcon(lmbTex, mx + 7f, my + 7f, 16f, 20f, 1.0f, 0.90f, 0.72f, 1f)
         }
     }

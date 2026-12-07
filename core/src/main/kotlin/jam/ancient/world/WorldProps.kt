@@ -238,19 +238,13 @@ class WorldProps {
         val baseX = gx * CELL_SIZE
         val baseZ = gz * CELL_SIZE
 
-        val sanctX = Terrain.valleyCenterX(IntroSanctuary.SANCTUARY_Z) + 6f
-        val sanctZ = IntroSanctuary.SANCTUARY_Z
-        val sanctClear2 = IntroSanctuary.CLEAR_RADIUS * IntroSanctuary.CLEAR_RADIUS
-
         // 1. Solid boulder outcrops (1–2 natural rock formations per cell across valley & slopes)
         val rockClusters = 1 + if (rng.nextFloat() < 0.65f) 1 else 0
         for (k in 0 until rockClusters) {
             val rx = baseX + (0.15f + rng.nextFloat() * 0.7f) * CELL_SIZE
             val rz = baseZ + (0.15f + rng.nextFloat() * 0.7f) * CELL_SIZE
-            // Keep intro sanctuary courtyard & spawn completely clear of random boulders
-            val sdx = rx - sanctX
-            val sdz = rz - sanctZ
-            if (sdx * sdx + sdz * sdz < sanctClear2) continue
+            // Keep all 4 sanctuary precincts & connecting avenues completely clear of random boulders
+            if (IntroSanctuary.isInsideClearZone(rx, rz)) continue
             addBoulderCluster(cell, rx, rz, rng)
         }
 
@@ -258,7 +252,7 @@ class WorldProps {
         val sx = baseX + (0.22f + rng.nextFloat() * 0.56f) * CELL_SIZE
         val sz = baseZ + (0.22f + rng.nextFloat() * 0.56f) * CELL_SIZE
         val valleyDist = abs(sx - Terrain.valleyCenterX(sz))
-        val inSanctuary = (sx - sanctX) * (sx - sanctX) + (sz - sanctZ) * (sz - sanctZ) < sanctClear2
+        val inSanctuary = IntroSanctuary.isInsideClearZone(sx, sz)
 
         if (!inSanctuary && valleyDist > 31f && rng.nextFloat() < 0.72f) {
             val yaw = rng.nextFloat() * MathUtils.PI2
@@ -280,7 +274,7 @@ class WorldProps {
             if (rng.nextFloat() > 0.58f) continue
             val tx = baseX + (0.12f + rng.nextFloat() * 0.76f) * CELL_SIZE
             val tz = baseZ + (0.12f + rng.nextFloat() * 0.76f) * CELL_SIZE
-            if ((tx - sanctX) * (tx - sanctX) + (tz - sanctZ) * (tz - sanctZ) < sanctClear2) continue
+            if (IntroSanctuary.isInsideClearZone(tx, tz)) continue
             val tDist = abs(tx - Terrain.valleyCenterX(tz))
             if (tDist < 31f) continue
             val ty = Terrain.height(tx, tz) - 0.12f

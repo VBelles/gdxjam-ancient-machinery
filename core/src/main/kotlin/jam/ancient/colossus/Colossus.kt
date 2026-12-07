@@ -12,6 +12,13 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
+enum class ColossusFightState {
+    PATROL,
+    STAGGERING,
+    KNEELING,
+    RECOVERING,
+}
+
 /**
  * A towering (~64m) organic, diabolical ancient titan sculpted from volcanic basalt crags:
  * hunched skeletal-citadel torso with a smoldering hellfire ribcage furnace, sweeping curved
@@ -29,12 +36,37 @@ class Colossus(seed: Long) {
     var assembly = 1f
     /** 0 = dormant dark obsidian, 1 = blazing hellfire eyes, furnace & weak point. */
     var eyeGlow = 1f
-    /** Weak-point health; striking the glowing crown core 3 times shatters the Colossus back into desert rubble! */
+    /** Weak-point health; striking the exposed glowing crown core 3 times shatters the Colossus! */
     var hp = MAX_HP
     val isDead: Boolean get() = hp <= 0
     /** World position of the levitating glowing weak-point core (tracks crown when assembled). */
     val corePos = Vector3()
     val isAssembled: Boolean get() = assembly >= 0.99f && hp > 0
+
+    // Boss encounter state machine (Infinite Valley March -> Final Tether Stagger -> Kneeling -> Final Strike!)
+    val initialPos = Vector3()
+    var fightState = ColossusFightState.PATROL
+        private set
+    var kneelAmount = 0f
+        private set
+    var kneelTimeLeft = 0f
+        private set
+    val kneelTimeFraction: Float get() = (kneelTimeLeft / KNEEL_DURATION).coerceIn(0f, 1f)
+    var tetherBastionIndex = -1
+        private set
+    val tetherOrigin = Vector3()
+    var justKnelt = false
+        private set
+    var justBrokeFree = false
+        private set
+    val isTethered: Boolean get() = fightState == ColossusFightState.STAGGERING || fightState == ColossusFightState.KNEELING
+    val isKneeling: Boolean get() = fightState == ColossusFightState.KNEELING
+    val isCrownVulnerable: Boolean get() = isAssembled && fightState == ColossusFightState.KNEELING && !crownHitThisKneel
+
+    private var stateTimer = 0f
+    private var crownHitThisKneel = false
+    private var kneelTargetHeading = 0f
+    private var staggerStartHeading = 0f
 
     private val rnd = RandomXS128(seed)
     private val root = Matrix4()
@@ -204,10 +236,10 @@ class Colossus(seed: Long) {
         }
         // Central dorsal spine crest curving sharply BACKWARD (stays below crown so twin head horns dominate the skyline!)
         addCurvedHorn(chestPart, 0f, chestLen * 0.44f, -5.6f, 0f, chestLen * 0.64f, -9.8f, 0f, chestLen * 0.86f, -12.6f, 2.3f, 0.45f)
-        // Staggered back terraces leading smoothly up to the broad shoulder deck
+        // Staggered back terraces leading smoothly up to the broad shoulder deck + forward neck collar deck
         addCorbeledLedge(chestPart, topY = chestLen * 0.28f, cx = -3.6f, cz = -7.2f, rx = 6.8f, rz = 3.2f, depth = 2.9f)
         addCorbeledLedge(chestPart, topY = chestLen * 0.58f, cx = 3.6f, cz = -7.6f, rx = 7.2f, rz = 3.3f, depth = 3.0f)
-        addCorbeledLedge(chestPart, topY = chestLen * 0.90f, cx = 0f, cz = -0.8f, rx = shoulderHalf * 0.96f, rz = 6.8f, depth = 2.9f)
+        addCorbeledLedge(chestPart, topY = chestLen * 0.90f, cx = 0f, cz = -0.4f, rx = shoulderHalf * 0.96f, rz = 7.4f, depth = 2.9f)
 
         // 4. Head: terrifying horned obsidian demon skull — angular cheekbones, frowning V-brow, hellfire maw & sweeping horns!
         head = bone(chest, 0f, chestLen * 1.04f, 3.6f)
@@ -272,11 +304,11 @@ class Colossus(seed: Long) {
             )
         }
 
-        // Flat forged-bronze sanctum altar on the crown of the skull + glowing crimson Weak Point!
+        // Broad flat forged-bronze sanctum altar on the crown of the skull + glowing crimson Weak Point!
         val crownY = headSize * 2.22f
-        addCorbeledLedge(headPart, topY = crownY, cx = 0f, cz = -0.15f, rx = headSize * 0.84f, rz = headSize * 0.88f, depth = 1.8f)
-        paintTopCore(headPart, crownY + 0.12f, radius = 1.75f)
-        weakPointLocal.set(0f, crownY + 0.8f, -0.15f)
+        addCorbeledLedge(headPart, topY = crownY, cx = 0f, cz = 0.05f, rx = headSize * 1.04f, rz = headSize * 1.06f, depth = 2.0f)
+        paintTopCore(headPart, crownY + 0.12f, radius = 2.15f)
+        weakPointLocal.set(0f, crownY + 0.85f, 0.05f)
 
         // Deep-set, unmistakably clear slanted demonic eyes cleanly framed below the V-angled brow ridge
         val eyeY = ((headSize * 1.18f - headPart.origin.y) / cell).toInt().coerceIn(2, headPart.sy - 3)
@@ -416,8 +448,9 @@ class Colossus(seed: Long) {
         }
 
         skeleton = Skeleton(bones)
-        val startX = Terrain.valleyCenterX(0f)
-        position.set(startX, Terrain.height(startX, 0f), 0f)
+        val startX = Terrain.valleyCenterX(START_Z)
+        initialPos.set(startX, Terrain.height(startX, START_Z), START_Z)
+        position.set(initialPos)
         update(0f)
     }
 
@@ -538,48 +571,169 @@ class Colossus(seed: Long) {
         return found
     }
 
+    fun resetEncounter() {
+        hp = MAX_HP
+        fightState = ColossusFightState.PATROL
+        kneelAmount = 0f
+        kneelTimeLeft = 0f
+        tetherBastionIndex = -1
+        crownHitThisKneel = false
+        stateTimer = 0f
+        justKnelt = false
+        justBrokeFree = false
+        heading = 0f
+        position.set(initialPos)
+        update(0f)
+    }
+
+    /** Fires the final Floating Island's Solar Anchor Tether, halting the march & kneeling the Colossus toward it! */
+    fun triggerTetherStagger(islandIndex: Int, harpoonPos: Vector3): Boolean {
+        if (!isAssembled || fightState != ColossusFightState.PATROL) return false
+        fightState = ColossusFightState.STAGGERING
+        stateTimer = 0f
+        crownHitThisKneel = false
+        tetherBastionIndex = islandIndex
+        tetherOrigin.set(harpoonPos)
+        staggerStartHeading = heading
+        kneelTargetHeading = kotlin.math.atan2(harpoonPos.x - position.x, harpoonPos.z - position.z)
+        val dx = harpoonPos.x - position.x
+        val dz = harpoonPos.z - position.z
+        val d = kotlin.math.sqrt(dx * dx + dz * dz).coerceAtLeast(1f)
+        triggerHitRipple(chestCoreWorldPos(Vector3()), Vector3(-dx / d, 0.25f, -dz / d), intensity = 1.8f)
+        return true
+    }
+
+    /** Called when the player lands the lethal Relic Blade strike on the exposed kneeling Crown Weak Point. */
+    fun consumeCrownStrike(): Boolean {
+        if (!isCrownVulnerable) return false
+        crownHitThisKneel = true
+        hp = (hp - 1).coerceAtLeast(0)
+        return true
+    }
+
+    /** Keeps the Colossus pinned on its knee during the dramatic final strike & leap-off cinematic. */
+    fun holdKneelingPose() {
+        kneelAmount = 1f
+        kneelTimeLeft = KNEEL_DURATION
+    }
+
     fun update(dt: Float) {
         time += dt
         justStepped = false
+        justKnelt = false
+        justBrokeFree = false
         if (stepAge < 10f) stepAge += dt
         for (i in 0 until MAX_HITS) {
             if (hitAge[i] < 10f) hitAge[i] += dt
         }
 
-        if (walking) phase += dt * cadence
+        // Advance boss fight state machine
+        when (fightState) {
+            ColossusFightState.PATROL -> {
+                kneelAmount = max(0f, kneelAmount - dt * 1.4f)
+            }
+            ColossusFightState.STAGGERING -> {
+                stateTimer += dt
+                val u = (stateTimer / STAGGER_DURATION).coerceIn(0f, 1f)
+                val ease = u * u * (3f - 2f * u)
+                kneelAmount = ease
+                heading = lerpAngleRad(staggerStartHeading, kneelTargetHeading, ease)
+                if (u >= 1f) {
+                    fightState = ColossusFightState.KNEELING
+                    stateTimer = 0f
+                    kneelTimeLeft = KNEEL_DURATION
+                    kneelAmount = 1f
+                    justKnelt = true
+                    triggerStepPulse(0, strength = 1.75f)
+                }
+            }
+            ColossusFightState.KNEELING -> {
+                kneelAmount = 1f
+                if (!crownHitThisKneel) {
+                    kneelTimeLeft = max(0f, kneelTimeLeft - dt)
+                    if (kneelTimeLeft <= 0f) {
+                        fightState = ColossusFightState.RECOVERING
+                        stateTimer = 0f
+                        justBrokeFree = true
+                        triggerStepPulse(1, strength = 1.35f)
+                    }
+                }
+            }
+            ColossusFightState.RECOVERING -> {
+                stateTimer += dt
+                val u = (stateTimer / RECOVER_DURATION).coerceIn(0f, 1f)
+                val ease = u * u * (3f - 2f * u)
+                kneelAmount = 1f - ease
+                if (u >= 1f) {
+                    fightState = ColossusFightState.PATROL
+                    kneelAmount = 0f
+                    tetherBastionIndex = -1
+                    crownHitThisKneel = false
+                    stateTimer = 0f
+                }
+            }
+        }
+
+        val walkActive = walking && fightState == ColossusFightState.PATROL
+        if (walkActive) phase += dt * cadence
         val s = sin(phase)
         val c = cos(phase)
-        val step = if (walking) 1f else 0f
+        val step = (if (walkActive) 1f else 0f) * (1f - kneelAmount)
+        val k = kneelAmount
+        val strain = if (fightState == ColossusFightState.KNEELING) {
+            val warn = if (!crownHitThisKneel && kneelTimeLeft < 5.0f) (1f - kneelTimeLeft / 5.0f) else 0f
+            sin(time * (2.6f + warn * 7f)) * (0.018f + warn * 0.035f)
+        } else 0f
 
         for (side in 0..1) {
             val sign = if (side == 0) 1f else -1f
-            val leg = -sign * s * stride * step
-            val knee = 0.12f + max(0f, sign * c) * 0.62f * step
-            bones[thigh[side]].rotation.setEulerAnglesRad(0f, leg, sign * 0.04f)
-            bones[shin[side]].rotation.setEulerAnglesRad(0f, knee, -sign * 0.04f)
-            bones[foot[side]].rotation.setEulerAnglesRad(0f, -(leg + knee), 0f)
-            // Predatory wide-shouldered, slightly hunched demonic arm carriage with heavy swinging weight
-            bones[upperArm[side]].rotation.setEulerAnglesRad(
-                sign * 0.08f,
-                -0.06f + sign * s * 0.24f * step,
-                sign * 0.17f,
-            )
-            bones[forearm[side]].rotation.setEulerAnglesRad(
-                -sign * 0.12f,
-                -0.44f - max(0f, -sign * s) * 0.18f * step,
-                -sign * 0.10f,
-            )
-        }
-        bones[pelvis].offset.y = pelvisHeight + legLength * (cos(stride * s * step) - 1f)
-        bones[pelvis].rotation.setEulerAnglesRad(0.055f * s * step, 0.03f, 0.035f * s * step)
-        // Deep ominous demonic hunch looming forward over the valley
-        bones[spine].rotation.setEulerAnglesRad(-0.04f * s * step, 0.13f + 0.02f * sin(time * 0.55f), 0f)
-        bones[chest].rotation.setEulerAnglesRad(-0.03f * s * step, 0.09f + 0.025f * sin(time * 0.55f - 0.6f), 0f)
-        // Head levels out & glares menacingly forward/slightly down from beneath the V-brow
-        bones[head].rotation.setEulerAnglesRad(0.28f * sin(time * 0.21f), -0.06f + 0.04f * sin(time * 0.31f), 0.025f * cos(time * 0.17f))
+            val walkLeg = -sign * s * stride * step
+            val walkKnee = 0.12f + max(0f, sign * c) * 0.62f * step
+            // Kneeling legs: left (side=0) drops knee onto desert sand; right (side=1) braces forward!
+            val kneelThigh = if (side == 0) 0.56f else -1.04f
+            val kneelShin = if (side == 0) 1.24f else 1.18f
+            val kneelFoot = -(kneelThigh + kneelShin) * 0.85f
 
-        if (walking) {
-            // Keep smooth continuous monumental momentum across double-support (never stalls/freezes at c == 0!)
+            val leg = MathUtils.lerp(walkLeg, kneelThigh, k)
+            val knee = MathUtils.lerp(walkKnee, kneelShin, k)
+            val footPitch = MathUtils.lerp(-(walkLeg + walkKnee), kneelFoot, k)
+            bones[thigh[side]].rotation.setEulerAnglesRad(0f, leg, sign * (0.04f + 0.08f * k))
+            bones[shin[side]].rotation.setEulerAnglesRad(0f, knee, -sign * (0.04f + 0.06f * k))
+            bones[foot[side]].rotation.setEulerAnglesRad(0f, footPitch, 0f)
+
+            val armPitch = MathUtils.lerp(-0.06f + sign * s * 0.24f * step, -0.78f + strain * 0.8f, k)
+            val armRoll = MathUtils.lerp(sign * 0.17f, sign * 0.28f, k)
+            val forePitch = MathUtils.lerp(-0.44f - max(0f, -sign * s) * 0.18f * step, -0.32f, k)
+            bones[upperArm[side]].rotation.setEulerAnglesRad(sign * (0.08f + 0.14f * k), armPitch, armRoll)
+            bones[forearm[side]].rotation.setEulerAnglesRad(-sign * 0.12f, forePitch, -sign * 0.10f)
+        }
+
+        val standPelvisY = pelvisHeight + legLength * (cos(stride * s * step) - 1f)
+        val kneelPelvisY = pelvisHeight * 0.28f
+        bones[pelvis].offset.y = MathUtils.lerp(standPelvisY, kneelPelvisY, k)
+        bones[pelvis].rotation.setEulerAnglesRad(
+            0.055f * s * step,
+            MathUtils.lerp(0.03f, 0.22f, k),
+            0.035f * s * step,
+        )
+        bones[spine].rotation.setEulerAnglesRad(
+            -0.04f * s * step,
+            MathUtils.lerp(0.13f + 0.02f * sin(time * 0.55f), 0.39f + strain, k),
+            0f,
+        )
+        bones[chest].rotation.setEulerAnglesRad(
+            -0.03f * s * step,
+            MathUtils.lerp(0.09f + 0.025f * sin(time * 0.55f - 0.6f), 0.37f + strain, k),
+            0f,
+        )
+        bones[head].rotation.setEulerAnglesRad(
+            MathUtils.lerp(0.28f * sin(time * 0.21f), sin(time * 1.4f) * 0.05f, k),
+            MathUtils.lerp(-0.06f + 0.04f * sin(time * 0.31f), -0.88f + strain * 0.6f, k),
+            MathUtils.lerp(0.025f * cos(time * 0.17f), 0f, k),
+        )
+
+        if (walkActive) {
+            // Monumental endless march down the infinite desert valley!
             val forwardFlow = 0.30f + 0.70f * abs(c)
             val speed = legLength * stride * forwardFlow * cadence * cos(stride * s)
             val targetX = Terrain.valleyCenterX(position.z + 55f)
@@ -597,8 +751,7 @@ class Colossus(seed: Long) {
             weakPointWorldPos(corePos)
         }
 
-        // Detect heavy footfalls right as each swinging knee locks straight into ground contact.
-        if (walking && dt > 0f) {
+        if (walkActive && dt > 0f) {
             if (prevCos > 0f && c <= 0f) {
                 triggerStepPulse(0)
             } else if (prevCos < 0f && c >= 0f) {
@@ -606,6 +759,13 @@ class Colossus(seed: Long) {
             }
         }
         prevCos = c
+    }
+
+    private fun lerpAngleRad(a: Float, b: Float, t: Float): Float {
+        var diff = (b - a) % MathUtils.PI2
+        if (diff > MathUtils.PI) diff -= MathUtils.PI2
+        if (diff < -MathUtils.PI) diff += MathUtils.PI2
+        return a + diff * t
     }
 
     /** Triggers a heavy footstep shockwave that ripples upward through the colossus' stone blocks. */
@@ -630,7 +790,11 @@ class Colossus(seed: Long) {
 
     companion object {
         const val MAX_HITS = 4
-        const val MAX_HP = 3
+        const val MAX_HP = 1
+        const val START_Z = 0f
+        const val STAGGER_DURATION = 1.85f
+        const val KNEEL_DURATION = 36.0f
+        const val RECOVER_DURATION = 2.20f
         private val FLOOR_OFFSETS = floatArrayOf(
             0f, 0f,
             0.24f, 0f,
