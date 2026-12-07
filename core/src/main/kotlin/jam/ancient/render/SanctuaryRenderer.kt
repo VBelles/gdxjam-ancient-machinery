@@ -83,14 +83,21 @@ class SanctuaryRenderer : Disposable {
             for (ab in sanctuary.areaBoxes) {
                 if (!areaVisible[ab.areaId]) continue
                 val s = ab.box
-                drawBox(s.cx, s.cy, s.cz, s.hx * 2f, s.hy * 2f, s.hz * 2f, s.yaw, 0f, 0f, 0.24f, 0.22f, 0.20f, 0f)
                 if (ab.drawCap && s.hx >= 1.0f && s.hy >= 0.6f) {
+                    // Seat the bronze cap solidly onto the top of the stone body with slight overlap so
+                    // there is never a gap at the beveled corners and the stone never pokes through the top.
+                    val capH = 0.22f
+                    val seat = 0.06f
+                    val bodyH = (s.hy * 2f - capH + seat).coerceAtLeast(0.1f)
+                    drawBox(s.cx, s.cy - (capH - seat) * 0.5f, s.cz, s.hx * 2f, bodyH, s.hz * 2f, s.yaw, 0f, 0f, 0.24f, 0.22f, 0.20f, 0f)
                     drawBox(
-                        s.cx, s.cy + s.hy - 0.16f, s.cz,
-                        s.hx * 2.05f, 0.22f, s.hz * 2.05f,
+                        s.cx, s.cy + s.hy - capH * 0.5f, s.cz,
+                        s.hx * 2.05f, capH, s.hz * 2.05f,
                         s.yaw, 0f, 0f,
                         0.34f, 0.24f, 0.14f, 0f,
                     )
+                } else {
+                    drawBox(s.cx, s.cy, s.cz, s.hx * 2f, s.hy * 2f, s.hz * 2f, s.yaw, 0f, 0f, 0.24f, 0.22f, 0.20f, 0f)
                 }
             }
 
@@ -259,8 +266,10 @@ class SanctuaryRenderer : Disposable {
             val w = sh.halfX * 2f
             val d = sh.halfZ * 2f
             val h = sh.height
-            drawBox(p.x, y, p.z, w, h, d, 0f, 0f, 0f, 0.20f, 0.19f, 0.18f, 0f)
-            drawBox(p.x, y + h * 0.44f, p.z, w + 0.14f, 0.30f, d + 0.14f, 0f, 0f, 0f, 0.44f, 0.30f, 0.15f, 0f)
+            val capH = 0.30f
+            val bodyH = (h - capH).coerceAtLeast(0.1f)
+            drawBox(p.x, y - capH * 0.5f, p.z, w, bodyH, d, 0f, 0f, 0f, 0.20f, 0.19f, 0.18f, 0f)
+            drawBox(p.x, y + h * 0.5f - capH * 0.5f, p.z, w + 0.14f, capH, d + 0.14f, 0f, 0f, 0f, 0.44f, 0.30f, 0.15f, 0f)
             val anyPressed = sh.requiredPlateIds.any { sanctuary.plates[it].pressed }
             val allPressed = sh.requiredPlateIds.all { sanctuary.plates[it].pressed }
             val runeGlow = when {
@@ -319,15 +328,17 @@ class SanctuaryRenderer : Disposable {
                 b.onPlate -> 0.85f
                 else -> 0.30f + 0.14f * sin(time * 2.8f + b.id * 1.7f)
             }
-            drawBox(b.pos.x, b.pos.y, b.pos.z, s, s, s, 0f, 0f, 0f, 0.21f, 0.20f, 0.20f, 0f)
-            drawBox(b.pos.x, b.pos.y + b.halfSize - 0.14f, b.pos.z, s * 1.06f, 0.22f, s * 1.06f, 0f, 0f, 0f, 0.46f, 0.31f, 0.16f, 0f)
-            drawBox(b.pos.x, b.pos.y - b.halfSize + 0.14f, b.pos.z, s * 1.06f, 0.22f, s * 1.06f, 0f, 0f, 0f, 0.46f, 0.31f, 0.16f, 0f)
+            val capH = 0.22f
+            val bodyH = (s - capH * 2f).coerceAtLeast(0.1f)
+            drawBox(b.pos.x, b.pos.y, b.pos.z, s, bodyH, s, 0f, 0f, 0f, 0.21f, 0.20f, 0.20f, 0f)
+            drawBox(b.pos.x, b.pos.y + b.halfSize - capH * 0.5f, b.pos.z, s * 1.06f, capH, s * 1.06f, 0f, 0f, 0f, 0.46f, 0.31f, 0.16f, 0f)
+            drawBox(b.pos.x, b.pos.y - b.halfSize + capH * 0.5f, b.pos.z, s * 1.06f, capH, s * 1.06f, 0f, 0f, 0f, 0.46f, 0.31f, 0.16f, 0f)
             drawBox(
                 b.pos.x, b.pos.y, b.pos.z, s * 1.04f, 0.24f, s * 0.42f, 0f, 0f, 0f,
                 if (lit) 2.5f else 1.7f, if (lit) 0.72f else 0.36f, if (lit) 0.18f else 0.10f, glow,
             )
             drawBox(
-                b.pos.x, b.pos.y, b.pos.z, s * 0.42f, 0.24f, s * 1.04f, 0f, 0f, 0f,
+                b.pos.x, b.pos.y, b.pos.z, s * 0.42f, 0.22f, s * 1.04f, 0f, 0f, 0f,
                 if (lit) 2.5f else 1.7f, if (lit) 0.72f else 0.36f, if (lit) 0.18f else 0.10f, glow,
             )
         }
@@ -352,11 +363,14 @@ class SanctuaryRenderer : Disposable {
                     drawBox(p.x, p.y - p.thickness * 0.75f, p.z, 0.72f, 0.72f, 0.72f, time * 1.6f, 0.5f, 0.5f, 2.4f, 0.42f, 0.10f, p.reveal)
                 }
             } else {
+                if (p.reveal <= 0.02f) continue
+                val t = (p.reveal / 0.25f).coerceIn(0f, 1f)
+                val sc = t * t * (3f - 2f * t)
                 val glow = p.reveal * 0.85f
-                drawCyl(p.x, p.y, p.z, p.radius, p.thickness, time * 0.22f + p.phase, 0.23f, 0.21f, 0.20f, 0f)
-                drawCyl(p.x, p.y - p.thickness * 0.42f, p.z, p.radius * 0.82f, 0.20f, -time * 0.4f + p.phase, 0.42f, 0.28f, 0.16f, glow * 0.25f)
+                drawCyl(p.x, p.y, p.z, p.radius * sc, p.thickness * sc, time * 0.22f + p.phase, 0.23f, 0.21f, 0.20f, 0f)
+                drawCyl(p.x, p.y - p.thickness * 0.42f * sc, p.z, p.radius * 0.82f * sc, 0.20f * sc, -time * 0.4f + p.phase, 0.42f, 0.28f, 0.16f, glow * 0.25f)
                 if (p.reveal > 0.08f) {
-                    drawBox(p.x, p.y - p.thickness * 0.72f, p.z, 0.55f, 0.55f, 0.55f, time * 1.4f + p.phase, 0.5f, 0.5f, 2.2f, 0.28f, 0.08f, glow)
+                    drawBox(p.x, p.y - p.thickness * 0.72f * sc, p.z, 0.55f * sc, 0.55f * sc, 0.55f * sc, time * 1.4f + p.phase, 0.5f, 0.5f, 2.2f, 0.28f, 0.08f, glow)
                 }
             }
         }

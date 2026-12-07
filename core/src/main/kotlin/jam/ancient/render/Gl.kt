@@ -441,13 +441,13 @@ fun weatheredStoneMesh(): Mesh {
                 val cz = n[2] + u[2] * su + w[2] * sw
                 pos.set(cx, cy, cz)
                 val sphereLen = pos.len()
-                // Blend 68% cube + 32% sphere -> natural beveled stone corners, plus subtle organic chip.
-                val bx = cx * 0.68f + (cx / sphereLen) * 0.32f * 1.16f
-                val by = cy * 0.68f + (cy / sphereLen) * 0.32f * 1.16f
-                val bz = cz * 0.68f + (cz / sphereLen) * 0.32f * 1.16f
-                val chip = 1.0f + 0.06f * kotlin.math.sin(bx * 5.2f + by * 3.7f) * kotlin.math.cos(bz * 4.5f)
+                // Blend 90% cube + 10% sphere -> crisp cut masonry with gently beveled edges and subtle organic chip.
+                val bx = cx * 0.90f + (cx / sphereLen) * 0.10f * 1.04f
+                val by = cy * 0.90f + (cy / sphereLen) * 0.10f * 1.04f
+                val bz = cz * 0.90f + (cz / sphereLen) * 0.10f * 1.04f
+                val chip = 1.0f + 0.018f * kotlin.math.sin(bx * 5.2f + by * 3.7f) * kotlin.math.cos(bz * 4.5f)
                 pos.set(bx, by, bz).scl(0.5f * chip)
-                norm.set(n[0] * 0.72f + cx * 0.28f, n[1] * 0.72f + cy * 0.28f, n[2] * 0.72f + cz * 0.28f).nor()
+                norm.set(n[0] * 0.86f + cx * 0.14f, n[1] * 0.86f + cy * 0.14f, n[2] * 0.86f + cz * 0.14f).nor()
 
                 verts[v++] = pos.x; verts[v++] = pos.y; verts[v++] = pos.z
                 verts[v++] = norm.x; verts[v++] = norm.y; verts[v++] = norm.z

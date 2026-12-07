@@ -53,6 +53,7 @@ class AudioDirector : Disposable {
     private var sfxBlockDrag: Sound? = null
     private var sfxBlockDrop: Sound? = null
     private var sfxPlateClick: Sound? = null
+    private var sfxPuzzleSolved: Sound? = null
     private var sfxAltarUnseal: Sound? = null
     private var sfxSwordPullStrain: Sound? = null
     private var sfxSwordUnsheathe: Sound? = null
@@ -101,6 +102,7 @@ class AudioDirector : Disposable {
         sfxBlockDrag = loadSound("audio/block_drag.wav")
         sfxBlockDrop = loadSound("audio/block_drop.wav")
         sfxPlateClick = loadSound("audio/plate_click.wav")
+        sfxPuzzleSolved = loadSound("audio/puzzle_solved.wav")
         sfxAltarUnseal = loadSound("audio/altar_unseal.wav")
         sfxSwordPullStrain = loadSound("audio/sword_pull_strain.wav")
         sfxSwordUnsheathe = loadSound("audio/sword_unsheathe.wav")
@@ -307,6 +309,11 @@ class AudioDirector : Disposable {
         }
     }
 
+    fun onPuzzleSolved() {
+        // Play at exact pitch (no jitter) so the melodic chime stays in tune.
+        playSfx(sfxPuzzleSolved, volume = 0.90f, pitchJitter = 0f)
+    }
+
     fun onAltarUnsealed() {
         playSfx(sfxAltarUnseal, volume = 0.92f, pitchJitter = 0.02f)
     }
@@ -473,6 +480,7 @@ class AudioDirector : Disposable {
         sfxBlockDrag?.dispose()
         sfxBlockDrop?.dispose()
         sfxPlateClick?.dispose()
+        sfxPuzzleSolved?.dispose()
         sfxAltarUnseal?.dispose()
         sfxSwordPullStrain?.dispose()
         sfxSwordUnsheathe?.dispose()

@@ -401,7 +401,7 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
         if (sanctuary.justSolvedAnyWing) {
             debris.burst(sanctuary.cagedCorePos, count = 22, baseSpeed = 10f, emberRatio = 0.90f, scaleMul = 0.65f)
             cameraShake = max(cameraShake, 0.34f)
-            audioDirector.onAltarUnsealed()
+            audioDirector.onPuzzleSolved()
         }
         return true
     }
@@ -513,11 +513,12 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
         if (sanctuary.justSolvedAnyWing && cinematic.isDormant) {
             debris.burst(sanctuary.cagedCorePos, count = 22, baseSpeed = 10f, emberRatio = 0.90f, scaleMul = 0.65f)
             cameraShake = max(cameraShake, 0.34f)
-            audioDirector.onAltarUnsealed()
+            audioDirector.onPuzzleSolved()
         }
         if (!prevAltarUnsealed && sanctuary.altarUnsealed && cinematic.isDormant) {
             debris.burst(sanctuary.cagedCorePos, count = 24, baseSpeed = 10.5f, emberRatio = 0.90f, scaleMul = 0.70f)
             cameraShake = max(cameraShake, 0.36f)
+            audioDirector.onPuzzleSolved()
             audioDirector.onAltarUnsealed()
         }
         prevAltarUnsealed = sanctuary.altarUnsealed
@@ -581,7 +582,7 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
             val isl = colossusArena.islands[colossusArena.justSolvedIsland]
             debris.burst(isl.center, count = 24, baseSpeed = 10.5f, emberRatio = 0.92f, scaleMul = 0.70f)
             cameraShake = max(cameraShake, 0.34f)
-            audioDirector.onAltarUnsealed()
+            audioDirector.onPuzzleSolved()
             audioDirector.onSlabRise()
         }
 

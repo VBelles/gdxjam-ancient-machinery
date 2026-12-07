@@ -145,8 +145,8 @@ class ArenaRenderer : Disposable {
 
         // 1. Core Deck (always solid & level!)
         drawBox(c.x, c.y, c.z, isl.coreHalfT * 2f * rev, t, isl.coreHalfR * 2f * rev, isl.yaw, 0f, 0f, 0.21f, 0.20f, 0.195f, 0f)
-        // Forged-bronze chamfer trim around Core Deck
-        drawBox(c.x, c.y + t * 0.40f, c.z, (isl.coreHalfT * 2f + 0.24f) * rev, 0.20f * rev, (isl.coreHalfR * 2f + 0.24f) * rev, isl.yaw, 0f, 0f, 0.40f, 0.27f, 0.14f, 0f)
+        // Forged-bronze chamfer trim around Core Deck (kept below the deck top so it never pokes through)
+        drawBox(c.x, c.y + t * 0.22f, c.z, (isl.coreHalfT * 2f + 0.24f) * rev, 0.22f * rev, (isl.coreHalfR * 2f + 0.24f) * rev, isl.yaw, 0f, 0f, 0.40f, 0.27f, 0.14f, 0f)
         // Giant spinning bronze gear & glowing levitation heart underneath Core Deck
         drawGear(c.x, c.y - t * 0.72f, c.z, 4.4f * rev, time * (if (isl.index % 2 == 0) 0.36f else -0.36f), horizontal = true, yaw = 0f, 0.42f, 0.28f, 0.15f, solvedGlow * 0.28f)
         drawBox(c.x, c.y - t * 1.45f, c.z, 1.05f * rev, 1.05f * rev, 1.05f * rev, time * 1.2f + isl.index, 0.5f, 0.5f, if (isl.solved) 2.8f else 2.2f, if (isl.solved) 0.82f else 0.42f, 0.16f, solvedGlow)
@@ -161,7 +161,7 @@ class ArenaRenderer : Disposable {
             val wy = c.y + dropY
             val wz = c.z + isl.tangZ * slideT
             drawBox(wx, wy, wz, 5.8f * wingScale, t * 0.94f, 7.2f * wingScale, isl.yaw, 0f, foldTiltZ, 0.22f, 0.205f, 0.195f, 0f)
-            drawBox(wx, wy + t * 0.38f * e, wz, 5.95f * wingScale, 0.18f * rev, 7.35f * wingScale, isl.yaw, 0f, foldTiltZ, 0.39f, 0.26f, 0.14f, 0f)
+            drawBox(wx, wy + t * 0.20f * e, wz, 5.95f * wingScale, 0.20f * rev, 7.35f * wingScale, isl.yaw, 0f, foldTiltZ, 0.39f, 0.26f, 0.14f, 0f)
             // Glowing hinge seam beam where wing locks into Core Deck!
             if (e > 0.25f) {
                 val hx = c.x + isl.tangX * (4.7f * side)
@@ -187,7 +187,7 @@ class ArenaRenderer : Disposable {
         val owy = c.y + dropR
         val owz = c.z + isl.radZ * slideR
         drawBox(owx, owy, owz, 8.0f * outerScale, t * 0.94f, 5.6f * outerScale, isl.yaw, foldTiltX, 0f, 0.22f, 0.205f, 0.195f, 0f)
-        drawBox(owx, owy + t * 0.38f * e, owz, 8.15f * outerScale, 0.18f * rev, 5.75f * outerScale, isl.yaw, foldTiltX, 0f, 0.39f, 0.26f, 0.14f, 0f)
+        drawBox(owx, owy + t * 0.20f * e, owz, 8.15f * outerScale, 0.20f * rev, 5.75f * outerScale, isl.yaw, foldTiltX, 0f, 0.39f, 0.26f, 0.14f, 0f)
         if (e > 0.25f) {
             val hx = c.x + isl.radX * 4.5f
             val hz = c.z + isl.radZ * 4.5f

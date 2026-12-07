@@ -602,7 +602,7 @@ class IntroSanctuary {
             areaId = AREA_EAST,
             blockPoint = Vector3(shE1Pos.x - 0.78f, srcPos.y, shE1Pos.z),
         )
-        plates += PressurePlate(0, ex - 10.0f, ez + 14.5f, y0 + 0.08f, 1.65f, Vector3(shE1Pos.x, y0 + 0.12f, shE1Pos.z), AREA_EAST)
+        plates += PressurePlate(0, ex - 9.0f, ez + 8.0f, y0 + 0.08f, 1.65f, Vector3(shE1Pos.x, y0 + 0.12f, shE1Pos.z), AREA_EAST)
         blocks += DraggableBlock(0, Vector3(ex - 14.0f, y0 + 0.78f, ez + 4.5f), areaCenterX = ex, areaCenterZ = ez, areaBoundRadius = 23.5f, areaId = AREA_EAST)
 
         // 3. Ground Pylon E1 (aims North -> Relay E-Lift, OR East -> Pylon E2)
@@ -778,8 +778,8 @@ class IntroSanctuary {
             areaId = AREA_WEST,
             blockPoint = Vector3(shW1Pos.x + 0.78f, subSrcPos.y, shW1Pos.z),
         )
-        plates += PressurePlate(2, wx + 9.5f, wz - 7.5f, y0 + 0.08f, 1.65f, Vector3(shW1Pos.x, y0 + 0.12f, shW1Pos.z), AREA_WEST)
-        plates += PressurePlate(3, wx + 4.5f, wz - 7.5f, y0 + 0.08f, 1.65f, Vector3(shW1Pos.x, y0 + 0.12f, shW1Pos.z), AREA_WEST)
+        plates += PressurePlate(2, wx + 11.2f, wz - 6.5f, y0 + 0.08f, 1.65f, Vector3(shW1Pos.x, y0 + 0.12f, shW1Pos.z), AREA_WEST)
+        plates += PressurePlate(3, wx + 6.5f, wz - 6.5f, y0 + 0.08f, 1.65f, Vector3(shW1Pos.x, y0 + 0.12f, shW1Pos.z), AREA_WEST)
 
         // Cube 2 (W1) on ground SE court
         blocks += DraggableBlock(2, Vector3(wx + 11.5f, y0 + 0.78f, wz + 6.2f), areaCenterX = wx, areaCenterZ = wz, areaBoundRadius = 23.5f, areaId = AREA_WEST)
