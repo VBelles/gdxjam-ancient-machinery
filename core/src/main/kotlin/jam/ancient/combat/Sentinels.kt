@@ -81,6 +81,9 @@ class SentinelManager(private val debris: DebrisSystem) {
         playerRadius: Float,
         platforms: FloatingPlatforms,
         onPlayerHit: (knockDir: Vector3) -> Unit,
+        onAggro: ((dist: Float) -> Unit)? = null,
+        onTelegraph: ((dist: Float) -> Unit)? = null,
+        onLunge: ((dist: Float) -> Unit)? = null,
     ) {
         if (!colossusGuardiansSpawned && platforms.active.isNotEmpty()) {
             colossusGuardiansSpawned = true
@@ -132,6 +135,7 @@ class SentinelManager(private val debris: DebrisSystem) {
                     s.vel.scl(1f - (2.8f * dt).coerceAtMost(0.5f))
                     if (dist < AGGRO_RANGE) {
                         s.state = SentinelState.CHASE
+                        onAggro?.invoke(dist)
                     }
                 }
 
@@ -154,6 +158,7 @@ class SentinelManager(private val debris: DebrisSystem) {
                             s.state = SentinelState.TELEGRAPH
                             s.stateTimer = 0.62f
                             s.lungeDir.set(toPlayer).nor()
+                            onTelegraph?.invoke(dist)
                         }
                     }
                 }
@@ -166,6 +171,7 @@ class SentinelManager(private val debris: DebrisSystem) {
                         s.state = SentinelState.LUNGE
                         s.stateTimer = 0.34f
                         s.vel.set(s.lungeDir).scl(21f)
+                        onLunge?.invoke(dist)
                     }
                 }
 
@@ -208,6 +214,7 @@ class SentinelManager(private val debris: DebrisSystem) {
         reach: Float,
         damage: Int,
         alreadyHit: HashSet<Int>,
+        onSentinelHit: ((killed: Boolean) -> Unit)? = null,
     ): Int {
         var hits = 0
         for (s in sentinels) {
@@ -229,15 +236,15 @@ class SentinelManager(private val debris: DebrisSystem) {
             if (s.hp <= 0) {
                 s.alive = false
                 kills++
-                // Shatter into 28 tumbling stone, bronze, and glowing crimson core shards!
                 debris.burst(s.pos, count = 28, baseSpeed = 13.5f, emberRatio = 0.34f, scaleMul = 1.1f)
+                onSentinelHit?.invoke(true)
             } else {
-                // Knock sentinel back and crack off 9 flying stone/bronze shards immediately!
                 val dir = toPlayer.nor()
                 s.vel.set(dir.x * 14f, 4.5f, dir.z * 14f)
                 s.state = SentinelState.HITSTUN
                 s.stateTimer = 0.42f
                 debris.burst(s.pos, count = 9, baseSpeed = 9.5f, emberRatio = 0.25f, scaleMul = 0.85f)
+                onSentinelHit?.invoke(false)
             }
         }
         return hits
