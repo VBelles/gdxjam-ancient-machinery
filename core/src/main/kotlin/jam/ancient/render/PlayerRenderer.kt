@@ -82,12 +82,30 @@ class PlayerRenderer : Disposable {
         // Shadowed void hidden deep inside the hood opening (mysterious faceless silhouette)
         drawPart(sphere, 0f, 0.57f + bob, 0.02f, 0.135f, 0.155f, 0.14f, 0f, 0.015f, 0.015f, 0.02f)
 
-        // Subtle cloaked sleeves tucked near the silhouette (right arm swings blade when attacking!)
-        val leftArmPitch = if (airborne) -1.1f else -swing * 0.65f
-        val rightArmPitch = when {
-            player.isAttacking -> -1.45f
-            airborne -> -1.1f
-            else -> swing * 0.65f
+        // Subtle cloaked sleeves tucked near the silhouette (both arms animate reaching & hoisting during blade pull!)
+        val pull = player.pullAnim
+        val leftArmPitch: Float
+        val rightArmPitch: Float
+        if (pull >= 0f) {
+            // 0..0.32 reach forward to hilt (-1.35 rad), 0.32..0.72 strain upward (-2.15 rad), 0.72..1.0 hoist overhead (-2.85 rad)!
+            val p = when {
+                pull < 0.32f -> MathUtils.lerp(-0.2f, -1.35f, pull / 0.32f)
+                pull < 0.72f -> MathUtils.lerp(-1.35f, -2.18f, (pull - 0.32f) / 0.40f)
+                else -> MathUtils.lerp(-2.18f, -2.88f, ((pull - 0.72f) / 0.28f).coerceIn(0f, 1f))
+            }
+            leftArmPitch = p
+            rightArmPitch = p
+        } else if (player.isDraggingBlock) {
+            // Both arms reached forward gripping the heavy stone Rune Cube!
+            leftArmPitch = -1.32f
+            rightArmPitch = -1.32f
+        } else {
+            leftArmPitch = if (airborne) -1.1f else -swing * 0.65f
+            rightArmPitch = when {
+                player.isAttacking -> -1.45f
+                airborne -> -1.1f
+                else -> swing * 0.65f
+            }
         }
         drawLimb(-0.22f, 0.30f + bob, 0.02f, 0.068f, 0.25f, leftArmPitch, 0.13f, 0.12f, 0.125f)
         drawLimb(0.22f, 0.30f + bob, 0.02f, 0.068f, 0.25f, rightArmPitch, 0.13f, 0.12f, 0.125f)
@@ -134,6 +152,20 @@ class PlayerRenderer : Disposable {
     }
 
     private fun drawBlade(player: Player, bob: Float) {
+        val pull = player.pullAnim
+        if (pull >= 0.70f) {
+            // Heroic two-handed overhead raise right as the rogue wrenches the Relic Blade free from the stone!
+            val hoist = ((pull - 0.70f) / 0.30f).coerceIn(0f, 1f)
+            val ease = hoist * hoist * (3f - 2f * hoist)
+            partTransform.set(bodyTransform)
+                .translate(0f, 0.72f + ease * 0.36f, 0.36f - ease * 0.14f)
+                .rotateRad(Vector3.X, MathUtils.lerp(0.25f, -0.08f, ease))
+            bodyShader.setUniformMatrix("u_model", partTransform)
+            // Blazing forged-gold & ember glow as the blade awakens in the rogue's hands!
+            bodyShader.setUniformf("u_color", 1.85f, 0.92f, 0.42f)
+            blade.render(bodyShader, GL20.GL_TRIANGLES)
+            return
+        }
         if (player.isAttacking) {
             val p = player.attackProgress
             val ease = 1f - (1f - p) * (1f - p)
