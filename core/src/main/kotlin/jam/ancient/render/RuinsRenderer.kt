@@ -73,10 +73,13 @@ class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
         )
     }
 
-    fun renderShadow(shadow: ShadowMapper) {
+    fun renderShadow(shadow: ShadowMapper, focus: Vector3, halfExtent: Float) {
         if (boxCount <= 0 && cylCount <= 0) return
+        val maxR = halfExtent + 18f
         structDepthShader.bind()
         structDepthShader.setUniformMatrix("u_lightProjView", shadow.lightProjView)
+        structDepthShader.setUniformf("u_shadowFocus", focus.x, focus.z)
+        structDepthShader.setUniformf("u_shadowRadiusSq", maxR * maxR)
         if (boxCount > 0) boxMesh.render(structDepthShader, GL20.GL_TRIANGLES)
         if (cylCount > 0) cylMesh.render(structDepthShader, GL20.GL_TRIANGLES)
     }
@@ -315,8 +318,15 @@ in vec4 a_inst0;
 in vec4 a_inst1;
 in vec4 a_inst2;
 uniform mat4 u_lightProjView;
+uniform vec2 u_shadowFocus;
+uniform float u_shadowRadiusSq;
 
 void main() {
+    vec2 d = a_inst0.xz - u_shadowFocus;
+    if (dot(d, d) > u_shadowRadiusSq) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
     float yaw = a_inst0.w;
     float tx = a_inst1.w;
     float tz = a_inst2.x;

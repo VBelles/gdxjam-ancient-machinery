@@ -128,9 +128,10 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
             return
         }
 
+        val isMobile = touch != null
         skyRenderer = SkyRenderer()
         groundRenderer = GroundRenderer()
-        groundDetail = GroundDetailRenderer()
+        groundDetail = GroundDetailRenderer(mobile = isMobile)
         ruinsRenderer = RuinsRenderer(worldProps)
         sanctuaryRenderer = SanctuaryRenderer()
         arenaRenderer = ArenaRenderer()
@@ -139,8 +140,8 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
         combatRenderer = CombatRenderer()
         playerRenderer = PlayerRenderer()
         atmosphereParticles = AtmosphereParticlesRenderer()
-        shadowMapper = ShadowMapper(mapSize = if (touch != null) 1024 else 1536)
-        postProcessor = PostProcessor()
+        shadowMapper = ShadowMapper(mapSize = if (isMobile) 768 else 1280)
+        postProcessor = PostProcessor(maxMobileWidth = if (isMobile) 1600 else 0)
         audioDirector.load()
 
         camera = PerspectiveCamera(58f, Gdx.graphics.width.toFloat(), Gdx.graphics.height.toFloat()).apply {
@@ -654,7 +655,7 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
         // Directional shadow depth pass (texel-snapped around focus target)
         val shadowHalfExtent = if (overviewCamera || cinematic.isAwakened) 68f else 50f
         shadowMapper.begin(smoothTarget, shadowHalfExtent)
-        ruinsRenderer.renderShadow(shadowMapper)
+        ruinsRenderer.renderShadow(shadowMapper, smoothTarget, shadowHalfExtent)
         sanctuaryRenderer.renderShadow(shadowMapper, sanctuary, colossus, time, smoothTarget)
         arenaRenderer.renderShadow(shadowMapper, colossusArena, colossus, time, reveal = cinematic.platformReveal)
         colossusRenderer.renderShadow(shadowMapper)
@@ -663,13 +664,14 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
 
         postProcessor.beginScene()
         ScreenUtils.clear(Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b, 1f, true)
+        // Draw opaque foreground occluders before terrain & grass so hardware Early-Z skips occluded floor pixels.
+        colossusRenderer.render(camera, time, sanctuary.centerX, sanctuary.centerZ, shadowMapper)
+        ruinsRenderer.render(camera, colossus.position, time, shadowMapper)
         groundRenderer.render(camera, colossus.position, time, shadowMapper)
         groundDetail.render(camera, colossus.position, time)
-        ruinsRenderer.render(camera, colossus.position, time, shadowMapper)
         sanctuaryRenderer.render(camera, sanctuary, cinematic, colossus, time, shadowMapper)
         arenaRenderer.render(camera, colossusArena, colossus, time, reveal = cinematic.platformReveal, shadow = shadowMapper)
         floatingRenderer.render(camera, floatingPlatforms, colossus, time, reveal = cinematic.platformReveal)
-        colossusRenderer.render(camera, time, sanctuary.centerX, sanctuary.centerZ, shadowMapper)
         combatRenderer.render(camera, sentinels, debris, lockedTarget, time)
         playerRenderer.render(camera, player, time, shadowMapper)
         // Draw sky AFTER opaque geometry so hardware Early-Z skips cloud FBM behind terrain/ruins/colossus.

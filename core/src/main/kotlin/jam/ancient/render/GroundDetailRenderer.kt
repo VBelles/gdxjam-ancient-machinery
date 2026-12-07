@@ -21,7 +21,10 @@ import kotlin.math.sqrt
  * - Sculpted faceted boulders, stone slabs, and rocky rubble with mossy tops
  * - Gnarled dry valley scrub / twisted dead shrubs
  */
-class GroundDetailRenderer : Disposable {
+class GroundDetailRenderer(mobile: Boolean = false) : Disposable {
+    private val grassCount = if (mobile) 3600 else GRASS_COUNT
+    private val rockCount = if (mobile) 650 else ROCK_COUNT
+    private val shrubCount = if (mobile) 200 else SHRUB_COUNT
     private val grassMesh = buildGrassTuftMesh()
     private val grassShader = shader(GRASS_VERTEX, GRASS_FRAGMENT)
 
@@ -34,14 +37,14 @@ class GroundDetailRenderer : Disposable {
     init {
         val rnd = RandomXS128(1337L)
 
-        // 1. Grass tufts (7500 delicate ankle-to-knee height clumps)
+        // 1. Grass tufts (delicate ankle-to-knee height clumps)
         grassMesh.enableInstancedRendering(
-            true, GRASS_COUNT,
+            true, grassCount,
             VertexAttribute(Usage.Generic, 4, "a_inst0"), // x, z, scaleXZ, height
             VertexAttribute(Usage.Generic, 4, "a_inst1"), // yaw, colorVar, windPhase, densityThreshold
         )
-        val grassData = FloatArray(GRASS_COUNT * 8)
-        for (i in 0 until GRASS_COUNT) {
+        val grassData = FloatArray(grassCount * 8)
+        for (i in 0 until grassCount) {
             val o = i * 8
             grassData[o] = rnd.nextFloat() * GRASS_SPAN
             grassData[o + 1] = rnd.nextFloat() * GRASS_SPAN
@@ -56,12 +59,12 @@ class GroundDetailRenderer : Disposable {
 
         // 2. Small decorative desert pebbles & stones (boot-sized; big colliding boulders live in WorldProps)
         rockMesh.enableInstancedRendering(
-            true, ROCK_COUNT,
+            true, rockCount,
             VertexAttribute(Usage.Generic, 4, "a_inst0"), // x, z, scaleX, scaleY
             VertexAttribute(Usage.Generic, 4, "a_inst1"), // scaleZ, yaw, tilt, seed
         )
-        val rockData = FloatArray(ROCK_COUNT * 8)
-        for (i in 0 until ROCK_COUNT) {
+        val rockData = FloatArray(rockCount * 8)
+        for (i in 0 until rockCount) {
             val o = i * 8
             rockData[o] = rnd.nextFloat() * ROCK_SPAN
             rockData[o + 1] = rnd.nextFloat() * ROCK_SPAN
@@ -75,14 +78,14 @@ class GroundDetailRenderer : Disposable {
         }
         rockMesh.setInstanceData(rockData, 0, rockData.size)
 
-        // 3. Low windswept dry scrub / knee-high desert shrubs (360 instances)
+        // 3. Low windswept dry scrub / knee-high desert shrubs
         shrubMesh.enableInstancedRendering(
-            true, SHRUB_COUNT,
+            true, shrubCount,
             VertexAttribute(Usage.Generic, 4, "a_inst0"), // x, z, scale, yaw
             VertexAttribute(Usage.Generic, 4, "a_inst1"), // seed, phase, tilt, unused
         )
-        val shrubData = FloatArray(SHRUB_COUNT * 8)
-        for (i in 0 until SHRUB_COUNT) {
+        val shrubData = FloatArray(shrubCount * 8)
+        for (i in 0 until shrubCount) {
             val o = i * 8
             shrubData[o] = rnd.nextFloat() * SHRUB_SPAN
             shrubData[o + 1] = rnd.nextFloat() * SHRUB_SPAN

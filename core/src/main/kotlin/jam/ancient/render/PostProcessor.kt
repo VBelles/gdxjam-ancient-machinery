@@ -17,7 +17,7 @@ import com.badlogic.gdx.utils.Disposable
  * 2. Screen-space Volumetric God Rays (28-sample dithered radial crepuscular shafts occluded by geometry)
  * 3. ACES Filmic tone mapping + subtle atmospheric vignette & film grain
  */
-class PostProcessor : Disposable {
+class PostProcessor(private val maxMobileWidth: Int = 0) : Disposable {
     private val quad = Mesh(true, 3, 3, VertexAttribute.Position()).apply {
         setVertices(floatArrayOf(-1f, -1f, 0f, 3f, -1f, 0f, -1f, 3f, 0f))
         setIndices(shortArrayOf(0, 1, 2))
@@ -94,12 +94,17 @@ class PostProcessor : Disposable {
         val rayStrength = ((sunDot - 0.05f) / 0.55f).coerceIn(0f, 1f)
 
         rays.begin()
-        scene.colorBufferTexture.bind(0)
-        raysShader.bind()
-        raysShader.setUniformi("u_scene", 0)
-        raysShader.setUniformf("u_sunUv", sunU, sunV)
-        raysShader.setUniformf("u_strength", rayStrength)
-        quad.render(raysShader, GL20.GL_TRIANGLES)
+        if (rayStrength <= 0.005f) {
+            Gdx.gl.glClearColor(0f, 0f, 0f, 1f)
+            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
+        } else {
+            scene.colorBufferTexture.bind(0)
+            raysShader.bind()
+            raysShader.setUniformi("u_scene", 0)
+            raysShader.setUniformf("u_sunUv", sunU, sunV)
+            raysShader.setUniformf("u_strength", rayStrength)
+            quad.render(raysShader, GL20.GL_TRIANGLES)
+        }
         rays.end()
 
         // 4. Final composite to default backbuffer: Scene + Bloom + God Rays + ACES + Vignette/Grain
@@ -121,20 +126,24 @@ class PostProcessor : Disposable {
     }
 
     private fun ensureBuffers() {
-        val w = Gdx.graphics.backBufferWidth.coerceAtLeast(1)
-        val h = Gdx.graphics.backBufferHeight.coerceAtLeast(1)
+        val bw = Gdx.graphics.backBufferWidth.coerceAtLeast(1)
+        val bh = Gdx.graphics.backBufferHeight.coerceAtLeast(1)
+        val scale = if (maxMobileWidth > 0 && bw > maxMobileWidth) maxMobileWidth.toFloat() / bw else 1f
+        val w = (bw * scale).toInt().coerceAtLeast(1)
+        val h = (bh * scale).toInt().coerceAtLeast(1)
         if (sceneFbo != null && w == fboWidth && h == fboHeight) return
 
         disposeBuffers()
         fboWidth = w
         fboHeight = h
-        val hw = (w / 2).coerceAtLeast(1)
-        val hh = (h / 2).coerceAtLeast(1)
+        // Quarter-res bloom & god rays: 4x fewer pixels with smoother wide glow & radial scatter.
+        val qw = (w / 4).coerceAtLeast(1)
+        val qh = (h / 4).coerceAtLeast(1)
 
         sceneFbo = makeFbo(w, h, hasDepth = true)
-        bloomA = makeFbo(hw, hh, hasDepth = false)
-        bloomB = makeFbo(hw, hh, hasDepth = false)
-        raysFbo = makeFbo(hw, hh, hasDepth = false)
+        bloomA = makeFbo(qw, qh, hasDepth = false)
+        bloomB = makeFbo(qw, qh, hasDepth = false)
+        raysFbo = makeFbo(qw, qh, hasDepth = false)
     }
 
     private fun makeFbo(w: Int, h: Int, hasDepth: Boolean): FrameBuffer =
@@ -216,13 +225,13 @@ void main() {
         return;
     }
 
-    const int SAMPLES = 28;
+    const int SAMPLES = 18;
     vec2 delta = (v_uv - u_sunUv) * (0.88 / float(SAMPLES));
     // Interleaved-gradient dither removes radial banding completely.
     vec2 coord = v_uv - delta * igNoise(gl_FragCoord.xy);
 
-    float decay = 0.945;
-    float weight = 0.28;
+    float decay = 0.925;
+    float weight = 0.36;
     vec3 accum = vec3(0.0);
 
     for (int i = 0; i < SAMPLES; i++) {

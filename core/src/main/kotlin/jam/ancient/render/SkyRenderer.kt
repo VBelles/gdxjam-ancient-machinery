@@ -83,16 +83,21 @@ float vnoise(vec2 p) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-float fbm(vec2 p) {
+float fbm3(vec2 p) {
     float v = 0.0;
     float a = 0.5;
     mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
         v += a * vnoise(p);
         p = rot * p * 2.05;
         a *= 0.5;
     }
     return v;
+}
+
+float fbm2(vec2 p) {
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+    return 0.65 * vnoise(p) + 0.35 * vnoise(rot * p * 2.08);
 }
 
 void main() {
@@ -108,8 +113,8 @@ void main() {
     // Drifting stormy overcast cloud deck with moody amber underlighting near the sun.
     if (dir.y > 0.01) {
         vec2 cloudUv = dir.xz / (dir.y + 0.18) * 1.45 + vec2(u_time * 0.018, u_time * 0.011);
-        float c1 = fbm(cloudUv);
-        float c2 = fbm(cloudUv * 2.1 - vec2(u_time * 0.012, -u_time * 0.008));
+        float c1 = fbm3(cloudUv);
+        float c2 = fbm2(cloudUv * 2.1 - vec2(u_time * 0.012, -u_time * 0.008));
         float clouds = smoothstep(0.30, 0.78, c1 * 0.68 + c2 * 0.32);
         float horizonFade = smoothstep(0.01, 0.20, dir.y);
         vec3 darkCloud = vec3(0.070, 0.082, 0.105);
