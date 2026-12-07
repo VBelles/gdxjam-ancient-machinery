@@ -311,6 +311,101 @@ fun organicRockMesh(): Mesh {
 }
 
 /**
+ * Angular, chiseled volcanic basalt/obsidian crag mesh (1-level subdivided icosahedron = 80 tris)
+ * with fractured planar ridges and sharp organic asymmetry — interlocks cleanly across voxels
+ * into menacing volcanic carapace and sinewy rock plates rather than smooth round pebbles.
+ */
+fun jaggedBasaltMesh(): Mesh {
+    val t = (1f + kotlin.math.sqrt(5f)) * 0.5f
+    val vertsList = mutableListOf(
+        Vector3(-1f, t, 0f), Vector3(1f, t, 0f), Vector3(-1f, -t, 0f), Vector3(1f, -t, 0f),
+        Vector3(0f, -1f, t), Vector3(0f, 1f, t), Vector3(0f, -1f, -t), Vector3(0f, 1f, -t),
+        Vector3(t, 0f, -1f), Vector3(t, 0f, 1f), Vector3(-t, 0f, -1f), Vector3(-t, 0f, 1f),
+    )
+    for (p in vertsList) p.nor()
+
+    val baseFaces = intArrayOf(
+        0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11,
+        1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+        3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9,
+        4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1,
+    )
+
+    val midCache = HashMap<Long, Int>()
+    fun midpoint(a: Int, b: Int): Int {
+        val lo = minOf(a, b); val hi = maxOf(a, b)
+        val key = (lo.toLong() shl 32) or hi.toLong()
+        return midCache.getOrPut(key) {
+            val m = Vector3(vertsList[a]).add(vertsList[b]).nor()
+            vertsList.add(m)
+            vertsList.size - 1
+        }
+    }
+
+    val subFaces = IntArray(baseFaces.size * 4)
+    var fi = 0
+    for (f in 0 until baseFaces.size / 3) {
+        val v0 = baseFaces[f * 3]
+        val v1 = baseFaces[f * 3 + 1]
+        val v2 = baseFaces[f * 3 + 2]
+        val a = midpoint(v0, v1)
+        val b = midpoint(v1, v2)
+        val c = midpoint(v2, v0)
+        subFaces[fi++] = v0; subFaces[fi++] = a; subFaces[fi++] = c
+        subFaces[fi++] = v1; subFaces[fi++] = b; subFaces[fi++] = a
+        subFaces[fi++] = v2; subFaces[fi++] = c; subFaces[fi++] = b
+        subFaces[fi++] = a; subFaces[fi++] = b; subFaces[fi++] = c
+    }
+
+    // Carve sharp fractured basalt ridges & jagged volcanic cleavage planes (no round marble balls!)
+    for (p in vertsList) {
+        val ridgeA = 1f - kotlin.math.abs(kotlin.math.sin(p.x * 3.1f + p.z * 2.4f - p.y * 1.6f))
+        val ridgeB = 1f - kotlin.math.abs(kotlin.math.cos(p.y * 3.7f - p.x * 2.9f + p.z * 1.9f))
+        val cleave = kotlin.math.sin(p.x * 5.2f - p.z * 4.7f) * 0.06f
+        val r = 0.56f + 0.16f * (ridgeA * ridgeA) + 0.11f * (ridgeB * ridgeB) + cleave
+        // Slight directional obsidian slab elongation along Y/X so interlocking voxels form sculpted plates
+        p.set(p.x * r * 1.06f, p.y * r * 1.12f, p.z * r * 0.94f)
+    }
+
+    val smoothNormals = Array(vertsList.size) { Vector3() }
+    val e1 = Vector3(); val e2 = Vector3(); val fn = Vector3()
+    val triCount = subFaces.size / 3
+    for (f in 0 until triCount) {
+        val i0 = subFaces[f * 3]; val i1 = subFaces[f * 3 + 1]; val i2 = subFaces[f * 3 + 2]
+        e1.set(vertsList[i1]).sub(vertsList[i0])
+        e2.set(vertsList[i2]).sub(vertsList[i0])
+        fn.set(e1).crs(e2)
+        smoothNormals[i0].add(fn); smoothNormals[i1].add(fn); smoothNormals[i2].add(fn)
+    }
+    for (n in smoothNormals) n.nor()
+
+    val verts = FloatArray(triCount * 3 * 6)
+    val idx = ShortArray(triCount * 3)
+    val mixedN = Vector3()
+    var v = 0
+    for (f in 0 until triCount) {
+        val i0 = subFaces[f * 3]; val i1 = subFaces[f * 3 + 1]; val i2 = subFaces[f * 3 + 2]
+        e1.set(vertsList[i1]).sub(vertsList[i0])
+        e2.set(vertsList[i2]).sub(vertsList[i0])
+        fn.set(e1).crs(e2).nor()
+        for (vi in intArrayOf(i0, i1, i2)) {
+            val p = vertsList[vi]
+            // Crisp chiseled basalt cleavage (65% flat facet + 35% smooth)
+            mixedN.set(smoothNormals[vi]).scl(0.35f).mulAdd(fn, 0.65f).nor()
+            verts[v++] = p.x; verts[v++] = p.y; verts[v++] = p.z
+            verts[v++] = mixedN.x; verts[v++] = mixedN.y; verts[v++] = mixedN.z
+        }
+        idx[f * 3] = (f * 3).toShort()
+        idx[f * 3 + 1] = (f * 3 + 1).toShort()
+        idx[f * 3 + 2] = (f * 3 + 2).toShort()
+    }
+    return Mesh(true, triCount * 3, idx.size, VertexAttribute.Position(), VertexAttribute.Normal()).apply {
+        setVertices(verts)
+        setIndices(idx)
+    }
+}
+
+/**
  * Chamfered, slightly irregular weathered stone block (radius ~0.55) that breaks up rigid
  * 90-degree voxel staircases into organic ancient cyclopean stonework.
  */

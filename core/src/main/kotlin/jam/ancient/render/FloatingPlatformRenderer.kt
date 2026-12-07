@@ -98,7 +98,9 @@ class FloatingPlatformRenderer : Disposable {
         auraMesh.setInstanceData(data, 0, o)
     }
 
-    fun render(camera: Camera, platforms: FloatingPlatforms, colossus: Colossus, time: Float) {
+    fun render(camera: Camera, platforms: FloatingPlatforms, colossus: Colossus, time: Float, reveal: Float = 1f) {
+        if (reveal <= 0.005f) return
+        val ease = reveal * reveal * (3f - 2f * reveal)
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
 
@@ -109,6 +111,7 @@ class FloatingPlatformRenderer : Disposable {
         auraShader.setUniformf("u_colossusHeading", colossus.heading)
         auraShader.setUniformf("u_stepInfo", colossus.stepOrigin.x, colossus.stepOrigin.y, colossus.stepOrigin.z, colossus.stepAge)
         auraShader.setUniformf("u_stepStrength", colossus.stepStrength)
+        auraShader.setUniformf("u_reveal", ease)
         auraShader.setUniformf("u_camPos", camera.position)
         auraShader.setUniformf("u_lightDir", Atmosphere.lightDir)
         auraShader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
@@ -122,11 +125,13 @@ class FloatingPlatformRenderer : Disposable {
         var o = 0
         for (i in 0 until count) {
             val p = list[i]
+            val localRev = ((ease * 1.45f) - (i.toFloat() / count) * 0.45f).coerceIn(0f, 1f)
+            val s = localRev * localRev * (3f - 2f * localRev)
             instData[o++] = p.x
-            instData[o++] = p.y
+            instData[o++] = p.y - (1f - s) * 14f
             instData[o++] = p.z
-            instData[o++] = p.radius
-            instData[o++] = p.thickness
+            instData[o++] = p.radius * (0.05f + 0.95f * s)
+            instData[o++] = p.thickness * (0.05f + 0.95f * s)
             instData[o++] = p.yaw
             instData[o++] = p.spinSpeed
             instData[o++] = p.phase
@@ -188,6 +193,7 @@ uniform vec3 u_colossusPos;
 uniform float u_colossusHeading;
 uniform vec4 u_stepInfo;
 uniform float u_stepStrength;
+uniform float u_reveal;
 uniform float u_time;
 out vec3 v_normal;
 out vec3 v_world;
@@ -218,28 +224,33 @@ void main() {
     float bob = sin(u_time * (0.45 + seed * 0.45) + seed * 6.283) * (kind > 1.5 ? 1.8 : 0.85);
     float rise = kind > 1.5 ? mod(u_time * (1.2 + seed * 1.4) + heightOff, 64.0) + 2.5 : (heightOff + bob);
 
-    // Slow organic gravitational swell synced to the colossus' footsteps!
+    // Natural vertical seismic bob synced to the colossus' footsteps (no radial hitch or red flash!)
     float stepAge = u_stepInfo.w;
-    float swell = 0.0;
-    if (stepAge < 3.4 && u_stepStrength > 0.001) {
-        float wd = rise - stepAge * 16.5;
-        swell = exp(-wd * wd * 0.0045) * exp(-stepAge * 0.55) * u_stepStrength;
+    float stepBob = 0.0;
+    if (stepAge < 5.5 && u_stepStrength > 0.001) {
+        float localT = stepAge - rise * 0.022;
+        if (localT > 0.0 && localT < 3.6) {
+            float attack = 1.0 - exp(-localT * 8.0);
+            float tail = smoothstep(3.6, 2.7, localT);
+            float env = attack * exp(-localT * 1.05) * tail * u_stepStrength;
+            stepBob = -sin(localT * 3.8 + seed * 1.4) * env * (kind > 1.5 ? 1.15 : 0.72);
+        }
     }
 
-    float r = orbitR + swell * (kind > 1.5 ? 1.6 : 1.15);
-    vec3 center = u_colossusPos + vec3(sin(ang) * r, rise - swell * 0.35, cos(ang) * r);
+    float r = orbitR * (0.45 + 0.55 * u_reveal);
+    vec3 center = u_colossusPos + vec3(sin(ang) * r, (rise + stepBob) * u_reveal, cos(ang) * r);
 
     // Monoliths hover mostly upright with stately lean; rocks slowly tumble; motes spin gently.
     mat3 rot = (kind > 0.5 && kind < 1.5)
         ? rotEuler(sin(u_time * 0.25 + seed * 6.0) * 0.14, ang + u_time * 0.18 + seed * 6.28, cos(u_time * 0.22 + seed * 4.0) * 0.12)
         : rotEuler(u_time * (0.14 + seed * 0.20) + seed * 6.28, u_time * (0.18 + seed * 0.16) + seed * 3.1, seed * 6.28);
 
-    vec3 world = center + rot * (a_position * vec3(sXZ, sY, sXZ));
+    vec3 world = center + rot * (a_position * vec3(sXZ, sY, sXZ) * u_reveal);
     v_world = world;
     v_normal = normalize(rot * a_normal);
     v_seed = seed;
     v_kind = kind;
-    v_swell = swell;
+    v_swell = 0.0;
     gl_Position = u_projView * vec4(world, 1.0);
 }
 """
@@ -285,8 +296,8 @@ void main() {
 
     vec3 color = stone * (diff * vec3(1.04, 0.88, 0.72) + sky * vec3(0.30, 0.36, 0.44));
     color += vec3(0.22, 0.24, 0.28) * rim * 0.65;
-    // Whisper of ancient mystical rim glint when the giant's footstep swell washes past!
-    color += vec3(0.72, 0.22, 0.08) * rim * (0.12 + v_swell * 0.48);
+    // Subtle dark volcanic rim sheen (no red flash on footsteps)
+    color += vec3(0.32, 0.14, 0.08) * rim * 0.08;
 
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);

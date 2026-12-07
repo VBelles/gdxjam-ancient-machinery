@@ -11,6 +11,7 @@ object Material {
     const val BRONZE = 2
     const val CORE = 3
     const val EYE = 4
+    const val EMBER = 5
 }
 
 class SurfaceHit {
@@ -182,5 +183,99 @@ class VoxelPart(val bone: Int, val origin: Vector3, val cell: Float, val sx: Int
         out.localPoint.set(bestPx, bestPy, bestPz)
         out.localNormal.set(bestNx, bestNy, bestNz)
         return true
+    }
+
+    /**
+     * Casts a short segment from [localStart] to [localEnd] (typically world-vertical down)
+     * and returns the first empty->solid surface hit with exact face normal and <0.01m precision.
+     */
+    fun raycastSegment(localStart: Vector3, localEnd: Vector3, out: SurfaceHit): Boolean {
+        val minX = kotlin.math.min(localStart.x, localEnd.x)
+        val maxX = kotlin.math.max(localStart.x, localEnd.x)
+        val minY = kotlin.math.min(localStart.y, localEnd.y)
+        val maxY = kotlin.math.max(localStart.y, localEnd.y)
+        val minZ = kotlin.math.min(localStart.z, localEnd.z)
+        val maxZ = kotlin.math.max(localStart.z, localEnd.z)
+        if (maxX < origin.x || minX > maxCorner.x ||
+            maxY < origin.y || minY > maxCorner.y ||
+            maxZ < origin.z || minZ > maxCorner.z
+        ) return false
+
+        val dx = localEnd.x - localStart.x
+        val dy = localEnd.y - localStart.y
+        val dz = localEnd.z - localStart.z
+        val len = sqrt(dx * dx + dy * dy + dz * dz)
+        if (len < 1e-5f) return false
+
+        val steps = kotlin.math.ceil(len / (cell * 0.22f)).toInt().coerceIn(8, 32)
+        var prevEmpty = false
+        var prevT = 0f
+
+        for (i in 0..steps) {
+            val t = i.toFloat() / steps
+            val px = localStart.x + dx * t
+            val py = localStart.y + dy * t
+            val pz = localStart.z + dz * t
+            val cx = floor((px - origin.x) / cell).toInt()
+            val cy = floor((py - origin.y) / cell).toInt()
+            val cz = floor((pz - origin.z) / cell).toInt()
+            val mat = this[cx, cy, cz]
+            if (mat == Material.EMPTY) {
+                prevEmpty = true
+                prevT = t
+                continue
+            }
+            if (!prevEmpty) continue // started inside solid — keep scanning down for an exposed cavity/ledge
+
+            // Binary-search exact boundary between prevT (empty) and t (solid)
+            var lo = prevT
+            var hi = t
+            var hitCx = cx; var hitCy = cy; var hitCz = cz; var hitMat = mat
+            for (iter in 0 until 5) {
+                val mid = 0.5f * (lo + hi)
+                val mx = localStart.x + dx * mid
+                val my = localStart.y + dy * mid
+                val mz = localStart.z + dz * mid
+                val mcx = floor((mx - origin.x) / cell).toInt()
+                val mcy = floor((my - origin.y) / cell).toInt()
+                val mcz = floor((mz - origin.z) / cell).toInt()
+                val mMat = this[mcx, mcy, mcz]
+                if (mMat == Material.EMPTY) {
+                    lo = mid
+                } else {
+                    hi = mid
+                    hitCx = mcx; hitCy = mcy; hitCz = mcz; hitMat = mMat
+                }
+            }
+            val hx = localStart.x + dx * hi
+            val hy = localStart.y + dy * hi
+            val hz = localStart.z + dz * hi
+
+            // Determine face normal from which side of the hit voxel we entered (comparing lo cell vs hi cell)
+            val ex = localStart.x + dx * lo
+            val ey = localStart.y + dy * lo
+            val ez = localStart.z + dz * lo
+            val ecx = floor((ex - origin.x) / cell).toInt()
+            val ecy = floor((ey - origin.y) / cell).toInt()
+            val ecz = floor((ez - origin.z) / cell).toInt()
+            var nx = (ecx - hitCx).toFloat()
+            var ny = (ecy - hitCy).toFloat()
+            var nz = (ecz - hitCz).toFloat()
+            val nLen = sqrt(nx * nx + ny * ny + nz * nz)
+            if (nLen > 1e-4f) {
+                nx /= nLen; ny /= nLen; nz /= nLen
+            } else {
+                nx = 0f; ny = 1f; nz = 0f
+            }
+
+            out.bone = bone
+            out.material = hitMat
+            out.inside = false
+            out.distance = hi * len
+            out.localPoint.set(hx, hy, hz)
+            out.localNormal.set(nx, ny, nz)
+            return true
+        }
+        return false
     }
 }

@@ -39,6 +39,18 @@ class FloatingPlatform(
         private set
     private var initialized = false
 
+    val dx: Float get() = x - prevX
+    val dy: Float get() = y - prevY
+    val dz: Float get() = z - prevZ
+    val topY: Float get() = y + thickness * 0.5f
+
+    fun containsHoriz(wx: Float, wz: Float, margin: Float = 0f): Boolean {
+        val ox = wx - x
+        val oz = wz - z
+        val r = radius + margin
+        return ox * ox + oz * oz <= r * r
+    }
+
     fun update(
         time: Float,
         colossusPos: Vector3,
@@ -53,19 +65,23 @@ class FloatingPlatform(
         val ang = colossusHeading + baseAngle + orbitAngleOffset
         yaw = ang
 
-        // Slow, stately gravitational swell when the colossus plants a foot: platforms breathe outward
-        // and slightly downward/upward in unison with the giant's living stone field.
-        var stepRad = 0f
+        // Natural vertical seismic bounce when the colossus plants a foot: zero lateral freeze/lurch,
+        // just a smooth C2-continuous up-and-down damped bob rippling upward from ankle to crown!
         var stepLift = 0f
-        if (stepAge < 3.4f && stepStrength > 0.001f) {
-            val waveFront = stepAge * 16.5f
-            val wd = heightOffset - waveFront
-            val swell = kotlin.math.exp(-wd * wd * 0.0045f) * kotlin.math.exp(-stepAge * 0.55f) * stepStrength
-            stepRad = swell * 0.72f
-            stepLift = -swell * 0.28f
+        if (stepAge < 5.2f && stepStrength > 0.001f) {
+            val localT = stepAge - heightOffset * 0.022f
+            if (localT > 0f && localT < 3.6f) {
+                val attack = (1f - kotlin.math.exp(-localT * 8.5f))
+                val tail = ((3.6f - localT) / 0.8f).coerceIn(0f, 1f)
+                val decay = kotlin.math.exp(-localT * 1.15f) * tail
+                val heightAtten = 1f / (1f + heightOffset * 0.016f)
+                // Dip slightly down on impact, rebound smoothly upward, and gently settle into rest.
+                val osc = -sin(localT * 4.2f)
+                stepLift = osc * attack * decay * heightAtten * stepStrength * 0.56f
+            }
         }
 
-        val r = orbitRadius + stepRad
+        val r = orbitRadius
         x = colossusPos.x + sin(ang) * r
         z = colossusPos.z + cos(ang) * r
         // Keep even the lowest entry tier cleanly above local ground dunes.
@@ -85,6 +101,7 @@ class FloatingPlatform(
  */
 class FloatingPlatforms {
     val active = mutableListOf<FloatingPlatform>()
+    var enabled = true
 
     init {
         buildOrbitRing()
@@ -139,15 +156,19 @@ class FloatingPlatforms {
         }
     }
 
+    var lastSupport: FloatingPlatform? = null
+        private set
+
     /**
      * Resolves a player sphere at [pos] with [radius] against all orbiting platforms.
-     * Writes the exact 3D movement delta of the supported platform into [outCarry] so the player
-     * rides seamlessly along with the colossus and orbiting slabs.
+     * Sets [lastSupport] when resting on top of a platform so the player can lock cleanly onto it.
      */
     fun resolveSphere(pos: Vector3, radius: Float, outNormal: Vector3, outCarry: Vector3): Boolean {
+        if (!enabled) return false
         var hitAny = false
         outNormal.setZero()
         outCarry.setZero()
+        lastSupport = null
         var bestUpY = -2f
 
         for (p in active) {
@@ -210,21 +231,42 @@ class FloatingPlatforms {
                 bestUpY = ny
                 outNormal.set(nx, ny, nz).nor()
                 if (ny > 0.55f) {
-                    outCarry.set(p.x - p.prevX, p.y - p.prevY, p.z - p.prevZ)
+                    outCarry.set(p.dx, p.dy, p.dz)
+                    lastSupport = p
                 }
             }
         }
         return hitAny
     }
 
+    /** Finds a platform directly beneath [feetPos] within `[topY - maxDown, topY + maxUp]` for clean snap-landing. */
+    fun findTopSupport(feetPos: Vector3, margin: Float, maxUp: Float, maxDown: Float): FloatingPlatform? {
+        if (!enabled) return null
+        var best: FloatingPlatform? = null
+        var bestDy = Float.MAX_VALUE
+        for (p in active) {
+            if (!p.containsHoriz(feetPos.x, feetPos.z, margin)) continue
+            val diff = p.topY - feetPos.y
+            if (diff in -maxDown..maxUp) {
+                val d = abs(diff)
+                if (d < bestDy) {
+                    bestDy = d
+                    best = p
+                }
+            }
+        }
+        return best
+    }
+
     /** Forgiving step-up probe for jumping right onto the lip of an orbiting platform. */
-    fun findStepUpTop(worldPos: Vector3, maxStepUp: Float, outTopPos: Vector3): Boolean {
+    fun findStepUpTop(worldPos: Vector3, maxStepUp: Float, outTopPos: Vector3): FloatingPlatform? {
+        if (!enabled) return null
         for (p in active) {
             val dx = worldPos.x - p.x
             val dz = worldPos.z - p.z
-            val r = p.radius + 0.6f
+            val r = p.radius + 0.65f
             if (dx * dx + dz * dz > r * r) continue
-            val topY = p.y + p.thickness * 0.5f
+            val topY = p.topY
             val diff = topY - worldPos.y
             if (diff in -0.25f..maxStepUp) {
                 val hDist = sqrt(dx * dx + dz * dz)
@@ -232,9 +274,9 @@ class FloatingPlatforms {
                 val sx = if (hDist > 1e-4f) p.x + dx * (targetR / hDist) else p.x
                 val sz = if (hDist > 1e-4f) p.z + dz * (targetR / hDist) else p.z
                 outTopPos.set(sx, topY, sz)
-                return true
+                return p
             }
         }
-        return false
+        return null
     }
 }
