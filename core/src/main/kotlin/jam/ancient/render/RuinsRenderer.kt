@@ -73,26 +73,29 @@ class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
         )
     }
 
-    fun renderShadow(shadow: ShadowMapper, focus: Vector3, halfExtent: Float) {
+    fun ensureBuilt(x: Float, z: Float): Boolean {
+        val cgx = floor(x / WorldProps.CELL_SIZE).toInt()
+        val cgz = floor(z / WorldProps.CELL_SIZE).toInt()
+        if (cgx != lastCellX || cgz != lastCellZ) {
+            lastCellX = cgx
+            lastCellZ = cgz
+            rebuildAround(cgx, cgz)
+            worldProps.pruneFarFrom(x, z, keepRadiusCells = 10)
+            return true
+        }
+        return false
+    }
+
+    fun renderShadow(shadow: ShadowMapper) {
         if (boxCount <= 0 && cylCount <= 0) return
-        val maxR = halfExtent + 18f
         structDepthShader.bind()
         structDepthShader.setUniformMatrix("u_lightProjView", shadow.lightProjView)
-        structDepthShader.setUniformf("u_shadowFocus", focus.x, focus.z)
-        structDepthShader.setUniformf("u_shadowRadiusSq", maxR * maxR)
         if (boxCount > 0) boxMesh.render(structDepthShader, GL20.GL_TRIANGLES)
         if (cylCount > 0) cylMesh.render(structDepthShader, GL20.GL_TRIANGLES)
     }
 
     fun render(camera: Camera, colossusPos: Vector3, time: Float, shadow: ShadowMapper? = null) {
-        val cgx = floor(camera.position.x / WorldProps.CELL_SIZE).toInt()
-        val cgz = floor(camera.position.z / WorldProps.CELL_SIZE).toInt()
-        if (cgx != lastCellX || cgz != lastCellZ) {
-            lastCellX = cgx
-            lastCellZ = cgz
-            rebuildAround(cgx, cgz)
-            worldProps.pruneFarFrom(camera.position.x, camera.position.z, keepRadiusCells = 10)
-        }
+        ensureBuilt(camera.position.x, camera.position.z)
 
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
@@ -318,15 +321,8 @@ in vec4 a_inst0;
 in vec4 a_inst1;
 in vec4 a_inst2;
 uniform mat4 u_lightProjView;
-uniform vec2 u_shadowFocus;
-uniform float u_shadowRadiusSq;
 
 void main() {
-    vec2 d = a_inst0.xz - u_shadowFocus;
-    if (dot(d, d) > u_shadowRadiusSq) {
-        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-        return;
-    }
     float yaw = a_inst0.w;
     float tx = a_inst1.w;
     float tz = a_inst2.x;
@@ -369,12 +365,7 @@ void main() {
 
     vec3 scaled = a_position * a_inst1.xyz;
     vec3 world = a_inst0.xyz + rot * scaled;
-    vec3 wn = normalize(rot * a_normal);
-    // Subtle organic stone wear (kept small so stone never pokes through bronze bands).
-    if (a_inst2.y < 0.5) {
-        float erode = sin(world.x * 1.15 + world.y * 0.85) * cos(world.z * 1.05 - world.y * 0.75) * 0.042;
-        world += wn * erode;
-    }
+    vec3 wn = normalize(rot * (a_normal / max(a_inst1.xyz, vec3(0.0001))));
 
     v_world = world;
     v_normal = wn;
@@ -400,6 +391,7 @@ out vec4 fragColor;
 
 ${Terrain.GLSL_HEIGHT}
 ${Atmosphere.GLSL_FOG}
+${Atmosphere.GLSL_PBR}
 ${ShadowMapper.GLSL_SHADOW_SAMPLE}
 
 float hash21(vec2 p) {
@@ -430,28 +422,25 @@ void main() {
     float aboveGround = v_world.y - terrainHeight(v_world.xz);
     float contactAO = mix(0.44, 1.0, smoothstep(-0.1, 1.35, aboveGround));
 
-    // Cohesive muted ancient stone palette (dusty limestone & weathered slate, distance-filtered to stop shimmer).
-    vec3 stoneA = vec3(0.205, 0.195, 0.180);
-    vec3 stoneB = vec3(0.165, 0.172, 0.182);
+    // Sun-bleached cream/buff sandstone & warm travertine (cohesive with sanctuary architecture).
+    vec3 stoneA = vec3(0.74, 0.63, 0.48);
+    vec3 stoneB = vec3(0.64, 0.54, 0.42);
     vec3 stone = mix(stoneB, stoneA, seed);
 
-    vec2 courseUv = vec2((v_world.x + v_world.z) * 0.55, v_world.y * 0.95);
+    vec2 courseUv = vec2((v_world.x + v_world.z) * 0.42, v_world.y * 0.64);
     float row = floor(courseUv.y);
     courseUv.x += mod(row, 2.0) * 0.5;
     vec2 f = fract(courseUv);
-    float mortar = smoothstep(0.03, 0.09, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
-    float blockVar = 0.88 + 0.20 * hash21(floor(courseUv) + vec2(seed * 17.0));
-    float stoneGrain = snoise(courseUv * 3.2) * 0.65 + snoise(courseUv * 7.5 + 3.2) * 0.35;
-    float crack = smoothstep(0.03, 0.12, abs(snoise(courseUv * 2.0 + 7.4) - 0.5));
-    float fineFactor = blockVar * (0.72 + 0.28 * mortar) * (0.82 + 0.32 * stoneGrain) * mix(0.68, 1.0, crack);
+    float mortar = smoothstep(0.025, 0.08, min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)));
+    float blockVar = 0.93 + 0.12 * hash21(floor(courseUv) + vec2(seed * 17.0));
+    float stoneGrain = snoise(courseUv * 2.2) * 0.65 + snoise(courseUv * 5.0 + 3.2) * 0.35;
+    float crack = smoothstep(0.03, 0.12, abs(snoise(courseUv * 1.8 + 7.4) - 0.5));
+    float fineFactor = blockVar * (0.86 + 0.14 * mortar) * (0.92 + 0.14 * stoneGrain) * mix(0.84, 1.0, crack);
     stone *= mix(1.0, fineFactor, detailFade);
 
-    float moss = smoothstep(0.48, 0.88, n.y) * (0.45 + 0.55 * stoneGrain);
-    stone = mix(stone, vec3(0.14, 0.175, 0.125), moss * 0.62);
-
-    // Muted antique bronze & dusty verdigris patina (natural aged metal, never neon).
-    float patina = smoothstep(0.28, 0.80, fract(seed * 6.3 + v_world.y * 0.15) * 0.6 + stoneGrain * 0.4);
-    vec3 bronze = mix(vec3(0.29, 0.215, 0.145), vec3(0.165, 0.23, 0.21), patina) * mix(1.0, 0.86 + 0.24 * stoneGrain, detailFade);
+    // Burnished antique gold-bronze with oxidized turquoise-verdigris patina.
+    float patina = smoothstep(0.42, 0.84, fract(seed * 6.3 + v_world.y * 0.15) * 0.6 + stoneGrain * 0.4);
+    vec3 bronze = mix(vec3(0.70, 0.52, 0.25), vec3(0.24, 0.58, 0.52), patina) * mix(1.0, 0.92 + 0.14 * stoneGrain, detailFade);
     bool isBronze = matId >= 0.5 && matId < 1.5;
     vec3 base = matId < 0.5 ? stone : bronze;
 
@@ -464,15 +453,14 @@ void main() {
     float dCol = length(v_world.xz - u_colossusPos.xz);
     float colShadow = mix(0.45, 1.0, smoothstep(5.0, 20.0, dCol));
 
-    float diff = max(dot(n, u_lightDir), 0.0);
+    float bumpH = isBronze ? stoneGrain : (stoneGrain * 0.55 + mortar * 0.25 + crack * 0.20);
+    vec3 surfN = perturbNormal(v_world, n, bumpH, (isBronze ? 0.14 : 0.28) * detailFade);
     float shadow = sampleShadow(v_world, n, u_lightDir);
-    float sky = 0.5 + 0.5 * n.y;
-    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * 0.18;
-    vec3 halfVec = normalize(u_lightDir + viewDir);
-    float spec = pow(max(dot(n, halfVec), 0.0), isBronze ? 22.0 : 10.0) * (isBronze ? 0.36 * (1.0 - patina * 0.55) : 0.04 * stoneGrain) * shadow;
+    float roughness = isBronze ? mix(0.30, 0.72, patina) : mix(0.92, 0.72, stoneGrain);
+    float metallic = isBronze ? (0.82 * (1.0 - patina * 0.65)) : 0.0;
+    float ao = contactAO * mix(1.0, colShadow, 0.45);
 
-    vec3 color = base * (diff * shadow * vec3(1.10, 0.94, 0.76) * (0.6 + 0.4 * contactAO) + sky * vec3(0.30, 0.36, 0.44) * contactAO) * mix(1.0, colShadow, 0.45);
-    color += vec3(0.85, 0.72, 0.56) * spec * contactAO + vec3(0.18, 0.19, 0.21) * rim * contactAO;
+    vec3 color = evalPBR(base, surfN, viewDir, u_lightDir, roughness, metallic, ao, shadow);
 
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);
@@ -520,6 +508,7 @@ out vec4 fragColor;
 
 ${Terrain.GLSL_HEIGHT}
 ${Atmosphere.GLSL_FOG}
+${Atmosphere.GLSL_PBR}
 ${ShadowMapper.GLSL_SHADOW_SAMPLE}
 
 float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -545,26 +534,28 @@ void main() {
     float grain = rnoise(ruv * 2.2) * 0.6 + rnoise(ruv * 6.5) * 0.4;
     float vein = smoothstep(0.05, 0.18, abs(sin(v_world.y * 3.8 + grain * 2.6)));
 
-    vec3 slate = vec3(0.165, 0.172, 0.185);
-    vec3 sandstone = vec3(0.215, 0.195, 0.17);
-    vec3 ironstone = vec3(0.195, 0.165, 0.145);
+    vec3 slate = vec3(0.54, 0.38, 0.28);
+    vec3 sandstone = vec3(0.68, 0.54, 0.39);
+    vec3 ironstone = vec3(0.60, 0.40, 0.27);
     vec3 rock = v_seed < 0.5
         ? mix(slate, sandstone, v_seed * 2.0)
         : mix(sandstone, ironstone, (v_seed - 0.5) * 2.0);
-    rock *= (0.80 + 0.34 * grain) * mix(0.76, 1.0, vein);
-    rock = mix(rock, vec3(0.14, 0.175, 0.125), smoothstep(0.46, 0.84, n.y) * (0.40 + 0.50 * grain));
+    rock *= (0.90 + 0.18 * grain) * mix(0.88, 1.0, vein);
 
     float dCol = length(v_world.xz - u_colossusPos.xz);
     float colShadow = mix(0.42, 1.0, smoothstep(5.0, 20.0, dCol));
 
-    float diff = max(dot(n, u_lightDir), 0.0);
-    float shadow = sampleShadow(v_world, n, u_lightDir);
-    float sky = 0.5 + 0.5 * n.y;
-    vec3 viewDir = normalize(u_camPos - v_world);
-    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * 0.18;
+    vec3 toCam = u_camPos - v_world;
+    float camDist = length(toCam);
+    vec3 viewDir = toCam / max(camDist, 0.0001);
+    float detailFade = 1.0 - smoothstep(18.0, 78.0, camDist);
 
-    vec3 color = rock * (diff * shadow * vec3(1.16, 0.96, 0.76) * (0.6 + 0.4 * contactAO) + sky * vec3(0.34, 0.40, 0.48) * contactAO) * mix(1.0, colShadow, 0.45);
-    color += vec3(0.20, 0.21, 0.24) * rim * contactAO;
+    vec3 surfN = perturbNormal(v_world, n, grain * 0.65 + vein * 0.35, 0.34 * detailFade);
+    float shadow = sampleShadow(v_world, n, u_lightDir);
+    float roughness = mix(0.88, 0.68, grain);
+    float ao = contactAO * mix(1.0, colShadow, 0.45);
+
+    vec3 color = evalPBR(rock, surfN, viewDir, u_lightDir, roughness, 0.0, ao, shadow);
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);
 }

@@ -82,6 +82,7 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
     private var gearSparkTimer = 0f
     private var blockDragSoundTimer = 0f
     private var prevAltarUnsealed = false
+    private var prevSanctuaryStanding = true
     private val gameplayCamPos = Vector3()
     private var lockedTarget: Sentinel? = null
     private var lockToggled = false
@@ -140,7 +141,10 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
         combatRenderer = CombatRenderer()
         playerRenderer = PlayerRenderer()
         atmosphereParticles = AtmosphereParticlesRenderer()
-        shadowMapper = ShadowMapper(mapSize = if (isMobile) 768 else 1280)
+        shadowMapper = ShadowMapper(
+            mapSize = if (isMobile) 768 else 1280,
+            staticMapSize = if (isMobile) 768 else 1024,
+        )
         postProcessor = PostProcessor(maxMobileWidth = if (isMobile) 1600 else 0)
         audioDirector.load()
 
@@ -413,7 +417,7 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
     private fun handleArenaInteract(): Boolean {
         val kind = colossusArena.triggerInteract(colossus)
         if (kind == null) {
-            if (colossusArena.nearLockedHarpoon) {
+            if (colossusArena.nearLockedInteract || colossusArena.nearLockedHarpoon) {
                 audioDirector.onCrankLocked()
                 cameraShake = max(cameraShake, 0.09f)
             }
@@ -422,6 +426,11 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
         when (kind) {
             ArenaInteractKind.ISLAND0_CUBE -> {
                 audioDirector.onBlockDrag()
+            }
+            ArenaInteractKind.ISLAND0_PYLON -> {
+                debris.burst(colossusArena.i0PylonPos, count = 10, baseSpeed = 7f, emberRatio = 0.72f, scaleMul = 0.48f)
+                cameraShake = max(cameraShake, 0.14f)
+                audioDirector.onMechanismTurn("island0_pylon")
             }
             ArenaInteractKind.ISLAND1_PYLON_A -> {
                 debris.burst(colossusArena.i1PylonAPos, count = 10, baseSpeed = 7f, emberRatio = 0.72f, scaleMul = 0.48f)
@@ -433,7 +442,12 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
                 cameraShake = max(cameraShake, 0.16f)
                 audioDirector.onMechanismTurn("island1_pylon_b")
             }
-            ArenaInteractKind.ISLAND2_CRANK_WEST, ArenaInteractKind.ISLAND2_CRANK_EAST -> {
+            ArenaInteractKind.ISLAND1_PYLON_C -> {
+                debris.burst(colossusArena.i1PylonCPos, count = 10, baseSpeed = 7f, emberRatio = 0.78f, scaleMul = 0.48f)
+                cameraShake = max(cameraShake, 0.16f)
+                audioDirector.onMechanismTurn("island1_pylon_c")
+            }
+            ArenaInteractKind.ISLAND2_CRANK_WEST, ArenaInteractKind.ISLAND2_CRANK_EAST, ArenaInteractKind.ISLAND2_CRANK_OUTER -> {
                 debris.burst(colossusArena.i2GearCenter, count = 14, baseSpeed = 8.5f, emberRatio = 0.52f, scaleMul = 0.60f)
                 cameraShake = max(cameraShake, 0.24f)
                 audioDirector.onGearCrank(colossusArena.i2GearsAligned)
@@ -582,6 +596,15 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
         } else if (colossusArena.i0Plate.justReleased) {
             audioDirector.onPlateClick(false)
         }
+        if (colossusArena.justOpenedShutter) {
+            audioDirector.onSlabRise()
+            cameraShake = max(cameraShake, 0.20f)
+        }
+        colossusArena.justUnchainedLockPos?.let { lockPos ->
+            debris.burst(lockPos, count = 22, baseSpeed = 9.5f, emberRatio = 0.90f, scaleMul = 0.58f)
+            cameraShake = max(cameraShake, 0.28f)
+            audioDirector.onMechanismTurn("west_crank_unchained")
+        }
         if (colossusArena.justSolvedIsland >= 0) {
             val isl = colossusArena.islands[colossusArena.justSolvedIsland]
             debris.burst(isl.center, count = 24, baseSpeed = 10.5f, emberRatio = 0.92f, scaleMul = 0.70f)
@@ -620,7 +643,16 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
                 audioDirector.onCoreLaunch()
             }
             if (player.justJumpedThisFrame) audioDirector.onPlayerJump()
-            if (player.justSlashedThisFrame) audioDirector.onSwordSlash(player.attackStep)
+            if (player.justSlashedThisFrame) {
+                audioDirector.onSwordSlash(player.attackStep)
+                if (colossusArena.trySlashArenaCrystal(player.position)) {
+                    debris.burst(colossusArena.i2LockCrystalPos, count = 26, baseSpeed = 10.5f, emberRatio = 0.94f, scaleMul = 0.62f)
+                    debris.burst(colossusArena.i2OuterCrankPos, count = 18, baseSpeed = 8.5f, emberRatio = 0.88f, scaleMul = 0.55f)
+                    cameraShake = max(cameraShake, 0.34f)
+                    audioDirector.onMechanismTurn("west_crank_unchained")
+                    audioDirector.onSentinelHit(true)
+                }
+            }
             if (player.justLandedAirTime > 0f) audioDirector.onPlayerLand(player.justLandedAirTime, player.onStoneSurface)
             if (player.justMantledThisFrame) audioDirector.onPlayerMantle()
             if (player.justSteppedFoot) audioDirector.onFootstep(player.onStoneSurface, player.sprinting)
@@ -652,11 +684,27 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
             )
         }
 
-        // Directional shadow depth pass (texel-snapped around focus target)
-        val shadowHalfExtent = if (overviewCamera || cinematic.isAwakened) 68f else 50f
+        // 1. Wide 250m x 250m baked static shadow map (only re-bakes every ~42m, on new ruin cells, or sanctuary collapse)
+        if (ruinsRenderer.ensureBuilt(camera.position.x, camera.position.z)) {
+            shadowMapper.invalidateStatic()
+        }
+        val sanctuaryStanding = colossus.assembly <= 0.02f
+        if (sanctuaryStanding != prevSanctuaryStanding) {
+            prevSanctuaryStanding = sanctuaryStanding
+            shadowMapper.invalidateStatic()
+        }
+        if (shadowMapper.needsStaticBake(smoothTarget)) {
+            shadowMapper.beginStaticBake(smoothTarget)
+            ruinsRenderer.renderShadow(shadowMapper)
+            sanctuaryRenderer.renderShadow(shadowMapper, sanctuary, colossus, time)
+            shadowMapper.endStaticBake()
+        }
+
+        // 2. Crisp per-frame near dynamic shadow pass (blends seamlessly into the wide baked static map)
+        val shadowHalfExtent = if (overviewCamera || cinematic.isAwakened) 68f else 48f
         shadowMapper.begin(smoothTarget, shadowHalfExtent)
-        ruinsRenderer.renderShadow(shadowMapper, smoothTarget, shadowHalfExtent)
-        sanctuaryRenderer.renderShadow(shadowMapper, sanctuary, colossus, time, smoothTarget)
+        ruinsRenderer.renderShadow(shadowMapper)
+        sanctuaryRenderer.renderShadow(shadowMapper, sanctuary, colossus, time)
         arenaRenderer.renderShadow(shadowMapper, colossusArena, colossus, time, reveal = cinematic.platformReveal)
         colossusRenderer.renderShadow(shadowMapper)
         playerRenderer.renderShadow(shadowMapper, player)
@@ -882,6 +930,17 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
                 overviewCamera = false
                 orbitYaw = 0f
                 orbitPitch = 0.14f
+                playerDistance = 16f
+            }
+            "solved" -> {
+                cinematic.resetDormant(colossus, sanctuary, player, floatingPlatforms)
+                sanctuary.solveInstantly()
+                prevAltarUnsealed = true
+                setPlayerPos(sanctuary.altarPos.x, sanctuary.altarPos.y + 1.15f + Player.HALF_HEIGHT, sanctuary.altarPos.z + 3.2f)
+                playerRenderer.resetCloak(player)
+                overviewCamera = false
+                orbitYaw = 0.25f
+                orbitPitch = 0.22f
                 playerDistance = 16f
             }
             "pull" -> {

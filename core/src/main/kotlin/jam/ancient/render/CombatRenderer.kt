@@ -23,7 +23,7 @@ import kotlin.math.sin
  */
 class CombatRenderer : Disposable {
     private val shardMesh = organicRockMesh()
-    private val gearMesh = gearMesh(10)
+    private val gearMesh = loadObjMesh("models/temple_gear.obj", zUpToYUp = false)
     private val reticleQuad = quadMesh()
 
     private val shardShader = shader(SHARD_VERTEX, SHARD_FRAGMENT)

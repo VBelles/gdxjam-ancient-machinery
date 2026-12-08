@@ -461,13 +461,8 @@ class IntroSanctuary {
     }
 
     private fun sampleAreaRefY(cx: Float, cz: Float, r: Float): Float {
-        var maxH = Terrain.height(cx, cz)
-        val offsets = floatArrayOf(-r, -r * 0.5f, 0f, r * 0.5f, r)
-        for (ox in offsets) for (oz in offsets) {
-            val h = Terrain.height(cx + ox, cz + oz)
-            if (h > maxH) maxH = h
-        }
-        return maxH + 0.45f
+        // Terrain itself is gently leveled at each sanctuary clearing, so structures anchor directly into the sand.
+        return Terrain.height(cx, cz)
     }
 
     private fun addAnchoredBox(
@@ -497,14 +492,8 @@ class IntroSanctuary {
         val cz = a.centerZ
         val y0 = a.refY
 
-        // Courtyard floor slab + 4 cardinal stair aprons down to the desert floor
-        addAnchoredBox(AREA_HUB, cx, y0, cz, 17.8f, 16.5f, drawCap = false)
-        addAnchoredBox(AREA_HUB, cx, y0 - 0.65f, cz + 17.8f, 5.5f, 1.8f, drawCap = false) // South spawn entry
-        addAnchoredBox(AREA_HUB, cx + 19.0f, y0 - 0.65f, cz, 1.8f, 4.5f, drawCap = false) // East causeway entry
-        addAnchoredBox(AREA_HUB, cx - 19.0f, y0 - 0.65f, cz, 1.8f, 4.5f, drawCap = false) // West causeway entry
-        addAnchoredBox(AREA_HUB, cx, y0 - 0.65f, cz - 17.8f, 4.5f, 1.8f, drawCap = false) // North causeway entry
-
-        // Stepped Central Sword Altar dais
+        // Structures rise directly out of the leveled desert clearing (no giant artificial courtyard slab).
+        // Stepped Central Sword Altar dais with minimal buried stone foundation:
         altarPos.set(cx, y0, cz + 3f)
         bladePos.set(cx, y0 + 1.15f, cz + 3f)
         cagedCorePos.set(cx, y0 + 4.35f, cz + 3f)
@@ -575,10 +564,7 @@ class IntroSanctuary {
         val ez = a.centerZ
         val y0 = a.refY
 
-        // Main courtyard stone platform + West entry stair apron
-        addAnchoredBox(AREA_EAST, ex, y0, ez, 21.0f, 17.0f, drawCap = false)
-        addAnchoredBox(AREA_EAST, ex - 22.2f, y0 - 0.65f, ez, 1.8f, 5.2f, drawCap = false)
-
+        // Structures integrate directly into the leveled desert clearing (no giant courtyard box).
         // Monumental framing colonnade gate pillars on West entry
         addAnchoredBox(AREA_EAST, ex - 19.5f, y0 + 4.6f, ez - 6.0f, 1.1f, 1.1f)
         addAnchoredBox(AREA_EAST, ex - 19.5f, y0 + 4.6f, ez + 6.0f, 1.1f, 1.1f)
@@ -707,10 +693,7 @@ class IntroSanctuary {
         val wz = a.centerZ
         val y0 = a.refY
 
-        // Main Foundry courtyard stone platform + East entry apron facing Hub
-        addAnchoredBox(AREA_WEST, wx, y0, wz, 21.0f, 17.0f, drawCap = false)
-        addAnchoredBox(AREA_WEST, wx + 22.2f, y0 - 0.65f, wz, 1.8f, 5.2f, drawCap = false)
-
+        // Structures integrate directly into the leveled desert clearing (no giant courtyard box).
         // Monumental Foundry entry pillars
         addAnchoredBox(AREA_WEST, wx + 19.5f, y0 + 4.6f, wz - 6.0f, 1.1f, 1.1f)
         addAnchoredBox(AREA_WEST, wx + 19.5f, y0 + 4.6f, wz + 6.0f, 1.1f, 1.1f)
@@ -816,10 +799,7 @@ class IntroSanctuary {
         val nz = a.centerZ
         val y0 = a.refY
 
-        // 1. Ground Floor Courtyard + South entry apron facing Hub
-        addAnchoredBox(AREA_NORTH, nx, y0, nz, 21.0f, 18.0f, drawCap = false)
-        addAnchoredBox(AREA_NORTH, nx, y0 - 0.65f, nz + 19.2f, 5.5f, 1.8f, drawCap = false)
-
+        // 1. Structures integrate directly into the leveled desert clearing (no giant courtyard box).
         // Framing Observatory South Gate pillars
         addAnchoredBox(AREA_NORTH, nx - 6.5f, y0 + 4.8f, nz + 16.8f, 1.15f, 1.15f)
         addAnchoredBox(AREA_NORTH, nx + 6.5f, y0 + 4.8f, nz + 16.8f, 1.15f, 1.15f)

@@ -105,36 +105,39 @@ void main() {
     vec3 dir = normalize(farWorld.xyz / farWorld.w - u_camPos);
 
     float elev = clamp(dir.y, 0.0, 1.0);
-    vec3 zenith = vec3(0.060, 0.082, 0.122);
-    vec3 midSky = vec3(0.125, 0.150, 0.185);
-    vec3 sky = mix(u_fog, midSky, smoothstep(0.0, 0.28, elev));
+    // Sun-drenched Journey / BotW desert sky: deep cerulean zenith -> airy turquoise -> warm sunlit peach horizon.
+    vec3 zenith = vec3(0.14, 0.34, 0.64);
+    vec3 midSky = vec3(0.36, 0.60, 0.80);
+    vec3 horizonBase = vec3(0.84, 0.75, 0.62);
+    vec3 sky = mix(horizonBase, midSky, smoothstep(0.0, 0.30, elev));
     sky = mix(sky, zenith, smoothstep(0.24, 0.88, elev));
 
-    // Drifting stormy overcast cloud deck with moody amber underlighting near the sun.
+    float sunDot = max(dot(dir, u_lightDir), 0.0);
+
+    // Soft sunlit ivory-gold cirrus & cumulus ribbons drifting across the desert sky.
     if (dir.y > 0.01) {
-        vec2 cloudUv = dir.xz / (dir.y + 0.18) * 1.45 + vec2(u_time * 0.018, u_time * 0.011);
+        vec2 cloudUv = dir.xz / (dir.y + 0.22) * 1.15 + vec2(u_time * 0.012, u_time * 0.008);
         float c1 = fbm3(cloudUv);
-        float c2 = fbm2(cloudUv * 2.1 - vec2(u_time * 0.012, -u_time * 0.008));
-        float clouds = smoothstep(0.30, 0.78, c1 * 0.68 + c2 * 0.32);
-        float horizonFade = smoothstep(0.01, 0.20, dir.y);
-        vec3 darkCloud = vec3(0.070, 0.082, 0.105);
-        vec3 coolRim = vec3(0.20, 0.23, 0.28);
-        vec3 warmRim = vec3(0.36, 0.26, 0.18);
-        float sunAlign = max(dot(dir, u_lightDir), 0.0);
-        vec3 litEdge = mix(coolRim, warmRim, pow(sunAlign, 2.5));
-        vec3 cloudCol = mix(darkCloud, litEdge, pow(sunAlign, 3.0) * 0.58 + (1.0 - clouds) * 0.26);
-        sky = mix(sky, cloudCol, clouds * 0.80 * horizonFade);
+        float c2 = fbm2(cloudUv * 2.0 - vec2(u_time * 0.009, -u_time * 0.006));
+        float clouds = smoothstep(0.44, 0.82, c1 * 0.68 + c2 * 0.32);
+        float horizonFade = smoothstep(0.02, 0.22, dir.y);
+        vec3 cloudShade = vec3(0.56, 0.64, 0.76);
+        vec3 cloudLit = mix(vec3(0.96, 0.92, 0.84), vec3(1.00, 0.88, 0.68), pow(sunDot, 2.0));
+        vec3 cloudCol = mix(cloudShade, cloudLit, 0.55 + 0.45 * pow(sunDot, 1.8));
+        sky = mix(sky, cloudCol, clouds * 0.62 * horizonFade);
     }
 
-    // Tight, focused overcast sun break so outside stays moody while god rays stream past silhouettes.
-    float sunDot = max(dot(dir, u_lightDir), 0.0);
-    sky += vec3(0.30, 0.20, 0.12) * pow(sunDot, 7.0) * 0.65;
-    sky += vec3(0.85, 0.68, 0.48) * pow(sunDot, 45.0) * 0.80;
-    sky += vec3(1.0, 0.92, 0.78) * pow(sunDot, 180.0) * 0.90;
+    // Crisp radiant desert sun disc + warm golden atmospheric halo.
+    sky += vec3(0.48, 0.34, 0.18) * pow(sunDot, 5.0) * 0.55;
+    sky += vec3(0.95, 0.80, 0.52) * pow(sunDot, 36.0) * 0.65;
+    sky += vec3(1.35, 1.22, 0.96) * smoothstep(0.9965, 0.9992, sunDot);
 
-    // Horizon mist band matching the 100% fog dissolve color at the far horizon.
-    float horizonMist = exp(-abs(dir.y) * 8.5);
-    vec3 horizonCol = u_fog + vec3(0.24, 0.16, 0.10) * pow(sunDot, 4.5) + vec3(0.03, 0.04, 0.045);
+    // Seamless sunlit horizon mist band matching applyVolumetricFog at far distance.
+    float horizonMist = exp(-abs(dir.y) * 7.5);
+    vec3 coolHaze = vec3(0.56, 0.66, 0.78);
+    vec3 warmHaze = vec3(0.95, 0.78, 0.56);
+    vec3 horizonCol = mix(coolHaze, u_fog, 0.72);
+    horizonCol = mix(horizonCol, warmHaze, pow(sunDot, 3.0) * 0.68);
     sky = mix(sky, horizonCol, horizonMist * 0.92);
 
     fragColor = vec4(sky, 1.0);

@@ -17,6 +17,7 @@ import jam.ancient.world.SunSource
 import jam.ancient.world.Terrain
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
@@ -30,7 +31,20 @@ import kotlin.math.sin
  */
 class SanctuaryRenderer : Disposable {
     private val boxMesh = weatheredStoneMesh()
+    private val railMesh = cubeMesh()
     private val cylMesh = cylinderMesh(12)
+    private val pillarMesh = loadObjMesh("models/temple_pillar.obj")
+    private val runeCubeMesh = loadObjMesh("models/rune_cube.obj", smoothThresholdDeg = 0f)
+    private val magnifierMesh = loadObjMesh("models/sun_magnifier.obj")
+    private val turretMesh = loadObjMesh("models/pylon_turret.obj")
+    private val crankMesh = loadObjMesh("models/axle_crank.obj")
+    private val plateMesh = loadObjMesh("models/pressure_plate.obj", smoothThresholdDeg = 0f)
+    private val crystalMesh = loadObjMesh("models/relay_crystal.obj", smoothThresholdDeg = 0f)
+    private val swordMesh = loadObjMesh("models/relic_sword.obj", smoothThresholdDeg = 0f)
+    private val shutterMesh = loadObjMesh("models/shutter_gate.obj", smoothThresholdDeg = 0f)
+    private val slabMesh = loadObjMesh("models/floating_slab.obj", smoothThresholdDeg = 0f)
+    private val altarMesh = loadObjMesh("models/sword_altar.obj", smoothThresholdDeg = 0f)
+    private val coreCradleMesh = loadObjMesh("models/core_cradle.obj", smoothThresholdDeg = 0f)
     private val flareQuad = quadMesh()
 
     private val solidShader = shader(SOLID_VERTEX, SOLID_FRAGMENT)
@@ -55,15 +69,11 @@ class SanctuaryRenderer : Disposable {
         sanctuary: IntroSanctuary,
         colossus: Colossus,
         time: Float,
-        focus: Vector3,
     ) {
         // Only cast masonry shadows while the sanctuary is standing (not mid-assembly flight).
         if (colossus.assembly > 0.02f) return
-        for (a in sanctuary.areas) {
-            val dx = a.centerX - focus.x
-            val dz = a.centerZ - focus.z
-            areaVisible[a.id] = dx * dx + dz * dz < 88f * 88f
-        }
+        // Always include all 4 sanctuary precincts in shadow passes so long low-angle shadows never pop in/out.
+        for (a in sanctuary.areas) areaVisible[a.id] = true
         val sh = shadow.modelDepthShader
         sh.bind()
         sh.setUniformMatrix("u_lightProjView", shadow.lightProjView)
@@ -130,25 +140,52 @@ class SanctuaryRenderer : Disposable {
     }
 
     private fun drawAllMasonry(sanctuary: IntroSanctuary, time: Float) {
-        // 1. Solid masonry plinths, ziggurat terraces, colonnade walls & courtyard pavements
+        // 1. Sculpted sandstone temple pillars, stepped plinths & ziggurat terraces
         for (ab in sanctuary.areaBoxes) {
             if (!areaVisible[ab.areaId]) continue
             val s = ab.box
-            if (ab.drawCap && s.hx >= 1.0f && s.hy >= 0.6f) {
-                // Seat the bronze cap solidly onto the top of the stone body with slight overlap so
-                // there is never a gap at the beveled corners and the stone never pokes through the top.
-                val capH = 0.22f
-                val seat = 0.06f
-                val bodyH = (s.hy * 2f - capH + seat).coerceAtLeast(0.1f)
-                drawBox(s.cx, s.cy - (capH - seat) * 0.5f, s.cz, s.hx * 2f, bodyH, s.hz * 2f, s.yaw, 0f, 0f, 0.24f, 0.22f, 0.20f, 0f)
+            val isLargeTerrace = s.hx > 3.2f || s.hz > 3.2f
+            if (ab.drawCap && s.hx >= 1.0f && s.hy >= 0.6f && !isLargeTerrace) {
+                // Sculpted fluted sandstone temple pillar (stepped plinth, chamfered flutes, neck & capital)
+                // anchored cleanly from terrain ground up to topY, topped by a burnished gold-bronze plate.
+                val capH = 0.16f
+                val groundY = Terrain.height(s.cx, s.cz)
+                val visibleBottom = min(groundY - 0.35f, s.cy + s.hy - 1.2f)
+                val visibleTop = s.cy + s.hy - capH * 0.65f
+                val visibleH = (visibleTop - visibleBottom).coerceAtLeast(0.8f)
+                drawMesh(
+                    pillarMesh,
+                    s.cx, visibleBottom + visibleH * 0.5f, s.cz,
+                    s.hx * 2.12f, visibleH, s.hz * 2.12f,
+                    s.yaw, 0f, 0f,
+                    0.72f, 0.62f, 0.48f, 0f,
+                )
                 drawBox(
                     s.cx, s.cy + s.hy - capH * 0.5f, s.cz,
-                    s.hx * 2.05f, capH, s.hz * 2.05f,
+                    s.hx * 2.02f, capH, s.hz * 2.02f,
                     s.yaw, 0f, 0f,
-                    0.34f, 0.24f, 0.14f, 0f,
+                    0.68f, 0.50f, 0.24f, 0f,
                 )
             } else {
-                drawBox(s.cx, s.cy, s.cz, s.hx * 2f, s.hy * 2f, s.hz * 2f, s.yaw, 0f, 0f, 0.24f, 0.22f, 0.20f, 0f)
+                drawBox(s.cx, s.cy, s.cz, s.hx * 2f, s.hy * 2f, s.hz * 2f, s.yaw, 0f, 0f, 0.72f, 0.62f, 0.48f, 0f)
+                if (ab.drawCap && isLargeTerrace && s.hy >= 0.6f) {
+                    // Large walkable terraces: clean sandstone top framed by burnished-gold perimeter cornice bars.
+                    val trimW = 0.28f
+                    val trimH = 0.24f
+                    val trimY = s.cy + s.hy - trimH * 0.5f - 0.03f
+                    val cosY = cos(s.yaw)
+                    val sinY = sin(s.yaw)
+                    val fullX = s.hx * 2f + trimW
+                    val fullZ = s.hz * 2f + trimW
+                    for (side in -1..1 step 2) {
+                        val lz = side * s.hz
+                        drawBox(s.cx + lz * sinY, trimY, s.cz + lz * cosY, fullX, trimH, trimW, s.yaw, 0f, 0f, 0.68f, 0.50f, 0.24f, 0f)
+                    }
+                    for (side in -1..1 step 2) {
+                        val lx = side * s.hx
+                        drawBox(s.cx + lx * cosY, trimY, s.cz - lx * sinY, trimW, trimH, fullZ, s.yaw, 0f, 0f, 0.68f, 0.50f, 0.24f, 0f)
+                    }
+                }
             }
         }
 
@@ -262,30 +299,23 @@ class SanctuaryRenderer : Disposable {
     private fun drawSunMagnifierFrame(src: SunSource, lit: Boolean) {
         val pos = src.pos
         val dirYaw = IntroSanctuary.stepToYaw(src.dirStep)
-        // Rotate local East-facing (+X) magnifier ring to match dirStep
+        // Rotate local East-facing (+X) sculpted astrolabe magnifier ring to match dirStep
         val rotY = dirYaw - MathUtils.HALF_PI
         val cosY = cos(rotY)
         val sinY = sin(rotY)
         fun toWorldX(lx: Float, lz: Float) = pos.x + lx * cosY + lz * sinY
         fun toWorldZ(lx: Float, lz: Float) = pos.z - lx * sinY + lz * cosY
 
-        // Forked bronze mounting arms
-        drawBox(toWorldX(0f, -1.15f), pos.y - 0.85f, toWorldZ(0f, -1.15f), 0.32f, 1.35f, 0.32f, rotY, 0.25f, 0f, 0.44f, 0.30f, 0.16f, 0f)
-        drawBox(toWorldX(0f, 1.15f), pos.y - 0.85f, toWorldZ(0f, 1.15f), 0.32f, 1.35f, 0.32f, rotY, -0.25f, 0f, 0.44f, 0.30f, 0.16f, 0f)
-
-        val ringR = 1.28f
-        val segs = 12
-        for (i in 0 until segs) {
-            val a = i * (MathUtils.PI2 / segs)
-            val ly = cos(a) * ringR
-            val lz = sin(a) * ringR
-            val lx = -ly * 0.22f
-            drawBox(toWorldX(lx, lz), pos.y + ly * 0.97f, toWorldZ(lx, lz), 0.26f, 0.24f, 0.72f, rotY, a, -0.22f, 0.48f, 0.33f, 0.16f, 0f)
-        }
+        // Sculpted astrolabe focusing ring, sweeping cradle yoke, stem, and sighting finials
+        // Raised +0.36m at 0.76x scale so the entire circular glass & bronze ring clears the pedestal cleanly
+        // while the mounting stem anchors solidly into the pedestal top!
+        val ringY = pos.y + 0.36f
+        val ringScale = 0.76f
+        drawMesh(magnifierMesh, pos.x, ringY, pos.z, ringScale, ringScale, ringScale, rotY, 0f, -0.18f, 0.68f, 0.50f, 0.24f, 0f)
         val fGlow = if (lit) 1.0f else 0.1f
         drawBox(
-            toWorldX(0.92f, 0f), pos.y, toWorldZ(0.92f, 0f),
-            0.18f, 0.56f, 0.56f, rotY, 0.78f, 0f,
+            toWorldX(0.76f, 0f), pos.y, toWorldZ(0.76f, 0f),
+            0.16f, 0.48f, 0.48f, rotY, 0.78f, 0f,
             if (lit) 2.6f else 0.4f, if (lit) 0.72f else 0.22f, if (lit) 0.18f else 0.12f, fGlow,
         )
     }
@@ -298,10 +328,9 @@ class SanctuaryRenderer : Disposable {
             val w = sh.halfX * 2f
             val d = sh.halfZ * 2f
             val h = sh.height
-            val capH = 0.30f
-            val bodyH = (h - capH).coerceAtLeast(0.1f)
-            drawBox(p.x, y - capH * 0.5f, p.z, w, bodyH, d, 0f, 0f, 0f, 0.20f, 0.19f, 0.18f, 0f)
-            drawBox(p.x, y + h * 0.5f - capH * 0.5f, p.z, w + 0.14f, capH, d + 0.14f, 0f, 0f, 0f, 0.44f, 0.30f, 0.15f, 0f)
+            // Sculpted carved monolith shutter with twin recessed rune panels & beveled lintel
+            drawMesh(shutterMesh, p.x, y, p.z, w, h, d, 0f, 0f, 0f, 0.70f, 0.60f, 0.46f, 0f)
+            drawBox(p.x, y + h * 0.5f - 0.14f, p.z, w + 0.16f, 0.24f, d + 0.16f, 0f, 0f, 0f, 0.68f, 0.50f, 0.24f, 0f)
             val anyPressed = sh.requiredPlateIds.any { sanctuary.plates[it].pressed }
             val allPressed = sh.requiredPlateIds.all { sanctuary.plates[it].pressed }
             val runeGlow = when {
@@ -309,7 +338,7 @@ class SanctuaryRenderer : Disposable {
                 anyPressed -> 0.52f
                 else -> 0.12f
             }
-            drawBox(p.x, y + 0.35f, p.z, w + 0.10f, 0.42f, d * 0.34f, 0f, 0f, 0f, 2.2f, 0.58f, 0.14f, runeGlow)
+            drawBox(p.x, y + 0.35f, p.z, w + 0.08f, 0.38f, d * 0.34f, 0f, 0f, 0f, 2.2f, 0.58f, 0.14f, runeGlow)
         }
     }
 
@@ -318,35 +347,98 @@ class SanctuaryRenderer : Disposable {
             if (!areaVisible[pl.areaId]) continue
             val press = pl.pressAmount
             val glow = if (pl.pressed) 0.92f else (0.14f + 0.08f * sin(time * 2.5f + pl.id))
-            drawCyl(pl.x, pl.baseY - 0.14f, pl.z, pl.radius + 0.24f, 0.30f, 0f, 0.38f, 0.26f, 0.14f, 0f)
-            val padY = pl.baseY + 0.06f - press * 0.14f
-            drawCyl(pl.x, padY, pl.z, pl.radius * 0.88f, 0.20f, 0f, 0.24f, 0.22f, 0.20f, 0f)
+            // Sculpted octagonal bronze weight basin with 4 cardinal lock clasps
+            val basinScale = (pl.radius + 0.18f) / 1.16f
+            drawMesh(plateMesh, pl.x, pl.baseY - 0.04f, pl.z, basinScale, 1.1f, basinScale, 0f, 0f, 0f, 0.68f, 0.50f, 0.24f, 0f)
+            val padY = pl.baseY + 0.06f - press * 0.12f
+            drawCyl(pl.x, padY, pl.z, pl.radius * 0.84f, 0.18f, 0f, 0.68f, 0.58f, 0.44f, 0f)
             val cr = if (pl.pressed) 2.5f else 1.2f
             val cg = if (pl.pressed) 0.72f else 0.28f
             val cb = if (pl.pressed) 0.16f else 0.08f
             drawBox(pl.x, padY + 0.11f, pl.z, pl.radius * 1.15f, 0.06f, 0.24f, 0f, 0f, 0f, cr, cg, cb, glow)
             drawBox(pl.x, padY + 0.11f, pl.z, 0.24f, 0.06f, pl.radius * 1.15f, 0f, 0f, 0f, cr, cg, cb, glow)
 
-            // Glowing conduit line visually wiring each Pressure Plate straight to its target Shutter!
-            val segs = 6
-            val dx = pl.conduitTarget.x - pl.x
-            val dz = pl.conduitTarget.z - pl.z
-            val yaw = kotlin.math.atan2(dx, dz)
-            val segLen = hypot(dx.toDouble(), dz.toDouble()).toFloat() / segs
-            for (k in 0 until segs) {
-                val f = (k + 0.5f) / segs
-                val cx = MathUtils.lerp(pl.x, pl.conduitTarget.x, f)
-                val cz = MathUtils.lerp(pl.z, pl.conduitTarget.z, f)
-                val cy = MathUtils.lerp(pl.baseY, pl.conduitTarget.y, f) + 0.04f
-                drawBox(
-                    cx, cy, cz, 0.24f, 0.10f, segLen * 0.84f, yaw, 0f, 0f,
-                    if (pl.pressed) 2.4f else 0.42f,
-                    if (pl.pressed) 0.62f else 0.26f,
-                    if (pl.pressed) 0.14f else 0.14f,
-                    if (pl.pressed) 0.95f else 0.14f,
-                )
+            // Orthogonal (90-degree) recessed bronze conduit channel + continuous glowing energy stream!
+            val tx = pl.conduitTarget.x
+            val ty = pl.conduitTarget.y
+            val tz = pl.conduitTarget.z
+            val yStart = pl.baseY - 0.04f
+            val yEnd = ty - 0.04f
+            if (pl.elevated && kotlin.math.abs(yStart - yEnd) > 0.4f) {
+                // Hug the terrace edge, drop vertically down the wall, then 90-deg L-route along the floor.
+                val dzSign = if (tz >= pl.z) 1f else -1f
+                val edgeZ = pl.z + dzSign * 3.4f
+                drawConduitRun(pl.x, yStart, pl.z, pl.x, yStart, edgeZ, pl.pressed, time)
+                drawConduitDrop(pl.x, edgeZ, yStart, yEnd, pl.pressed, time)
+                drawConduitRun(pl.x, yEnd, edgeZ, tx, yEnd, edgeZ, pl.pressed, time)
+                drawConduitRun(tx, yEnd, edgeZ, tx, yEnd, tz, pl.pressed, time)
+            } else {
+                // Clean 90-degree L-shaped conduit flush on the floor (X leg then Z leg).
+                val yMid = (yStart + yEnd) * 0.5f
+                drawConduitRun(pl.x, yMid, pl.z, tx, yMid, pl.z, pl.pressed, time)
+                drawConduitRun(tx, yMid, pl.z, tx, yMid, tz, pl.pressed, time)
             }
         }
+    }
+
+    private fun drawConduitRun(
+        x0: Float, y: Float, z0: Float,
+        x1: Float, y1: Float, z1: Float,
+        lit: Boolean, time: Float,
+    ) {
+        if (shadowShader != null) return
+        val dx = x1 - x0
+        val dz = z1 - z0
+        val len = hypot(dx.toDouble(), dz.toDouble()).toFloat()
+        if (len < 0.05f) return
+        val mx = (x0 + x1) * 0.5f
+        val my = (y + y1) * 0.5f
+        val mz = (z0 + z1) * 0.5f
+        val yaw = kotlin.math.atan2(dx, dz)
+
+        // Continuous dark bronze channel housing (overlaps corners by +0.30m for clean 90-deg miters)
+        drawRail(mx, my + 0.025f, mz, 0.30f, 0.05f, len + 0.30f, yaw, 0.28f, 0.20f, 0.12f, 0f)
+        // Continuous glowing energy stream nested cleanly inside the bronze channel
+        val pulse = if (lit) 0.90f + 0.10f * sin(time * 5.2f) else 1f
+        drawRail(
+            mx, my + 0.048f, mz, 0.12f, 0.045f, len + 0.12f, yaw,
+            if (lit) 2.6f * pulse else 0.52f,
+            if (lit) 0.72f * pulse else 0.28f,
+            if (lit) 0.16f * pulse else 0.12f,
+            if (lit) 0.96f else 0.26f,
+        )
+    }
+
+    private fun drawConduitDrop(x: Float, z: Float, yTop: Float, yBot: Float, lit: Boolean, time: Float) {
+        if (shadowShader != null) return
+        val h = kotlin.math.abs(yTop - yBot)
+        if (h < 0.05f) return
+        val my = (yTop + yBot) * 0.5f
+        val pulse = if (lit) 0.90f + 0.10f * sin(time * 5.2f) else 1f
+        drawRail(x, my, z, 0.30f, h + 0.12f, 0.30f, 0f, 0.28f, 0.20f, 0.12f, 0f)
+        drawRail(
+            x, my, z, 0.14f, h + 0.10f, 0.32f, 0f,
+            if (lit) 2.6f * pulse else 0.52f,
+            if (lit) 0.72f * pulse else 0.28f,
+            if (lit) 0.16f * pulse else 0.12f,
+            if (lit) 0.96f else 0.26f,
+        )
+    }
+
+    private fun drawRail(
+        x: Float, y: Float, z: Float,
+        sx: Float, sy: Float, sz: Float,
+        yaw: Float,
+        r: Float, g: Float, b: Float, emissive: Float,
+    ) {
+        model.idt().translate(x, y, z)
+        if (yaw != 0f) model.rotateRad(Vector3.Y, yaw)
+        model.scale(sx, sy, sz)
+        solidShader.setUniformMatrix("u_model", model)
+        solidShader.setUniformf("u_color", r, g, b)
+        solidShader.setUniformf("u_emissive", emissive)
+        solidShader.setUniformf("u_pieceSeed", ((pieceIndex++ * 37) % 101) / 101f)
+        railMesh.render(solidShader, GL20.GL_TRIANGLES)
     }
 
     private fun drawDraggableBlocks(sanctuary: IntroSanctuary, time: Float) {
@@ -360,17 +452,14 @@ class SanctuaryRenderer : Disposable {
                 b.onPlate -> 0.85f
                 else -> 0.30f + 0.14f * sin(time * 2.8f + b.id * 1.7f)
             }
-            val capH = 0.22f
-            val bodyH = (s - capH * 2f).coerceAtLeast(0.1f)
-            drawBox(b.pos.x, b.pos.y, b.pos.z, s, bodyH, s, 0f, 0f, 0f, 0.21f, 0.20f, 0.20f, 0f)
-            drawBox(b.pos.x, b.pos.y + b.halfSize - capH * 0.5f, b.pos.z, s * 1.06f, capH, s * 1.06f, 0f, 0f, 0f, 0.46f, 0.31f, 0.16f, 0f)
-            drawBox(b.pos.x, b.pos.y - b.halfSize + capH * 0.5f, b.pos.z, s * 1.06f, capH, s * 1.06f, 0f, 0f, 0f, 0.46f, 0.31f, 0.16f, 0f)
+            // Sculpted chamfered rune cube with carved inset panels + glowing energy core bands
+            drawMesh(runeCubeMesh, b.pos.x, b.pos.y, b.pos.z, s * 1.04f, s * 1.04f, s * 1.04f, 0f, 0f, 0f, 0.68f, 0.50f, 0.24f, 0f)
             drawBox(
-                b.pos.x, b.pos.y, b.pos.z, s * 1.04f, 0.24f, s * 0.42f, 0f, 0f, 0f,
+                b.pos.x, b.pos.y, b.pos.z, s * 0.94f, 0.22f, s * 0.36f, 0f, 0f, 0f,
                 if (lit) 2.5f else 1.7f, if (lit) 0.72f else 0.36f, if (lit) 0.18f else 0.10f, glow,
             )
             drawBox(
-                b.pos.x, b.pos.y, b.pos.z, s * 0.42f, 0.22f, s * 1.04f, 0f, 0f, 0f,
+                b.pos.x, b.pos.y, b.pos.z, s * 0.36f, 0.20f, s * 0.94f, 0f, 0f, 0f,
                 if (lit) 2.5f else 1.7f, if (lit) 0.72f else 0.36f, if (lit) 0.18f else 0.10f, glow,
             )
         }
@@ -380,10 +469,10 @@ class SanctuaryRenderer : Disposable {
         for (p in sanctuary.platforms) {
             if (!areaVisible[p.areaId]) continue
             if (p.isElevator) {
-                // Distinct Cargo / Cube Elevator with heavy bronze rim & 4 glowing lift brackets!
+                // Distinct Cargo / Cube Elevator with Sculpted octagonal hover deck & glowing cross
                 val glow = if (p.poweredNow) 0.92f else (0.20f + 0.08f * sin(time * 2.2f))
-                drawCyl(p.x, p.y, p.z, p.radius, p.thickness, 0f, 0.25f, 0.23f, 0.21f, 0f)
-                drawCyl(p.x, p.y + p.thickness * 0.35f, p.z, p.radius * 1.04f, 0.18f, 0f, 0.48f, 0.32f, 0.16f, 0f)
+                drawMesh(slabMesh, p.x, p.y, p.z, p.radius, p.thickness, p.radius, 0f, 0f, 0f, 0.72f, 0.62f, 0.48f, 0f)
+                drawCyl(p.x, p.y + p.thickness * 0.32f, p.z, p.radius * 1.04f, 0.16f, 0f, 0.68f, 0.50f, 0.24f, 0f)
                 // Glowing chevron/cross inlaid on elevator deck so players immediately recognize it as a Cube Lift!
                 val cr = if (p.poweredNow) 2.4f else 1.4f
                 val cg = if (p.poweredNow) 0.68f else 0.38f
@@ -392,17 +481,17 @@ class SanctuaryRenderer : Disposable {
                 drawBox(p.x, p.topY + 0.03f, p.z, 0.26f, 0.06f, p.radius * 1.35f, 0.785f, 0f, 0f, cr, cg, cb, glow)
                 // Glowing thruster crystal underneath when elevated
                 if (p.reveal > 0.05f) {
-                    drawBox(p.x, p.y - p.thickness * 0.75f, p.z, 0.72f, 0.72f, 0.72f, time * 1.6f, 0.5f, 0.5f, 2.4f, 0.42f, 0.10f, p.reveal)
+                    drawMesh(crystalMesh, p.x, p.y - p.thickness * 0.85f, p.z, 0.95f, 0.85f, 0.95f, time * 1.6f, 0f, 0f, 2.4f, 0.42f, 0.10f, p.reveal)
                 }
             } else {
                 if (p.reveal <= 0.02f) continue
                 val t = (p.reveal / 0.25f).coerceIn(0f, 1f)
                 val sc = t * t * (3f - 2f * t)
                 val glow = p.reveal * 0.85f
-                drawCyl(p.x, p.y, p.z, p.radius * sc, p.thickness * sc, time * 0.22f + p.phase, 0.23f, 0.21f, 0.20f, 0f)
-                drawCyl(p.x, p.y - p.thickness * 0.42f * sc, p.z, p.radius * 0.82f * sc, 0.20f * sc, -time * 0.4f + p.phase, 0.42f, 0.28f, 0.16f, glow * 0.25f)
+                drawMesh(slabMesh, p.x, p.y, p.z, p.radius * sc, p.thickness * sc, p.radius * sc, time * 0.22f + p.phase, 0f, 0f, 0.72f, 0.62f, 0.48f, 0f)
+                drawCyl(p.x, p.y + p.thickness * 0.28f * sc, p.z, p.radius * 1.03f * sc, 0.14f * sc, -time * 0.4f + p.phase, 0.68f, 0.50f, 0.24f, glow * 0.22f)
                 if (p.reveal > 0.08f) {
-                    drawBox(p.x, p.y - p.thickness * 0.72f * sc, p.z, 0.55f * sc, 0.55f * sc, 0.55f * sc, time * 1.4f + p.phase, 0.5f, 0.5f, 2.2f, 0.28f, 0.08f, glow)
+                    drawMesh(crystalMesh, p.x, p.y - p.thickness * 0.82f * sc, p.z, 0.78f * sc, 0.70f * sc, 0.78f * sc, time * 1.4f + p.phase, 0f, 0f, 2.2f, 0.48f, 0.12f, glow)
                 }
             }
         }
@@ -412,7 +501,8 @@ class SanctuaryRenderer : Disposable {
         val pos = py.pos
         val yaw = py.angle
         val lit = py.lit
-        drawCyl(pos.x, pos.y - 0.15f, pos.z, 0.78f, 0.95f, yaw, 0.36f, 0.25f, 0.14f, 0f)
+        // Sculpted octagonal temple turret with stepped base, flared collar, tapered crown & twin fins
+        drawMesh(turretMesh, pos.x, pos.y - 0.08f, pos.z, 1f, 1f, 1f, yaw, 0f, 0f, 0.68f, 0.50f, 0.24f, 0f)
 
         // Primary emitter barrel along `yaw`
         drawEmitterBarrel(pos, yaw, lit)
@@ -427,11 +517,6 @@ class SanctuaryRenderer : Disposable {
                 if (lit) 2.8f else 0.72f, if (lit) 0.82f else 0.34f, if (lit) 0.24f else 0.14f,
                 if (lit) 1.0f else 0.28f,
             )
-        } else {
-            val fx = sin(yaw)
-            val fz = cos(yaw)
-            drawBox(pos.x - fz * 0.65f, pos.y, pos.z + fx * 0.65f, 0.22f, 0.75f, 0.45f, yaw, 0f, 0f, 0.22f, 0.20f, 0.20f, 0f)
-            drawBox(pos.x + fz * 0.65f, pos.y, pos.z - fx * 0.65f, 0.22f, 0.75f, 0.45f, yaw, 0f, 0f, 0.22f, 0.20f, 0.20f, 0f)
         }
 
         if (py.isBeacon) {
@@ -460,12 +545,13 @@ class SanctuaryRenderer : Disposable {
     }
 
     private fun drawRelayCrystal(pos: Vector3, lit: Boolean, isLock: Boolean, time: Float) {
-        drawBox(pos.x, pos.y - 0.45f, pos.z, 1.1f, 0.45f, 1.1f, 0f, 0f, 0f, 0.36f, 0.24f, 0.14f, 0f)
-        val r = if (lit) 2.8f else if (isLock) 1.35f else 0.32f
-        val g = if (lit) 0.52f else if (isLock) 0.16f else 0.12f
-        val b = if (lit) 0.12f else 0.08f
-        val em = if (lit) 1.0f else if (isLock) 0.45f else 0f
-        drawBox(pos.x, pos.y, pos.z, 0.64f, 0.64f, 0.64f, time * 1.1f, 0.6f, 0.6f, r, g, b, em)
+        drawBox(pos.x, pos.y - 0.50f, pos.z, 1.05f, 0.36f, 1.05f, 0f, 0f, 0f, 0.68f, 0.50f, 0.24f, 0f)
+        val r = if (lit) 2.8f else if (isLock) 1.55f else 0.42f
+        val g = if (lit) 0.72f else if (isLock) 0.22f else 0.34f
+        val b = if (lit) 0.18f else if (isLock) 0.10f else 0.28f
+        val em = if (lit) 1.0f else if (isLock) 0.48f else 0f
+        // Sculpted faceted hexagonal bipyramid crystal
+        drawMesh(crystalMesh, pos.x, pos.y + 0.08f + sin(time * 2.2f) * 0.06f, pos.z, 1.05f, 1.05f, 1.05f, time * 1.1f, 0f, 0f, r, g, b, em)
     }
 
     /** Renders both 2-Ring (Hub) and 3-Ring (West Foundry Astrolabe) giant meshed cogwheels at arbitrary `gear.yaw`! */
@@ -494,6 +580,13 @@ class SanctuaryRenderer : Disposable {
         drawWheelBox(0f, 0f, 0f, 14.2f, 0.66f, 0.66f, 0f, 0.30f, 0.21f, 0.13f, 0f)
         drawWheelBox(0f, 0f, 0f, 1.45f, 1.45f, 1.65f, gear.angles.last(), 0.44f, 0.29f, 0.15f, 0f)
 
+        // Fixed 12-o'clock Target Alignment Sight directly above the top aperture so the goal position is unmistakable!
+        val topR = gear.radii[0] + 1.45f
+        val allAligned = gear.aligned
+        val targetGlow = if (allAligned) 1.0f else (0.76f + 0.20f * sin(time * 4.2f))
+        drawWheelBox(0f, topR + 0.35f, 0f, 1.15f, 0.42f, 1.35f, 0f, 0.42f, 0.28f, 0.12f, 0f)
+        drawWheelBox(0f, topR - 0.18f, 0f, 0.38f, 1.05f, 1.48f, 0f, 2.75f, 1.42f, 0.12f, targetGlow)
+
         for (ring in 0 until gear.ringCount) {
             val rot = gear.angles[ring]
             val rimR = gear.radii[ring]
@@ -502,37 +595,43 @@ class SanctuaryRenderer : Disposable {
                 1 -> 10
                 else -> 8
             }
-            val thickness = 0.78f + ring * 0.22f
+            val thickness = 0.78f + ring * 0.24f
             val isOuter = ring == 0
             val aligned = gear.steps[ring] == 0
 
-            // Distinct glowing aperture color per ring so players read 2-ring & 3-ring alignment effortlessly!
-            val notchR = if (ring == 0) 2.4f else if (ring == 1) 2.6f else 2.8f
-            val notchG = if (ring == 0) 0.72f else if (ring == 1) 0.38f else 0.18f
-            val notchB = if (ring == 0) 0.14f else if (ring == 1) 0.10f else 0.26f
+            // High-contrast color-coded aperture & body material per ring:
+            // Ring 0 (Outer): Dark Obsidian Slate + Bright Cyan-Teal notch
+            // Ring 1 (Mid):   Burnished Bronze-Gold + Bright Solar Amber notch
+            // Ring 2 (Inner): Pale Ivory Stone + Vivid Crimson-Ruby notch
+            val notchR = if (aligned) 2.85f else when (ring) { 0 -> 0.22f; 1 -> 2.85f; else -> 2.95f }
+            val notchG = if (aligned) 1.52f else when (ring) { 0 -> 2.35f; 1 -> 1.80f; else -> 0.24f }
+            val notchB = if (aligned) 0.14f else when (ring) { 0 -> 2.60f; 1 -> 0.18f; else -> 0.28f }
+
+            val bodyR = when (ring) { 0 -> 0.11f; 1 -> 0.54f; else -> 0.80f }
+            val bodyG = when (ring) { 0 -> 0.12f; 1 -> 0.38f; else -> 0.74f }
+            val bodyB = when (ring) { 0 -> 0.15f; 1 -> 0.17f; else -> 0.62f }
 
             for (i in 0 until segs) {
                 val a = i * (MathUtils.PI2 / segs) + rot
                 val sx = sin(a)
                 val sy = cos(a)
                 if (i == 0) {
-                    val spread = 0.17f + ring * 0.04f
+                    val spread = 0.18f + ring * 0.04f
                     val aL = a - spread
                     val aR = a + spread
-                    val glow = if (aligned) 1.0f else (0.50f + 0.26f * sin(time * (3.0f + ring * 0.6f) + ring))
-                    val rMark = if (isOuter) rimR + 0.32f else rimR
-                    drawWheelBox(sin(aL) * rMark, cos(aL) * rMark, 0f, 0.34f, 1.05f, thickness + 0.24f, -aL, notchR, notchG, notchB, glow)
-                    drawWheelBox(sin(aR) * rMark, cos(aR) * rMark, 0f, 0.34f, 1.05f, thickness + 0.24f, -aR, notchR, notchG, notchB, glow)
+                    val glow = if (aligned) 1.0f else (0.78f + 0.20f * sin(time * (3.4f + ring * 0.6f) + ring))
+                    val rMark = if (isOuter) rimR + 0.34f else rimR
+                    drawWheelBox(sin(aL) * rMark, cos(aL) * rMark, 0f, 0.42f, 1.20f, thickness + 0.36f, -aL, notchR, notchG, notchB, glow)
+                    drawWheelBox(sin(aR) * rMark, cos(aR) * rMark, 0f, 0.42f, 1.20f, thickness + 0.36f, -aR, notchR, notchG, notchB, glow)
+                    // Bright center keystone bridging the aperture sides so the notch pops from afar!
+                    drawWheelBox(sx * (rimR - 0.10f), sy * (rimR - 0.10f), 0f, 0.36f, 0.62f, thickness + 0.42f, -a, notchR, notchG, notchB, glow)
                     continue
                 }
                 if (isOuter) {
-                    drawWheelBox(sx * (rimR + 0.78f), sy * (rimR + 0.78f), 0f, 0.84f, 0.86f, 0.84f, -a, 0.38f, 0.26f, 0.15f, 0f)
+                    drawWheelBox(sx * (rimR + 0.78f), sy * (rimR + 0.78f), 0f, 0.84f, 0.86f, 0.84f, -a, 0.16f, 0.18f, 0.22f, 0f)
                 }
                 val segW = (MathUtils.PI2 * rimR / segs) * 0.90f
-                val bodyShade = if (ring == 0) 0.21f else if (ring == 1) 0.32f else 0.44f
-                val bodyG = if (ring == 0) 0.19f else if (ring == 1) 0.23f else 0.28f
-                val bodyB = if (ring == 0) 0.18f else if (ring == 1) 0.16f else 0.14f
-                drawWheelBox(sx * rimR, sy * rimR, 0f, segW, 0.86f, thickness, -a, bodyShade, bodyG, bodyB, 0f)
+                drawWheelBox(sx * rimR, sy * rimR, 0f, segW, 0.86f, thickness, -a, bodyR, bodyG, bodyB, 0f)
             }
         }
     }
@@ -546,9 +645,8 @@ class SanctuaryRenderer : Disposable {
         time: Float,
     ) {
         val pulse = if (highlight) 0.68f + 0.28f * sin(time * 4.5f) else 0.22f
-        drawCyl(pos.x, pos.y - 0.15f, pos.z, 0.42f, 1.1f, spinYaw, 0.44f, 0.30f, 0.16f, 0f)
-        drawBox(pos.x, pos.y + 0.22f, pos.z, 1.75f, 0.20f, 0.20f, spinYaw, 0f, 0f, 0.50f, 0.34f, 0.18f, 0f)
-        drawBox(pos.x, pos.y + 0.22f, pos.z, 0.20f, 0.20f, 1.75f, spinYaw, 0f, 0f, 0.50f, 0.34f, 0.18f, 0f)
+        // Sculpted temple capstan wheel crank
+        drawMesh(crankMesh, pos.x, pos.y - 0.04f, pos.z, 1.02f, 1.02f, 1.02f, spinYaw, 0f, 0f, 0.68f, 0.50f, 0.24f, 0f)
 
         if (locked) {
             for (k in 0..3) {
@@ -556,28 +654,37 @@ class SanctuaryRenderer : Disposable {
                 drawBox(pos.x + cos(a) * 0.85f, pos.y + 0.22f, pos.z + sin(a) * 0.85f, 0.18f, 1.25f, 0.18f, -a, 0.25f, 0f, 1.8f, 0.14f, 0.05f, 0.85f)
             }
         } else {
-            // Subtle color-coded ring pips stacked on top of the crank showing which gear rings this crank turns!
-            var pipY = pos.y + 0.52f
+            // High-contrast color-coded ring pips matching each ring's aperture color (Cyan / Solar Gold / Ruby)!
+            var pipY = pos.y + 0.56f
             for (r in deltas.indices) {
                 if (deltas[r] == 0) continue
-                val cr = if (r == 0) 2.4f else if (r == 1) 2.6f else 2.8f
-                val cg = if (r == 0) 0.72f else if (r == 1) 0.38f else 0.18f
-                val cb = if (r == 0) 0.14f else if (r == 1) 0.10f else 0.26f
-                drawBox(pos.x, pipY, pos.z, 0.34f, 0.20f, 0.34f, time * 1.4f + r, 0f, 0f, cr, cg, cb, pulse)
-                pipY += 0.26f
+                val cr = when (r) { 0 -> 0.22f; 1 -> 2.85f; else -> 2.95f }
+                val cg = when (r) { 0 -> 2.35f; 1 -> 1.80f; else -> 0.24f }
+                val cb = when (r) { 0 -> 2.60f; 1 -> 0.18f; else -> 0.28f }
+                drawBox(pos.x, pipY, pos.z, 0.42f, 0.24f, 0.42f, time * 1.4f + r, 0f, 0f, cr, cg, cb, pulse.coerceAtLeast(0.75f))
+                pipY += 0.32f
             }
         }
     }
 
     private fun drawPlantedBlade(sanctuary: IntroSanctuary, time: Float) {
         val b = sanctuary.bladePos
+        val aPos = sanctuary.altarPos
+        // Sculpted 3-tier octagonal Relic Sword Altar Pedestal rising cleanly from the central dais!
+        drawMesh(altarMesh, aPos.x, b.y - 0.06f, aPos.z, 0.72f, 0.68f, 0.72f, 0f, 0f, 0f, 0.68f, 0.56f, 0.38f, 0f)
+
         val lit = sanctuary.altarUnsealed
         val pullLift = sanctuary.bladePullOffset
         val hover = if (lit && pullLift <= 0.001f) 0.12f + sin(time * 2.8f) * 0.06f else pullLift
-        drawBox(b.x, b.y + 0.65f + hover, b.z, 0.16f, 1.65f, 0.06f, 0f, 0f, 0f, if (lit) 2.3f else 0.56f, if (lit) 0.72f else 0.24f, if (lit) 0.24f else 0.18f, if (lit) 0.95f else 0.15f)
-        drawBox(b.x, b.y + 1.42f + hover, b.z, 0.68f, 0.14f, 0.16f, 0f, 0f, 0f, 0.58f, 0.42f, 0.22f, if (lit) 0.40f else 0f)
-        drawBox(b.x, b.y + 1.72f + hover, b.z, 0.12f, 0.48f, 0.12f, 0f, 0f, 0f, 0.20f, 0.14f, 0.10f, 0f)
-        drawBox(b.x, b.y + 1.98f + hover, b.z, 0.22f, 0.22f, 0.22f, time, 0.5f, 0.5f, 2.5f, 0.45f, 0.12f, if (lit) 1.0f else 0.25f)
+        // Sculpted ancient broadsword planted point-down into the altar stone!
+        drawMesh(
+            swordMesh,
+            b.x, b.y + 1.48f + hover, b.z,
+            1.18f, 1.18f, 1.18f,
+            0f, MathUtils.PI, 0f,
+            if (lit) 2.4f else 0.72f, if (lit) 0.86f else 0.54f, if (lit) 0.30f else 0.28f,
+            if (lit) 0.88f else 0.14f,
+        )
 
         // Seal 1 (Outer amber bars): broken by Area 1 (East Solar Colonnade)!
         if (!sanctuary.eastWingSolved) {
@@ -612,16 +719,19 @@ class SanctuaryRenderer : Disposable {
     private fun drawWeakPointCore(pos: Vector3, scale: Float, pulseBoost: Float, time: Float) {
         val pulse = 0.85f + 0.25f * sin(time * 3.8f) + pulseBoost * 0.55f
         val s = 0.88f * scale
-        drawBox(pos.x, pos.y, pos.z, s, s * 1.35f, s, time * 1.15f, 0.55f + sin(time * 1.3f) * 0.25f, 0.42f, 2.6f * pulse, 0.28f * pulse, 0.06f * pulse, 1.0f)
-        val ringR = s * 1.25f
-        for (i in 0..3) {
-            val a = time * 1.8f + i * MathUtils.HALF_PI
-            drawBox(
-                pos.x + cos(a) * ringR, pos.y + sin(a * 0.7f) * ringR * 0.35f, pos.z + sin(a) * ringR,
-                s * 0.24f, s * 0.75f, s * 0.24f, -a, 0.3f, 0f,
-                0.38f, 0.24f, 0.14f, 0.25f,
-            )
-        }
+        drawMesh(
+            crystalMesh, pos.x, pos.y, pos.z,
+            s * 0.92f, s * 1.28f, s * 0.92f,
+            time * 1.15f, 0.28f * sin(time * 1.3f), 0.22f,
+            2.6f * pulse, 0.28f * pulse, 0.06f * pulse, 1.0f,
+        )
+        // Sculpted bronze Astrolabe Core Cradle orbiting the levitating Weak-Point Core!
+        drawMesh(
+            coreCradleMesh, pos.x, pos.y, pos.z,
+            s * 0.92f, s * 0.92f, s * 0.92f,
+            time * 0.85f, sin(time * 0.7f) * 0.14f, cos(time * 0.6f) * 0.14f,
+            0.66f, 0.48f, 0.22f, 0.22f,
+        )
     }
 
     private fun renderBeamsAndGlass(camera: Camera, sanctuary: IntroSanctuary, time: Float) {
@@ -639,15 +749,17 @@ class SanctuaryRenderer : Disposable {
         for (src in sanctuary.sources) {
             if (!areaVisible[src.areaId]) continue
             val sp = src.pos
+            val ringY = sp.y + 0.36f
             val rotDeg = (IntroSanctuary.stepToYaw(src.dirStep) - MathUtils.HALF_PI) * MathUtils.radiansToDegrees
-            model.idt().translate(sp.x, sp.y, sp.z).rotate(Vector3.Y, rotDeg).rotate(Vector3.Z, 78f).scale(1.16f, 0.09f, 1.16f)
+            model.idt().translate(sp.x, ringY, sp.z).rotate(Vector3.Y, rotDeg).rotate(Vector3.Z, 79.7f).scale(0.86f, 0.07f, 0.86f)
             beamShader.setUniformMatrix("u_model", model)
             beamShader.setUniformf("u_color", 1.75f, 1.18f, 0.46f, 0.58f)
             beamShader.setUniformf("u_fadeTail", 0f)
             cylMesh.render(beamShader, GL20.GL_TRIANGLES)
 
-            sunInStart.set(sp).mulAdd(Atmosphere.lightDir, 22f)
-            drawBeamCylinder(sunInStart, sp, coreR = 0.85f, auraR = 1.65f, r = 1.45f, g = 1.05f, b = 0.48f, alpha = 0.14f, fadeTail = 1f, invertFade = true)
+            mid.set(sp.x, ringY, sp.z)
+            sunInStart.set(mid).mulAdd(Atmosphere.lightDir, 22f)
+            drawBeamCylinder(sunInStart, mid, coreR = 0.68f, auraR = 1.32f, r = 1.45f, g = 1.05f, b = 0.48f, alpha = 0.14f, fadeTail = 1f, invertFade = true)
         }
 
         // 2. All Active Focused Solar Conduit Beams + Grand Wing Convergence Sky-Beams!
@@ -737,6 +849,31 @@ class SanctuaryRenderer : Disposable {
         cylMesh.render(beamShader, GL20.GL_TRIANGLES)
     }
 
+    private fun drawMesh(
+        mesh: com.badlogic.gdx.graphics.Mesh,
+        x: Float, y: Float, z: Float,
+        sx: Float, sy: Float, sz: Float,
+        yaw: Float, tiltX: Float, tiltZ: Float,
+        r: Float, g: Float, b: Float, emissive: Float,
+    ) {
+        model.idt().translate(x, y, z)
+        if (yaw != 0f) model.rotateRad(Vector3.Y, yaw)
+        if (tiltX != 0f) model.rotateRad(Vector3.X, tiltX)
+        if (tiltZ != 0f) model.rotateRad(Vector3.Z, tiltZ)
+        model.scale(sx, sy, sz)
+        val sh = shadowShader
+        if (sh != null) {
+            sh.setUniformMatrix("u_model", model)
+            mesh.render(sh, GL20.GL_TRIANGLES)
+            return
+        }
+        solidShader.setUniformMatrix("u_model", model)
+        solidShader.setUniformf("u_color", r, g, b)
+        solidShader.setUniformf("u_emissive", emissive)
+        solidShader.setUniformf("u_pieceSeed", ((pieceIndex++ * 37) % 101) / 101f)
+        mesh.render(solidShader, GL20.GL_TRIANGLES)
+    }
+
     private fun drawBox(
         x: Float, y: Float, z: Float,
         sx: Float, sy: Float, sz: Float,
@@ -784,7 +921,20 @@ class SanctuaryRenderer : Disposable {
 
     override fun dispose() {
         boxMesh.dispose()
+        railMesh.dispose()
         cylMesh.dispose()
+        pillarMesh.dispose()
+        runeCubeMesh.dispose()
+        magnifierMesh.dispose()
+        turretMesh.dispose()
+        crankMesh.dispose()
+        plateMesh.dispose()
+        crystalMesh.dispose()
+        swordMesh.dispose()
+        shutterMesh.dispose()
+        slabMesh.dispose()
+        altarMesh.dispose()
+        coreCradleMesh.dispose()
         flareQuad.dispose()
         solidShader.dispose()
         beamShader.dispose()
@@ -803,6 +953,8 @@ uniform float u_time;
 uniform vec3 u_colossusTarget;
 out vec3 v_normal;
 out vec3 v_world;
+out vec3 v_local;
+out vec3 v_localN;
 out float v_flightGlow;
 
 mat3 rot3(float rx, float ry, float rz) {
@@ -816,7 +968,10 @@ mat3 rot3(float rx, float ry, float rz) {
 
 void main() {
     vec4 baseWorld = u_model * vec4(a_position, 1.0);
-    vec3 n = normalize(mat3(u_model) * a_normal);
+    vec3 modelScale = max(vec3(length(u_model[0].xyz), length(u_model[1].xyz), length(u_model[2].xyz)), vec3(0.0001));
+    mat3 rotOnly = mat3(u_model[0].xyz / modelScale.x, u_model[1].xyz / modelScale.y, u_model[2].xyz / modelScale.z);
+    vec3 localN = normalize(a_normal / modelScale);
+    vec3 n = normalize(rotOnly * localN);
     v_flightGlow = 0.0;
 
     if (u_assembly > 0.002) {
@@ -842,6 +997,8 @@ void main() {
     }
 
     v_world = baseWorld.xyz;
+    v_local = a_position * modelScale;
+    v_localN = localN;
     v_normal = n;
     gl_Position = u_projView * baseWorld;
 }
@@ -850,6 +1007,8 @@ void main() {
         val SOLID_FRAGMENT = """
 in vec3 v_normal;
 in vec3 v_world;
+in vec3 v_local;
+in vec3 v_localN;
 in float v_flightGlow;
 uniform vec3 u_camPos;
 uniform vec3 u_lightDir;
@@ -860,33 +1019,113 @@ uniform float u_emissive;
 out vec4 fragColor;
 
 ${Atmosphere.GLSL_FOG}
+${Atmosphere.GLSL_PBR}
 ${ShadowMapper.GLSL_SHADOW_SAMPLE}
 
+float sHash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+vec2 sHash2(vec2 p) {
+    return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453);
+}
+
+float sNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+        mix(sHash(i), sHash(i + vec2(1.0, 0.0)), f.x),
+        mix(sHash(i + vec2(0.0, 1.0)), sHash(i + vec2(1.0, 1.0)), f.x),
+        f.y
+    );
+}
+
+// Fast 2D Voronoi returning vec2(borderDistance, cellId) for organic temple flagstones.
+vec2 voronoiStone(vec2 p) {
+    vec2 n = floor(p);
+    vec2 f = fract(p);
+    float d1 = 8.0;
+    float d2 = 8.0;
+    float id = 0.0;
+    for (int j = -1; j <= 1; j++) {
+        for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j));
+            vec2 o = sHash2(n + g) * 0.78 + 0.11;
+            vec2 r = g + o - f;
+            float d = dot(r, r);
+            if (d < d1) {
+                d2 = d1;
+                d1 = d;
+                id = sHash(n + g);
+            } else if (d < d2) {
+                d2 = d;
+            }
+        }
+    }
+    return vec2(sqrt(d2) - sqrt(d1), id);
+}
+
 void main() {
-    vec3 n = normalize(v_normal);
-    vec3 viewDir = normalize(u_camPos - v_world);
-    float diff = max(dot(n, u_lightDir), 0.0);
-    float shadow = sampleShadow(v_world, n, u_lightDir);
-    float sky = 0.5 + 0.5 * n.y;
-    float bounce = max(-n.y, 0.0) * 0.22;
-    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0);
+    vec3 geomN = normalize(v_normal);
+    vec3 toCam = u_camPos - v_world;
+    float camDist = length(toCam);
+    vec3 viewDir = toCam / max(camDist, 0.0001);
+    float detailFade = 1.0 - smoothstep(18.0, 82.0, camDist);
 
-    // Detect warm forged-bronze surfaces vs matte stone for subtle metallic specular sheen.
-    float bronzeMask = smoothstep(0.06, 0.16, u_color.r - u_color.b);
-    vec3 halfVec = normalize(u_lightDir + viewDir);
-    float specPow = mix(14.0, 34.0, bronzeMask);
-    float specStr = mix(0.06, 0.42, bronzeMask);
-    float spec = pow(max(dot(n, halfVec), 0.0), specPow) * specStr * shadow;
+    // Detect warm burnished-bronze/gold trim (r-b ~ 0.44) vs sun-bleached cream sandstone (r-b ~ 0.24).
+    float bronzeMask = smoothstep(0.30, 0.40, u_color.r - u_color.b);
+    bool isFloor = abs(normalize(v_localN).y) > 0.6;
 
-    float grain = 0.91 + 0.09 * sin(v_world.x * 2.1 + v_world.z * 1.9) * cos(v_world.y * 2.4);
-    vec3 keyLight = diff * shadow * vec3(1.18, 0.98, 0.78);
-    vec3 ambLight = sky * vec3(0.28, 0.34, 0.42) + bounce * vec3(0.24, 0.19, 0.14);
-    vec3 lit = u_color * grain * (keyLight + ambLight);
-    lit += mix(vec3(0.85, 0.78, 0.70), vec3(1.05, 0.80, 0.52), bronzeMask) * spec;
-    lit += vec3(0.18, 0.18, 0.20) * rim * (0.28 + 0.32 * shadow);
-    vec3 color = mix(lit, u_color, clamp(u_emissive, 0.0, 1.0));
-    color += vec3(1.45, 0.32, 0.06) * v_flightGlow * (0.28 + 0.72 * rim);
-    float fogScale = mix(1.0, 0.08, clamp(u_emissive, 0.0, 1.0));
+    // Sample in object-local meter space so moving elevators, shutters, gears & dragged cubes never swim!
+    vec2 uv = isFloor ? v_local.xz * 0.36 : vec2((v_local.x + v_local.z) * 0.34, v_local.y * 0.52);
+    float broad = sNoise(uv * 1.4);
+    float softGrain = sNoise(uv * 3.8 + vec2(3.1, -1.9));
+
+    float mortar;
+    float blockTone;
+    if (isFloor && bronzeMask < 0.5) {
+        vec2 vor = voronoiStone(v_local.xz * 0.36 + vec2(broad - 0.5) * 0.10);
+        mortar = smoothstep(0.018, 0.068, vor.x);
+        blockTone = 0.92 + 0.14 * vor.y;
+    } else {
+        vec2 courseUv = uv;
+        courseUv.x += mod(floor(courseUv.y), 2.0) * 0.5;
+        vec2 cf = fract(courseUv);
+        mortar = smoothstep(0.020, 0.065, min(min(cf.x, 1.0 - cf.x), min(cf.y, 1.0 - cf.y)));
+        blockTone = 0.94 + 0.10 * sHash(floor(courseUv));
+    }
+
+    // Subtle chiseled relief normal map (clean, never gritty).
+    float bumpH = mix(mortar * 0.65 + softGrain * 0.35, softGrain, bronzeMask);
+    float bumpStrength = mix(0.16, 0.08, bronzeMask) * detailFade;
+    vec3 n = perturbNormal(v_world, geomN, bumpH, bumpStrength);
+
+    float shadow = sampleShadow(v_world, geomN, u_lightDir);
+
+    // Lift any remaining dark grey stone pieces to cohesive warm sandstone & add verdigris patina hints on bronze!
+    vec3 stoneCol = mix(u_color, vec3(0.72, 0.62, 0.48), smoothstep(0.45, 0.22, u_color.r) * (1.0 - clamp(u_emissive, 0.0, 1.0)));
+    float patina = smoothstep(0.58, 0.86, broad * 0.65 + softGrain * 0.35) * 0.42;
+    vec3 bronzeCol = mix(max(u_color, vec3(0.68, 0.50, 0.24)), vec3(0.24, 0.56, 0.52), patina);
+
+    float stoneMod = mix(1.0, blockTone * (0.93 + 0.12 * broad) * (0.88 + 0.12 * mortar), detailFade);
+    vec3 albedo = mix(stoneCol * stoneMod, bronzeCol * (0.94 + 0.12 * softGrain), bronzeMask);
+    float ao = mix(mix(0.84, 1.0, mortar), 1.0, bronzeMask);
+
+    float roughness = mix(mix(0.86, 0.70, softGrain), mix(0.24, 0.58, patina), bronzeMask);
+    float metallic = bronzeMask * (0.84 * (1.0 - patina * 0.65));
+
+    vec3 lit = evalPBR(albedo, n, viewDir, u_lightDir, roughness, metallic, ao, shadow);
+    float em = clamp(u_emissive, 0.0, 1.0);
+    // Preserve 3D faceted lighting, specular glints & grain while keeping HDR emissive bloom glow!
+    float emDiff = 0.56 + 0.44 * max(dot(n, u_lightDir), 0.0);
+    float emSky = 0.84 + 0.16 * (0.5 + 0.5 * n.y);
+    float emRim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.1);
+    float emSpec = pow(max(dot(n, normalize(u_lightDir + viewDir)), 0.0), 26.0);
+    float emGrain = 0.88 + 0.24 * softGrain;
+    vec3 crystalShaded = u_color * (emDiff * emSky * emGrain * 1.12 + emRim * 0.62) + (u_color * 0.40 + vec3(0.55)) * emSpec * 0.55;
+    vec3 color = mix(lit, crystalShaded, em);
+    float fogScale = mix(1.0, 0.08, em);
 
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, fogScale);
     fragColor = vec4(color, 1.0);

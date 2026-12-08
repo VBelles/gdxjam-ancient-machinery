@@ -198,7 +198,7 @@ class HudRenderer : Disposable {
             val isl = arena.islands[t.islandIndex]
             if (isl.expand < 0.70f) continue
             if (isHarpoon && colossus.isTethered) continue
-            val isLocked = isHarpoon && !isl.solved
+            val isLocked = arena.isTargetLocked(t, colossus)
             if (!isLocked && !arena.isTargetAvailable(t, colossus)) continue
 
             val dist = player.position.dst(t.pos)
@@ -234,6 +234,23 @@ class HudRenderer : Disposable {
                 val py = proj.y
                 drawPanel(px, py, sz, sz, 0.07f, 0.06f, 0.06f, alpha * 0.80f, 0.78f, 0.52f, 0.24f, alpha)
                 drawText("E", px + 7f, py + 5f, 2f, 1.0f, 0.86f, 0.62f, alpha)
+            }
+        }
+
+        // Pulsing LMB icon above Island 2's slashable Crimson Seal Crystal when nearby!
+        val isl2 = arena.islands[2]
+        if (!arena.i2OuterCrankUnlocked && isl2.expand > 0.70f) {
+            val cDist = player.position.dst(arena.i2LockCrystalPos)
+            if (cDist < 9.5f) {
+                worldTmp.set(arena.i2LockCrystalPos.x, arena.i2LockCrystalPos.y + 1.85f + bob, arena.i2LockCrystalPos.z)
+                if (projectToHud(camera, worldTmp, proj) && proj.x in 32f..(screenW - 32f) && proj.y in 48f..(screenH - 32f)) {
+                    val alpha = if (cDist < 4.2f) 0.98f else (1f - (cDist - 4.2f) / 5.3f).coerceIn(0.32f, 0.85f)
+                    val sz = if (cDist < 4.2f) 32f else 26f
+                    val px = proj.x - sz * 0.5f
+                    val py = proj.y
+                    drawPanel(px, py, sz, sz, 0.15f, 0.04f, 0.04f, alpha * 0.90f, 1.0f, 0.34f * pulse, 0.14f, alpha)
+                    drawIcon(lmbTex, px + (sz - 16f) * 0.5f, py + (sz - 20f) * 0.5f, 16f, 20f, 1.0f, 0.90f, 0.74f, alpha)
+                }
             }
         }
     }

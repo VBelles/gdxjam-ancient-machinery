@@ -356,9 +356,9 @@ class AudioDirector : Disposable {
     // --- Colossus, Player Movement & Combat Events ---
 
     fun onColossusStep(distance: Float) {
-        val prox = (1f - distance / 135f).coerceIn(0f, 1f)
-        val vol = 0.14f + 0.82f * prox * prox
-        playSfx(sfxColossusStep, volume = vol, pitchJitter = 0.08f)
+        val prox = (1f - distance / 165f).coerceIn(0f, 1f)
+        val vol = 0.22f + 0.78f * prox * prox
+        playSfx(sfxColossusStep, volume = vol, basePitch = 0.92f, pitchJitter = 0.06f)
     }
 
     fun onFootstep(onStone: Boolean, sprinting: Boolean) {

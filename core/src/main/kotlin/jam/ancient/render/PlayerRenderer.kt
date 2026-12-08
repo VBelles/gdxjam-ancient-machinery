@@ -26,7 +26,7 @@ import kotlin.math.sqrt
 class PlayerRenderer : Disposable {
     private val hood = buildRogueHoodMesh()
     private val robe = buildDrapedRobeMesh()
-    private val blade = buildAncientBladeMesh()
+    private val blade = loadObjMesh("models/relic_sword.obj", smoothThresholdDeg = 0f)
     private val slashArc = buildSlashArcMesh()
     private val bladeGlowQuad = quadMesh()
     private val sphere = sphereMesh(10, 14)
@@ -64,10 +64,14 @@ class PlayerRenderer : Disposable {
         buildBodyMatrix(player)
         val airborne = player.state == PlayerState.FREE && (player.velocity.y > 1.5f || player.airTime > 0.12f)
         val bob = if (!airborne) kotlin.math.abs(sin(player.animPhase)) * 0.045f * player.moveRatio else 0f
+        val swing = sin(player.animPhase) * 0.62f * player.moveRatio
         val sh = shadow.modelDepthShader
         sh.bind()
         sh.setUniformMatrix("u_lightProjView", shadow.lightProjView)
 
+        // Render player shadow double-sided (including boots & foot contact base) so the shadow anchors
+        // directly to the character's feet with zero Peter-Panning / floating gap!
+        Gdx.gl.glDisable(GL20.GL_CULL_FACE)
         partTransform.set(bodyTransform).translate(0f, -0.02f + bob, 0f)
         sh.setUniformMatrix("u_model", partTransform)
         robe.render(sh, GL20.GL_TRIANGLES)
@@ -76,10 +80,26 @@ class PlayerRenderer : Disposable {
         sh.setUniformMatrix("u_model", partTransform)
         sphere.render(sh, GL20.GL_TRIANGLES)
 
-        Gdx.gl.glDisable(GL20.GL_CULL_FACE)
         partTransform.set(bodyTransform).translate(0f, 0.44f + bob, 0.02f)
         sh.setUniformMatrix("u_model", partTransform)
         hood.render(sh, GL20.GL_TRIANGLES)
+
+        // Striding legs/boots + grounded foot contact shadow anchor
+        val leftLegPitch = if (airborne) -0.45f else swing * 0.85f
+        val rightLegPitch = if (airborne) 0.25f else -swing * 0.85f
+        partTransform.set(bodyTransform).translate(-0.11f, -0.26f + bob, 0f).rotateRad(Vector3.X, leftLegPitch).translate(0f, -0.28f, 0f).scale(0.11f, 0.58f, 0.11f)
+        sh.setUniformMatrix("u_model", partTransform)
+        limbCapsule.render(sh, GL20.GL_TRIANGLES)
+
+        partTransform.set(bodyTransform).translate(0.11f, -0.26f + bob, 0f).rotateRad(Vector3.X, rightLegPitch).translate(0f, -0.28f, 0f).scale(0.11f, 0.58f, 0.11f)
+        sh.setUniformMatrix("u_model", partTransform)
+        limbCapsule.render(sh, GL20.GL_TRIANGLES)
+
+        if (!airborne) {
+            partTransform.set(bodyTransform).translate(0f, -0.78f, 0f).scale(0.34f, 0.16f, 0.34f)
+            sh.setUniformMatrix("u_model", partTransform)
+            sphere.render(sh, GL20.GL_TRIANGLES)
+        }
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
     }
 
@@ -103,14 +123,13 @@ class PlayerRenderer : Disposable {
         val airborne = player.state == PlayerState.FREE && (player.velocity.y > 1.5f || player.airTime > 0.12f)
         val bob = if (!airborne) kotlin.math.abs(sin(player.animPhase)) * 0.045f * player.moveRatio else 0f
 
-        // Draped pleated dark burgundy-charcoal traveler's robe reaching cleanly to the boots
-        drawPart(robe, 0f, -0.02f + bob, 0f, 1f, 1f, 1f, 0f, 0.14f, 0.085f, 0.082f)
-        // Enveloping cowl mantle draped broadly around shoulders & upper back (seamlessly joins hood & cloak)
-        drawPart(sphere, 0f, 0.36f + bob, -0.01f, 0.34f, 0.19f, 0.27f, 0f, 0.23f, 0.075f, 0.07f)
+        // Iconic Journey-inspired rich crimson-scarlet traveler's robe & hood with gold trim
+        drawPart(robe, 0f, -0.02f + bob, 0f, 1f, 1f, 1f, 0f, 0.52f, 0.12f, 0.11f)
+        drawPart(sphere, 0f, 0.36f + bob, -0.01f, 0.34f, 0.19f, 0.27f, 0f, 0.68f, 0.14f, 0.12f)
 
         // Deep pointed rogue hood shrouding the entire head & face!
         Gdx.gl.glDisable(GL20.GL_CULL_FACE)
-        drawPart(hood, 0f, 0.44f + bob, 0.02f, 1f, 1f, 1f, 0f, 0.24f, 0.078f, 0.072f)
+        drawPart(hood, 0f, 0.44f + bob, 0.02f, 1f, 1f, 1f, 0f, 0.72f, 0.15f, 0.12f)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
 
         // Shadowed void hidden deep inside the hood opening (mysterious faceless silhouette)
@@ -874,13 +893,13 @@ void main() {
     vec3 n = normalize(gl_FrontFacing ? v_normal : -v_normal);
     vec3 viewDir = normalize(u_camPos - v_world);
 
-    // Muted weathered charcoal-wine cloth darkening into storm-stained ash near the hem.
-    vec3 upperCloth = vec3(0.25, 0.08, 0.075);
-    vec3 hemDust = vec3(0.10, 0.095, 0.095);
-    vec3 base = mix(upperCloth, hemDust, smoothstep(0.50, 0.94, v_uv.y));
+    // Vibrant Journey-inspired scarlet traveler cloak with woven gold embroidery along the hem!
+    vec3 upperCloth = vec3(0.74, 0.16, 0.12);
+    vec3 hemDust = vec3(0.46, 0.16, 0.12);
+    vec3 base = mix(upperCloth, hemDust, smoothstep(0.55, 0.95, v_uv.y));
 
-    float trimBand = smoothstep(0.025, 0.0, abs(v_uv.y - 0.78)) * (0.55 + 0.45 * sin(v_uv.x * 48.0));
-    base = mix(base, vec3(0.46, 0.39, 0.28), trimBand * 0.65);
+    float trimBand = smoothstep(0.032, 0.0, abs(v_uv.y - 0.78)) * (0.65 + 0.35 * sin(v_uv.x * 48.0));
+    base = mix(base, vec3(0.95, 0.78, 0.34), trimBand * 0.85);
 
     float weave = 0.92 + 0.08 * sin(v_uv.x * 90.0) * sin(v_uv.y * 120.0);
     base *= weave;

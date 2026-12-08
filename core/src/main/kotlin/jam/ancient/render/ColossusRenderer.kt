@@ -535,7 +535,7 @@ void main() {
         world.xyz = curCenter + scatterRot * pieceOffset + disp * ease;
         worldFacetN = normalize(scatterRot * worldFacetN);
         worldMacroN = normalize(mix(worldFacetN, worldMacroN, ease));
-        energy += mid * 1.45 + tremble * 0.35;
+        // Keep flying desert stones natural weathered rock (no red magma glow during assembly).
         buriedFactor = restAmt;
     } else {
         world.xyz += disp;
@@ -579,6 +579,7 @@ uniform float u_crownExposed;
 out vec4 fragColor;
 
 ${Atmosphere.GLSL_FOG}
+${Atmosphere.GLSL_PBR}
 ${ShadowMapper.GLSL_SHADOW_SAMPLE}
 
 float hash(float n) { return fract(sin(n * 91.345) * 43758.5453); }
@@ -612,42 +613,34 @@ void main() {
     float grain = 0.5 * (snoise(v_bonePos.xy * 2.1 + v_local.xy * 1.4) + snoise(v_bonePos.zy * 2.1 + v_local.zy * 1.4));
     float fineMod = mix(1.0, 0.80 + 0.38 * grain, detailFade);
 
-    // Deep charred volcanic obsidian-basalt palette (ominous dark slate-charcoal with subtle iron-ash veins)
-    vec3 obsidianDark = vec3(0.064, 0.064, 0.072);
-    vec3 obsidianWarm = vec3(0.128, 0.114, 0.108);
-    vec3 stone = mix(obsidianDark, obsidianWarm, smoothstep(0.24, 0.78, strata)) * (0.86 + 0.20 * hash(seed)) * fineMod;
-    // Subtle dark volcanic ash clinging lightly to upward-facing ridges (never bright white/frosty)
-    float ashDust = smoothstep(0.62, 0.94, macroN.y) * smoothstep(0.38, 0.84, strata * 0.6 + grain * 0.4);
-    stone = mix(stone, vec3(0.145, 0.146, 0.152), ashDust * 0.22);
-    // Razor-sharp horn/ridge dark obsidian sheen
-    stone = mix(stone, vec3(0.048, 0.048, 0.055), smoothstep(0.58, 0.90, v_ridge) * 0.48);
+    // Monumental sun-baked dark bronze-basalt & warm weathered sandstone titan (strong silhouette against blue sky!)
+    vec3 obsidianDark = vec3(0.18, 0.16, 0.15);
+    vec3 obsidianWarm = vec3(0.36, 0.30, 0.24);
+    vec3 stone = mix(obsidianDark, obsidianWarm, smoothstep(0.24, 0.78, strata)) * (0.90 + 0.16 * hash(seed)) * fineMod;
+    // Sunlit desert sand dust settling on upward-facing shoulders & ridges
+    float ashDust = smoothstep(0.58, 0.92, macroN.y) * smoothstep(0.35, 0.82, strata * 0.6 + grain * 0.4);
+    stone = mix(stone, vec3(0.68, 0.56, 0.40), ashDust * 0.36);
+    stone = mix(stone, vec3(0.14, 0.12, 0.12), smoothstep(0.58, 0.90, v_ridge) * 0.40);
 
-    // Forged blackened-bronze / scorched-iron climbing terraces (clearly readable yet deeply diabolical)
-    float patinaMask = smoothstep(0.25, 0.80, strata * 0.55 + grain * 0.45);
-    vec3 bronze = mix(vec3(0.22, 0.15, 0.10), vec3(0.10, 0.106, 0.114), patinaMask) * fineMod;
+    // Antique gold-bronze & turquoise-verdigris patina climbing terraces!
+    float patinaMask = smoothstep(0.32, 0.80, strata * 0.55 + grain * 0.45);
+    vec3 bronze = mix(vec3(0.64, 0.46, 0.22), vec3(0.22, 0.54, 0.50), patinaMask) * fineMod;
     bool isBronze = material >= ${Material.BRONZE - 0.5f} && material < ${Material.CORE - 0.5f};
     vec3 base = material < ${Material.BRONZE - 0.5f} ? stone : bronze;
-    // Dust half-buried dormant pieces with muted desert sand so they blend naturally into the dunes until awakening!
     if (v_buried > 0.01) {
-        vec3 desertDust = vec3(0.21, 0.20, 0.175);
-        base = mix(base, desertDust, v_buried * 0.62);
+        vec3 desertDust = vec3(0.72, 0.56, 0.38);
+        base = mix(base, desertDust, v_buried * 0.68);
     }
 
-    // Macro-coherent lighting: sharp obsidian highlights + moody dusk bounce + clean silhouette rim from per-vertex normal
-    float diffuse = max(dot(n, u_lightDir), 0.0);
-    float macroDiff = max(dot(macroN, u_lightDir), 0.0);
-    float litDiff = mix(diffuse, macroDiff, 0.35);
+    // Organic volcanic basalt normal map + Cook-Torrance GGX PBR (obsidian stone vs forged blackened bronze)
+    vec3 surfN = perturbNormal(v_world, n, strata * 0.55 + grain * 0.45, (isBronze ? 0.16 : 0.30) * detailFade);
     float shadow = mix(0.25, 1.0, sampleShadow(v_world, macroN, u_lightDir));
-    float sky = 0.5 + 0.5 * n.y;
-    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.6);
+    float sky = 0.5 + 0.5 * surfN.y;
+    float rim = pow(1.0 - max(dot(surfN, viewDir), 0.0), 3.6);
 
-    vec3 halfVec = normalize(u_lightDir + viewDir);
-    float specPow = isBronze ? 28.0 : 20.0;
-    float specStr = isBronze ? (0.46 * (1.0 - patinaMask * 0.55)) : (0.15 * (0.4 + 0.6 * grain) + 0.12 * v_ridge);
-    float spec = pow(max(dot(n, halfVec), 0.0), specPow) * specStr * shadow;
-
-    vec3 color = base * (litDiff * shadow * vec3(1.16, 0.95, 0.76) * (0.34 + 0.66 * voxelAO) + sky * vec3(0.26, 0.31, 0.39) * voxelAO);
-    color += vec3(0.92, 0.74, 0.54) * spec * (0.35 + 0.65 * voxelAO);
+    float roughness = isBronze ? mix(0.26, 0.68, patinaMask) : mix(0.76, 0.46, v_ridge * 0.5 + grain * 0.5);
+    float metallic = isBronze ? (0.82 * (1.0 - patinaMask * 0.6)) : 0.0;
+    vec3 color = evalPBR(base, surfN, viewDir, u_lightDir, roughness, metallic, 0.34 + 0.66 * voxelAO, shadow);
     // Clean, subtle dark-dusk grazing rim (never white/frosty silhouette blobs)
     color += vec3(0.14, 0.155, 0.19) * rim * (0.35 + 0.65 * sky) * (0.45 + 0.55 * voxelAO);
 

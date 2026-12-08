@@ -174,6 +174,8 @@ uniform vec3 u_fog;
 uniform float u_time;
 out vec4 fragColor;
 
+${Terrain.GLSL_HEIGHT}
+
 float hash21(vec2 p) {
     p = fract(p * vec2(127.1, 311.7));
     p += dot(p, p + 34.5);
@@ -195,10 +197,15 @@ void main() {
     float r = length(v_uv);
     if (r > 1.0 || v_alpha < 0.002) discard;
 
+    // Soft-particle feathering against the desert floor so mist never hard-clips into the sand!
+    float groundClear = v_world.y - terrainHeight(v_world.xz);
+    float groundSoft = smoothstep(-0.25, 4.2, groundClear);
+    if (groundSoft < 0.004) discard;
+
     vec2 p = v_uv * 1.7 + vec2(v_seed * 0.37, -v_seed * 0.21) + vec2(u_time * 0.06, 0.0);
     float wisp = vnoise(p);
     float radial = smoothstep(1.0, 0.08, r);
-    float alpha = radial * radial * smoothstep(0.18, 0.85, wisp) * v_alpha;
+    float alpha = radial * radial * smoothstep(0.18, 0.85, wisp) * v_alpha * groundSoft;
     if (alpha < 0.003) discard;
 
     vec3 viewDir = normalize(v_world - u_camPos);

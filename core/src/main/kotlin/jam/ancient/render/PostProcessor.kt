@@ -85,18 +85,19 @@ class PostProcessor(private val maxMobileWidth: Int = 0) : Disposable {
             bA.end()
         }
 
-        // 3. Volumetric screen-space crepuscular god rays from the clouded sun break
+        // 3. Volumetric screen-space crepuscular god rays from the sun break
         sunWorld.set(camera.position).mulAdd(Atmosphere.lightDir, 220f)
         sunNdc.set(sunWorld).prj(camera.combined)
         val sunU = sunNdc.x * 0.5f + 0.5f
         val sunV = sunNdc.y * 0.5f + 0.5f
         val sunDot = camera.direction.dot(Atmosphere.lightDir)
-        val rayStrength = ((sunDot - 0.05f) / 0.55f).coerceIn(0f, 1f)
+        val rayStrength = ((sunDot + 0.08f) / 0.62f).coerceIn(0f, 1f)
 
         rays.begin()
         if (rayStrength <= 0.005f) {
             Gdx.gl.glClearColor(0f, 0f, 0f, 1f)
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT)
+            rays.end()
         } else {
             scene.colorBufferTexture.bind(0)
             raysShader.bind()
@@ -104,8 +105,25 @@ class PostProcessor(private val maxMobileWidth: Int = 0) : Disposable {
             raysShader.setUniformf("u_sunUv", sunU, sunV)
             raysShader.setUniformf("u_strength", rayStrength)
             quad.render(raysShader, GL20.GL_TRIANGLES)
+            rays.end()
+
+            // Single ultra-cheap quarter-res separable soften pass (reusing idle bloomB) erases dither grain cleanly!
+            bB.begin()
+            rays.colorBufferTexture.bind(0)
+            blurShader.bind()
+            blurShader.setUniformi("u_tex", 0)
+            blurShader.setUniformf("u_dir", texelX * 1.05f, 0f)
+            quad.render(blurShader, GL20.GL_TRIANGLES)
+            bB.end()
+
+            rays.begin()
+            bB.colorBufferTexture.bind(0)
+            blurShader.bind()
+            blurShader.setUniformi("u_tex", 0)
+            blurShader.setUniformf("u_dir", 0f, texelY * 1.05f)
+            quad.render(blurShader, GL20.GL_TRIANGLES)
+            rays.end()
         }
-        rays.end()
 
         // 4. Final composite to default backbuffer: Scene + Bloom + God Rays + ACES + Vignette/Grain
         Gdx.gl.glViewport(0, 0, Gdx.graphics.backBufferWidth, Gdx.graphics.backBufferHeight)
@@ -116,7 +134,6 @@ class PostProcessor(private val maxMobileWidth: Int = 0) : Disposable {
         compositeShader.setUniformi("u_scene", 0)
         compositeShader.setUniformi("u_bloom", 1)
         compositeShader.setUniformi("u_rays", 2)
-        compositeShader.setUniformf("u_time", time)
         quad.render(compositeShader, GL20.GL_TRIANGLES)
 
         Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0)
@@ -186,10 +203,10 @@ out vec4 fragColor;
 void main() {
     vec3 c = texture(u_scene, v_uv).rgb;
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    float bright = smoothstep(0.64, 0.96, luma);
-    // Boost saturated crimson/ember pixels so the colossus' dark-red eyes & runes bloom richly.
-    float crimson = max(0.0, c.r - max(c.g, c.b) * 1.45 - 0.25) * 2.0;
-    vec3 outCol = c * bright + vec3(c.r, c.g * 0.4, c.b * 0.25) * crimson;
+    // Only bloom genuinely emissive energy beams, runes, and bright sun glints (never wash out sunlit sand!).
+    float bright = smoothstep(0.92, 1.35, luma);
+    float crimson = max(0.0, c.r - max(c.g, c.b) * 1.45 - 0.32) * 1.5;
+    vec3 outCol = c * bright + vec3(c.r, c.g * 0.5, c.b * 0.25) * crimson;
     fragColor = vec4(outCol, 1.0);
 }
 """
@@ -225,35 +242,35 @@ void main() {
         return;
     }
 
-    const int SAMPLES = 18;
-    vec2 delta = (v_uv - u_sunUv) * (0.88 / float(SAMPLES));
+    const int SAMPLES = 32;
+    vec2 delta = (v_uv - u_sunUv) * (0.94 / float(SAMPLES));
     // Interleaved-gradient dither removes radial banding completely.
     vec2 coord = v_uv - delta * igNoise(gl_FragCoord.xy);
 
-    float decay = 0.925;
-    float weight = 0.36;
+    float decay = 0.948;
+    float weight = 0.24;
     vec3 accum = vec3(0.0);
 
     for (int i = 0; i < SAMPLES; i++) {
         coord -= delta;
         if (coord.x >= 0.0 && coord.x <= 1.0 && coord.y >= 0.0 && coord.y <= 1.0) {
             // Smooth viewport edge taper prevents any horizontal cutoff band when the sun sits near/above top edge.
-            float edge = smoothstep(0.0, 0.09, coord.x) * smoothstep(1.0, 0.91, coord.x) *
-                         smoothstep(0.0, 0.09, coord.y) * smoothstep(1.0, 0.91, coord.y);
+            float edge = smoothstep(0.0, 0.08, coord.x) * smoothstep(1.0, 0.92, coord.x) *
+                         smoothstep(0.0, 0.08, coord.y) * smoothstep(1.0, 0.92, coord.y);
             vec3 s = texture(u_scene, coord).rgb;
             float luma = dot(s, vec3(0.2126, 0.7152, 0.0722));
-            // Only bright overcast sky/sun pixels cast god rays (ignore dark silhouettes & red eyes).
+            // Only bright sunlit sky pixels cast god rays (ignore dark silhouettes & red eyes).
             float notRedEye = 1.0 - smoothstep(0.25, 0.55, s.r - max(s.g, s.b) * 1.4);
-            float skyLight = smoothstep(0.54, 0.92, luma) * notRedEye * edge;
+            float skyLight = smoothstep(0.48, 0.88, luma) * notRedEye * edge;
             accum += s * skyLight * weight;
         }
         weight *= decay;
     }
 
-    // Soft radial falloff tightly around the sun so rays stream sharply around silhouettes without washing out the scene.
+    // Soft radial falloff around the sun so shafts stream crisply past silhouettes without washing out the frame.
     float distSun = length(v_uv - u_sunUv);
-    float radial = 1.0 - smoothstep(0.14, 0.95, distSun);
-    fragColor = vec4(accum * u_strength * (0.28 + 0.72 * radial), 1.0);
+    float radial = 1.0 - smoothstep(0.16, 1.08, distSun);
+    fragColor = vec4(accum * u_strength * (0.24 + 0.76 * radial), 1.0);
 }
 """
 
@@ -262,7 +279,6 @@ in vec2 v_uv;
 uniform sampler2D u_scene;
 uniform sampler2D u_bloom;
 uniform sampler2D u_rays;
-uniform float u_time;
 out vec4 fragColor;
 
 vec3 acesToneMap(vec3 x) {
@@ -279,26 +295,20 @@ void main() {
     vec3 bloom = texture(u_bloom, v_uv).rgb;
     vec3 rays = texture(u_rays, v_uv).rgb;
 
-    // Combine moody scene with wide bloom and focused warm-amber volumetric god rays.
-    vec3 color = scene * 0.95 + bloom * 0.55 + rays * vec3(1.05, 0.84, 0.60) * 0.48;
+    // Clean sunlit composite: crisp scene + focused emissive bloom + silky golden volumetric sun shafts.
+    vec3 color = scene + bloom * 0.42 + rays * vec3(1.12, 0.92, 0.62) * 0.40;
 
-    // Cinematic ACES filmic roll-off + unified dusty Shadow-of-the-Colossus film color grade.
+    // ACES filmic roll-off with clean, vibrant Journey/BotW color grade (no muddy desaturation!).
     color = acesToneMap(color);
     float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    // Gentle desaturation (except vivid crimson eyes) so every surface shares one cohesive atmospheric mood.
-    float redKeep = smoothstep(0.18, 0.45, color.r - max(color.g, color.b) * 1.3);
-    color = mix(vec3(luma), color, mix(0.80, 1.0, redKeep));
-    // Subtle cool slate shadows & muted warm dust highlights.
-    color *= mix(vec3(0.94, 0.97, 1.02), vec3(1.03, 0.99, 0.94), smoothstep(0.15, 0.75, luma));
+    // Gentle vibrance boost + crisp cool-blue shadows / warm-gold highlights split.
+    color = mix(vec3(luma), color, 1.08);
+    color *= mix(vec3(0.95, 0.98, 1.04), vec3(1.03, 1.00, 0.95), smoothstep(0.18, 0.78, luma));
 
-    // Subtle atmospheric vignette framing the giant colossus.
+    // Very subtle framing vignette (clean open sky, never murky).
     vec2 centered = v_uv * 2.0 - 1.0;
-    float vig = 1.0 - dot(centered, centered) * 0.16;
-    color *= clamp(vig, 0.62, 1.0);
-
-    // Faint organic film grain breaks up mist gradients and adds moody grit.
-    float grain = fract(sin(dot(gl_FragCoord.xy + vec2(u_time * 37.0, u_time * 19.0), vec2(12.9898, 78.233))) * 43758.5453);
-    color += (grain - 0.5) * 0.014;
+    float vig = 1.0 - dot(centered, centered) * 0.08;
+    color *= clamp(vig, 0.78, 1.0);
 
     fragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
 }

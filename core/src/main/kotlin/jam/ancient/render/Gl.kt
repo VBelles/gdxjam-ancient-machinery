@@ -10,21 +10,20 @@ import com.badlogic.gdx.math.Vector3
 
 /** Shared moody Shadow-of-the-Colossus overcast-dusk atmosphere & volumetric fog constants/GLSL. */
 object Atmosphere {
-    /** Desaturated cool slate-mist horizon (moody dusk, not washed-out bright). */
-    val fog = Color(0.145f, 0.165f, 0.185f, 1f)
-    /** Warm muted amber-ochre break through overcast storm clouds. */
-    val lightColor = Color(0.95f, 0.80f, 0.62f, 1f)
-    /** Cool steel-blue overcast sky fill for strong warm/cool contrast. */
-    val skyColor = Color(0.28f, 0.34f, 0.42f, 1f)
-    /** Low dramatic key light angle for long silhouettes and warm rim edges. */
-    val lightDir: Vector3 = Vector3(-0.48f, 0.34f, -0.81f).nor()
-    /** Prevailing valley wind direction for mist wisps, grass sway, ash, and cloak physics. */
+    /** Luminous sunlit golden-peach horizon haze (Journey / BotW aerial perspective). */
+    val fog = Color(0.74f, 0.66f, 0.56f, 1f)
+    /** Rich golden-hour sunlight. */
+    val lightColor = Color(1.00f, 0.88f, 0.66f, 1f)
+    /** Crisp cerulean-indigo sky fill for vibrant warm-light / cool-shadow contrast. */
+    val skyColor = Color(0.32f, 0.48f, 0.72f, 1f)
+    /** Dramatic golden-hour sun angle for long sweeping shadows and sunlit dune crests. */
+    val lightDir: Vector3 = Vector3(-0.48f, 0.38f, -0.79f).nor()
+    /** Prevailing desert wind direction for drifting sand, grass sway, and cloak physics. */
     val windDir: Vector3 = Vector3(0.85f, 0.05f, 0.52f).nor()
 
     /**
-     * Reusable GLSL volumetric fog helper: fast analytical 3D swirling valley height fog,
-     * warm smoky-amber Mie scattering, and a smooth 100% horizon dissolve between 165m..235m
-     * so distant terrain and structures emerge smoothly out of the mist with zero pop-in.
+     * Cohesive aerial perspective fog: cool cerulean-apricot atmospheric scatter
+     * with warm golden Mie glow toward the sun and clean horizon dissolve.
      */
     const val GLSL_FOG = """
 vec3 applyVolumetricFog(vec3 color, vec3 worldPos, vec3 camPos, vec3 lightDir, vec3 fogBase, float time, float fogScale) {
@@ -32,27 +31,99 @@ vec3 applyVolumetricFog(vec3 color, vec3 worldPos, vec3 camPos, vec3 lightDir, v
     float dist = length(toFrag);
     vec3 viewDir = toFrag / max(dist, 0.0001);
 
-    // Fast smooth 3D swirling valley mist (replaces expensive 8-tap 3D value noise per pixel).
     float midY = 0.5 * (camPos.y + worldPos.y);
-    float heightFactor = exp(-max(midY + 2.0, 0.0) * 0.052);
-    vec3 mp = worldPos * 0.032 + vec3(time * 0.18, time * 0.03, time * 0.11);
-    float swirl = 0.78 + 0.22 * sin(mp.x + sin(mp.z * 0.75)) + 0.18 * cos(mp.z - mp.y * 0.8 + sin(mp.x * 0.6));
+    float heightFactor = exp(-max(midY + 4.0, 0.0) * 0.038);
 
-    float density = (0.0062 + 0.0125 * heightFactor * swirl) * fogScale;
+    // Crisp clear air up close, airy cerulean-gold desert perspective in the distance.
+    float density = (0.0022 + 0.0024 * heightFactor) * fogScale;
     float fogAmount = 1.0 - exp(-dist * density);
 
-    // Smoothly guarantee 100% fog extinction before the 235m cull boundary so nothing ever pops in/out.
-    float horizonFade = smoothstep(165.0, 232.0, dist);
+    // Smoothly dissolve distant geometry into the horizon before the 235m cull boundary.
+    float horizonFade = smoothstep(155.0, 232.0, dist);
     fogAmount = mix(fogAmount, 1.0, horizonFade * clamp(fogScale, 0.25, 1.0));
     fogAmount = clamp(fogAmount, 0.0, 1.0);
 
-    // Warm bruised-amber haze toward the overcast sun vs cool slate-teal mist away from it.
+    // Warm golden-apricot glow toward the sun vs airy cerulean-lavender haze away from it.
     float sunDot = max(dot(viewDir, lightDir), 0.0);
-    vec3 warmHaze = vec3(0.24, 0.16, 0.10) * pow(sunDot, 4.5) * (0.45 + 0.55 * fogAmount);
-    vec3 lowMistTint = vec3(0.03, 0.04, 0.045) * heightFactor;
-    vec3 fogColor = fogBase + warmHaze + lowMistTint;
+    vec3 coolHaze = vec3(0.56, 0.66, 0.78);
+    vec3 warmHaze = vec3(0.95, 0.78, 0.56);
+    vec3 fogColor = mix(coolHaze, fogBase, 0.45 + 0.35 * heightFactor);
+    fogColor = mix(fogColor, warmHaze, pow(sunDot, 3.0) * 0.68);
 
     return mix(color, fogColor, fogAmount);
+}
+"""
+
+    /**
+     * Shared procedural normal-mapping (`dFdx`/`dFdy` bump perturbation, zero tangent attributes needed)
+     * and Cook-Torrance GGX PBR lighting with warm golden sunlight & cool cerulean-violet sky IBL.
+     */
+    const val GLSL_PBR = """
+vec3 perturbNormal(vec3 worldPos, vec3 N, float height, float strength) {
+    vec3 dPosX = dFdx(worldPos);
+    vec3 dPosY = dFdy(worldPos);
+    float dHdx = dFdx(height);
+    float dHdy = dFdy(height);
+    vec3 r1 = cross(dPosY, N);
+    vec3 r2 = cross(N, dPosX);
+    float det = dot(dPosX, r1);
+    if (abs(det) < 1e-6) return N;
+    vec3 surfGrad = sign(det) * (dHdx * r1 + dHdy * r2);
+    return normalize(abs(det) * N - surfGrad * strength);
+}
+
+vec3 evalPBR(
+    vec3 albedo,
+    vec3 N,
+    vec3 V,
+    vec3 L,
+    float roughness,
+    float metallic,
+    float ao,
+    float shadow
+) {
+    float r = clamp(roughness, 0.08, 0.98);
+    float a = r * r;
+    float a2 = a * a;
+
+    float NdotV = max(dot(N, V), 0.001);
+    float NdotL = max(dot(N, L), 0.0);
+    vec3 H = normalize(L + V);
+    float NdotH = max(dot(N, H), 0.0);
+    float VdotH = max(dot(V, H), 0.0);
+
+    vec3 F0 = mix(vec3(0.04), albedo, metallic);
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - VdotH, 5.0);
+
+    float denom = NdotH * NdotH * (a2 - 1.0) + 1.0;
+    float D = a2 / max(3.14159265 * denom * denom, 0.0001);
+
+    float k = (r + 1.0) * (r + 1.0) * 0.125;
+    float G = (NdotV / (NdotV * (1.0 - k) + k)) * (NdotL / (NdotL * (1.0 - k) + k));
+
+    vec3 spec = (D * G * F) / max(4.0 * NdotV * NdotL, 0.001);
+    vec3 kD = (1.0 - F) * (1.0 - metallic);
+
+    // Crisp sun-drenched golden key light (strongly separated from cool blue shadows!)
+    vec3 sunRadiance = vec3(3.15, 2.68, 1.98);
+    vec3 direct = (kD * albedo * 0.31831 + spec) * sunRadiance * NdotL * shadow;
+
+    // Vibrant warm/cool hemisphere IBL: warm terracotta sand bounce below, cool cerulean-indigo sky above!
+    float skyFactor = 0.5 + 0.5 * N.y;
+    vec3 sandBounce = vec3(0.42, 0.30, 0.21);
+    vec3 skyFill = vec3(0.28, 0.42, 0.66);
+    vec3 skyIrradiance = mix(sandBounce, skyFill, skyFactor);
+    vec3 diffuseIBL = kD * albedo * skyIrradiance * ao;
+
+    // Specular environment reflection (makes burnished gold & patina bronze gleam against the blue sky!)
+    vec3 R = reflect(-V, N);
+    float rSky = smoothstep(-0.20, 0.60, R.y);
+    float sunRefl = pow(max(dot(R, L), 0.0), mix(24.0, 3.0, r)) * (1.0 - r * 0.60) * shadow;
+    vec3 envCol = mix(vec3(0.58, 0.42, 0.28), vec3(0.38, 0.60, 0.88), rSky) + vec3(1.15, 0.94, 0.64) * sunRefl * 0.65;
+    vec3 F_env = F0 + (max(vec3(1.0 - r), F0) - F0) * pow(1.0 - NdotV, 5.0);
+    vec3 specIBL = F_env * envCol * mix(0.78, 0.12, r) * ao;
+
+    return direct + diffuseIBL + specIBL;
 }
 """
 }
@@ -521,6 +592,113 @@ fun gearMesh(teeth: Int = 12): Mesh {
     }
 
     return Mesh(true, v / 6, ii, VertexAttribute.Position(), VertexAttribute.Normal()).apply {
+        setVertices(verts)
+        setIndices(idx)
+    }
+}
+
+/**
+ * Lightweight, 100% TeaVM/WebGL2-safe Wavefront OBJ loader for sculpted 3D assets.
+ * Converts Z-up coordinates to libGDX Y-up `(x, z, -y)` and computes crease-aware
+ * smooth/hard vertex normals so curved flutes/rings shade smoothly while architectural bevels stay crisp.
+ */
+fun loadObjMesh(
+    path: String,
+    zUpToYUp: Boolean = true,
+    smoothThresholdDeg: Float = 36f,
+): Mesh {
+    val text = Gdx.files.internal(path).readString("UTF-8")
+    val px = ArrayList<Float>(256)
+    val py = ArrayList<Float>(256)
+    val pz = ArrayList<Float>(256)
+    val triA = ArrayList<Int>(512)
+    val triB = ArrayList<Int>(512)
+    val triC = ArrayList<Int>(512)
+
+    for (rawLine in text.lineSequence()) {
+        val line = rawLine.trim()
+        if (line.isEmpty() || line[0] == '#') continue
+        if (line.startsWith("v ")) {
+            val parts = line.split(' ').filter { it.isNotEmpty() }
+            if (parts.size >= 4) {
+                val x = parts[1].toFloat()
+                val y = parts[2].toFloat()
+                val z = parts[3].toFloat()
+                if (zUpToYUp) {
+                    px.add(x); py.add(z); pz.add(-y)
+                } else {
+                    px.add(x); py.add(y); pz.add(z)
+                }
+            }
+        } else if (line.startsWith("f ")) {
+            val parts = line.split(' ').filter { it.isNotEmpty() }
+            val nVerts = parts.size - 1
+            if (nVerts >= 3) {
+                val faceIdx = IntArray(nVerts) { k ->
+                    val token = parts[k + 1]
+                    val slash = token.indexOf('/')
+                    val raw = (if (slash >= 0) token.substring(0, slash) else token).toInt()
+                    if (raw > 0) raw - 1 else px.size + raw
+                }
+                for (k in 1 until nVerts - 1) {
+                    triA.add(faceIdx[0])
+                    triB.add(faceIdx[k])
+                    triC.add(faceIdx[k + 1])
+                }
+            }
+        }
+    }
+
+    val triCount = triA.size
+    val fNx = FloatArray(triCount)
+    val fNy = FloatArray(triCount)
+    val fNz = FloatArray(triCount)
+    // Adjacency list: which triangles touch each position index (for crease-aware normal smoothing)
+    val adj = Array(px.size) { ArrayList<Int>(6) }
+
+    for (t in 0 until triCount) {
+        val a = triA[t]; val b = triB[t]; val c = triC[t]
+        val e1x = px[b] - px[a]; val e1y = py[b] - py[a]; val e1z = pz[b] - pz[a]
+        val e2x = px[c] - px[a]; val e2y = py[c] - py[a]; val e2z = pz[c] - pz[a]
+        val nx = e1y * e2z - e1z * e2y
+        val ny = e1z * e2x - e1x * e2z
+        val nz = e1x * e2y - e1y * e2x
+        val len = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(1e-6f)
+        fNx[t] = nx / len; fNy[t] = ny / len; fNz[t] = nz / len
+        adj[a].add(t); adj[b].add(t); adj[c].add(t)
+    }
+
+    val cosThresh = kotlin.math.cos(smoothThresholdDeg * com.badlogic.gdx.math.MathUtils.degRad)
+    val verts = FloatArray(triCount * 3 * 6)
+    val idx = ShortArray(triCount * 3)
+    var vo = 0
+    var io = 0
+
+    for (t in 0 until triCount) {
+        val fnx = fNx[t]; val fny = fNy[t]; val fnz = fNz[t]
+        val corners = intArrayOf(triA[t], triB[t], triC[t])
+        for (vi in corners) {
+            var sx = fnx; var sy = fny; var sz = fnz
+            if (smoothThresholdDeg > 0.1f) {
+                val neighbors = adj[vi]
+                for (k in 0 until neighbors.size) {
+                    val nt = neighbors[k]
+                    if (nt == t) continue
+                    val dot = fnx * fNx[nt] + fny * fNy[nt] + fnz * fNz[nt]
+                    if (dot >= cosThresh) {
+                        sx += fNx[nt]; sy += fNy[nt]; sz += fNz[nt]
+                    }
+                }
+            }
+            val slen = kotlin.math.sqrt(sx * sx + sy * sy + sz * sz).coerceAtLeast(1e-6f)
+            verts[vo++] = px[vi]; verts[vo++] = py[vi]; verts[vo++] = pz[vi]
+            verts[vo++] = sx / slen; verts[vo++] = sy / slen; verts[vo++] = sz / slen
+            idx[io] = io.toShort()
+            io++
+        }
+    }
+
+    return Mesh(true, triCount * 3, idx.size, VertexAttribute.Position(), VertexAttribute.Normal()).apply {
         setVertices(verts)
         setIndices(idx)
     }

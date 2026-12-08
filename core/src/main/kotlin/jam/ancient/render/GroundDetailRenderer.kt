@@ -435,9 +435,9 @@ ${Atmosphere.GLSL_FOG}
 
 void main() {
     // Muted dusty highland flora palette harmonized with the dark valley earth.
-    vec3 olive = vec3(0.145, 0.18, 0.12);
-    vec3 dryOchre = vec3(0.245, 0.21, 0.145);
-    vec3 heather = vec3(0.19, 0.155, 0.125);
+    vec3 olive = vec3(0.42, 0.44, 0.24);
+    vec3 dryOchre = vec3(0.64, 0.50, 0.28);
+    vec3 heather = vec3(0.54, 0.40, 0.26);
     vec3 base = v_var < 0.55
         ? mix(olive, dryOchre, v_var / 0.55)
         : mix(dryOchre, heather, (v_var - 0.55) / 0.45);
@@ -517,9 +517,9 @@ ${Atmosphere.GLSL_FOG}
 
 void main() {
     vec3 n = normalize(v_normal);
-    vec3 slate = vec3(0.165, 0.172, 0.185);
-    vec3 sandstone = vec3(0.215, 0.195, 0.17);
-    vec3 ironstone = vec3(0.195, 0.165, 0.145);
+    vec3 slate = vec3(0.56, 0.42, 0.30);
+    vec3 sandstone = vec3(0.68, 0.55, 0.40);
+    vec3 ironstone = vec3(0.60, 0.40, 0.28);
     vec3 rock = v_seed < 0.5
         ? mix(slate, sandstone, v_seed * 2.0)
         : mix(sandstone, ironstone, (v_seed - 0.5) * 2.0);
@@ -602,8 +602,8 @@ out vec4 fragColor;
 ${Atmosphere.GLSL_FOG}
 
 void main() {
-    vec3 bark = mix(vec3(0.16, 0.125, 0.10), vec3(0.22, 0.15, 0.11), v_seed);
-    vec3 tipCol = mix(vec3(0.24, 0.19, 0.12), vec3(0.16, 0.21, 0.12), fract(v_seed * 5.3));
+    vec3 bark = mix(vec3(0.36, 0.26, 0.18), vec3(0.46, 0.32, 0.22), v_seed);
+    vec3 tipCol = mix(vec3(0.56, 0.44, 0.26), vec3(0.44, 0.48, 0.26), fract(v_seed * 5.3));
     vec3 base = mix(bark, tipCol, v_tip * 0.7);
 
     vec3 n = normalize(gl_FrontFacing ? v_normal : -v_normal);

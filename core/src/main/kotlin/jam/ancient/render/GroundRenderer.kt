@@ -114,6 +114,7 @@ uniform float u_time;
 out vec4 fragColor;
 
 ${Atmosphere.GLSL_FOG}
+${Atmosphere.GLSL_PBR}
 ${ShadowMapper.GLSL_SHADOW_SAMPLE}
 
 float hash21(vec2 p) {
@@ -134,38 +135,45 @@ float vnoise(vec2 p) {
 void main() {
     vec3 n = normalize(v_normal);
 
-    // Clean natural valley floor (no grid): dusty umber earth, weathered ash sand, muted highland moss & slate rock.
-    float ripple = sin(v_world.x * 1.6 + v_world.z * 0.7 + sin(v_world.z * 0.18) * 2.2) * 0.5 + 0.5;
-    float grain = vnoise(v_world.xz * 0.55);
-    float biome = 0.5 + 0.5 * sin(v_world.x * 0.025 + cos(v_world.z * 0.021) * 1.6);
-    float mossPatch = smoothstep(0.32, 0.76, 0.5 + 0.5 * cos(v_world.x * 0.041 - v_world.z * 0.036 + sin(v_world.x * 0.017) * 1.4));
-    float strata = 0.5 + 0.5 * sin(v_world.y * 0.85 + (v_world.x + v_world.z) * 0.07);
+    // Clean Journey-inspired golden-ochre & warm terracotta desert dunes (broad painterly sweep, zero muddy noise).
+    float ripple = sin(v_world.x * 1.45 + v_world.z * 0.62 + sin(v_world.z * 0.16) * 2.0) * 0.5 + 0.5;
+    float macroWave = 0.5 + 0.5 * sin(v_world.x * 0.022 + cos(v_world.z * 0.019) * 1.5);
+    float strata = 0.5 + 0.5 * sin(v_world.y * 0.75 + (v_world.x + v_world.z) * 0.05);
 
-    vec3 ashSand = vec3(0.22, 0.195, 0.165) * (0.86 + 0.22 * grain + 0.05 * ripple);
-    vec3 darkEarth = vec3(0.165, 0.155, 0.14) * (0.88 + 0.20 * grain);
-    vec3 dustyMoss = vec3(0.145, 0.17, 0.13) * (0.84 + 0.24 * grain);
-    vec3 valleyFloor = mix(darkEarth, ashSand, smoothstep(0.25, 0.75, biome));
-    valleyFloor = mix(valleyFloor, dustyMoss, mossPatch * 0.65);
+    vec3 goldenSand = vec3(0.76, 0.58, 0.38) * (0.95 + 0.08 * ripple);
+    vec3 warmOchre = vec3(0.68, 0.47, 0.30);
+    vec3 valleyFloor = mix(warmOchre, goldenSand, smoothstep(0.20, 0.80, macroWave));
 
-    vec3 slateCliff = vec3(0.16, 0.168, 0.18) * (0.80 + 0.30 * strata);
-    vec3 weatheredRock = vec3(0.20, 0.175, 0.15) * (0.82 + 0.28 * strata);
-    vec3 cliff = mix(slateCliff, weatheredRock, smoothstep(0.35, 0.75, strata));
+    // Sun-baked red-terracotta & cream sandstone canyon walls.
+    vec3 terracottaCliff = vec3(0.56, 0.36, 0.25) * (0.88 + 0.20 * strata);
+    vec3 buffSandstone = vec3(0.68, 0.54, 0.39) * (0.90 + 0.16 * strata);
+    vec3 cliff = mix(terracottaCliff, buffSandstone, smoothstep(0.32, 0.72, strata));
 
-    float slope = smoothstep(0.13, 0.40, 1.0 - n.y);
+    float slope = smoothstep(0.14, 0.42, 1.0 - n.y);
     vec3 base = mix(valleyFloor, cliff, slope);
 
     // Soft looming shadow pool cast on the ground beneath the giant colossus.
     float dCol = length(v_world.xz - u_colossusPos.xz);
-    float colShadow = mix(0.40, 1.0, smoothstep(5.0, 20.0, dCol));
+    float colShadow = mix(0.45, 1.0, smoothstep(5.0, 20.0, dCol));
 
-    float diff = max(dot(n, u_lightDir), 0.0);
+    vec3 toCam = u_camPos - v_world;
+    float camDist = length(toCam);
+    vec3 viewDir = toCam / max(camDist, 0.0001);
+    float detailFade = 1.0 - smoothstep(16.0, 75.0, camDist);
+
+    // Silky wind-carved sand ripple normals (clean & smooth, never noisy).
+    float groundH = mix(ripple * 0.85, strata * 0.75, slope);
+    vec3 surfN = perturbNormal(v_world, n, groundH, mix(0.18, 0.28, slope) * detailFade);
+
     float shadow = sampleShadow(v_world, n, u_lightDir);
-    float sky = 0.5 + 0.5 * n.y;
-    vec3 viewDir = normalize(u_camPos - v_world);
-    float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * 0.10;
+    float roughness = mix(mix(0.82, 0.64, ripple), 0.74, slope);
+    vec3 color = evalPBR(base, surfN, viewDir, u_lightDir, roughness, 0.0, mix(1.0, colShadow, 0.40), shadow);
 
-    vec3 color = base * (diff * shadow * vec3(1.08, 0.92, 0.76) + sky * vec3(0.28, 0.34, 0.42)) * mix(1.0, colShadow, 0.45);
-    color += vec3(0.12, 0.13, 0.15) * rim * (0.4 + 0.6 * shadow);
+    // Delicate Journey-style pinprick silica sparkle on sunlit sand crests!
+    float glintSeed = hash21(floor(v_world.xz * 28.0));
+    vec3 halfVec = normalize(u_lightDir + viewDir);
+    float glint = smoothstep(0.968, 0.996, glintSeed) * pow(max(dot(surfN, halfVec), 0.0), 28.0) * shadow * (1.0 - slope) * detailFade;
+    color += vec3(1.25, 1.08, 0.78) * glint * 0.65;
 
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);

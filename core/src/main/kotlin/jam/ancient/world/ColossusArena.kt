@@ -14,10 +14,13 @@ import kotlin.math.sqrt
 
 enum class ArenaInteractKind {
     ISLAND0_CUBE,
+    ISLAND0_PYLON,
     ISLAND1_PYLON_A,
     ISLAND1_PYLON_B,
+    ISLAND1_PYLON_C,
     ISLAND2_CRANK_WEST,
     ISLAND2_CRANK_EAST,
+    ISLAND2_CRANK_OUTER,
     ISLAND2_HARPOON,
 }
 
@@ -321,7 +324,7 @@ class ColossusArena {
     lateinit var entryStep: ArenaMovingPlatform
         private set
 
-    // Island 0: Counterweight Seal (island-local Rune Cube + Pressure Plate -> never lags behind moving Colossus!)
+    // Island 0: Gated Counterweight Seal (Shutter Pylon + Sliding Stone Shutter + Draggable Rune Cube + Pressure Plate)
     val i0Cube = DraggableBlock(10, Vector3(), halfSize = 0.78f)
     var i0CubeLocalT = -7.2f
         private set
@@ -330,41 +333,72 @@ class ColossusArena {
     val i0Plate = PressurePlate(10, 0f, 0f, 0f, radius = 1.85f, conduitTarget = Vector3())
     val i0PlatePos = Vector3()
     val i0SealPos = Vector3()
+    val i0SourcePos = Vector3()
+    val i0PylonPos = Vector3()
+    val i0ShutterPos = Vector3()
+    val i0LockCrystalPos = Vector3()
+    var i0PylonStep = 0
+        private set
+    var i0PylonAngle = 0f
+        private set
+    var i0ShutterUnlocked = false
+        private set
+    var i0ShutterOpen = 0f
+        private set
+    val i0Beams = Array(2) { BeamSegment() }
     var grabbedBlock: DraggableBlock? = null
         private set
 
-    // Island 1: Solar Mirror Relay (exact 90-degree local grid, zero overlap!)
+    // Island 1: Two-Phase 3-Pylon Solar Mirror Relay (exact 90-degree local grid + Chained Pylon C!)
     val i1SourcePos = Vector3()
     val i1PylonAPos = Vector3()
     val i1PylonBPos = Vector3()
+    val i1PylonCPos = Vector3()
+    val i1LockCrystalPos = Vector3()
     val i1ReceiverPos = Vector3()
     var i1PylonAStep = 0
         private set
-    var i1PylonBStep = 1
+    var i1PylonBStep = 3
+        private set
+    var i1PylonCStep = 1
         private set
     var i1PylonAAngle = 0f
         private set
     var i1PylonBAngle = 0f
         private set
+    var i1PylonCAngle = 0f
+        private set
+    var i1PylonCUnlocked = false
+        private set
     val i1PylonBLit: Boolean get() = i1PylonAStep == 1
-    val i1Solved: Boolean get() = i1PylonBLit && i1PylonBStep == 2
-    val i1Beams = Array(3) { BeamSegment() }
+    val i1LockHit: Boolean get() = i1PylonBLit && i1PylonBStep == 0
+    val i1PylonCLit: Boolean get() = i1PylonBLit && i1PylonBStep == 1
+    val i1Solved: Boolean get() = i1PylonCLit && i1PylonCUnlocked && i1PylonCStep == 2
+    val i1Beams = Array(4) { BeamSegment() }
 
-    // Island 2: Twin-Cog Tether Citadel
+    // Island 2: 3-Ring Coupled Clockwork Astrolabe + Sword-Breakable Lock Crystal + Summit Harpoon
     val i2GearCenter = Vector3()
     val i2WestCrankPos = Vector3()
     val i2EastCrankPos = Vector3()
+    val i2OuterCrankPos = Vector3()
+    val i2LockCrystalPos = Vector3()
     val i2HarpoonPos = Vector3()
     val i2BridgeStartPos = Vector3()
     var i2OuterStep = 1
         private set
-    var i2InnerStep = 1
+    var i2MidStep = 2
+        private set
+    var i2InnerStep = 3
         private set
     var i2OuterAngle = MathUtils.HALF_PI
         private set
-    var i2InnerAngle = MathUtils.HALF_PI
+    var i2MidAngle = MathUtils.PI
         private set
-    val i2GearsAligned: Boolean get() = i2OuterStep == 0 && i2InnerStep == 0
+    var i2InnerAngle = MathUtils.HALF_PI * 3f
+        private set
+    var i2OuterCrankUnlocked = false
+        private set
+    val i2GearsAligned: Boolean get() = i2OuterStep == 0 && i2MidStep == 0 && i2InnerStep == 0
     val i2Beam = BeamSegment()
 
     val activeTetherBeam = BeamSegment()
@@ -374,6 +408,8 @@ class ColossusArena {
     var orbitAngle = 0f
         private set
     var nearestInteract: ArenaInteractTarget? = null
+        private set
+    var nearLockedInteract = false
         private set
     var nearLockedHarpoon = false
         private set
@@ -390,6 +426,10 @@ class ColossusArena {
     var justCollapsedAnyIsland = false
         private set
     var justSolvedIsland = -1
+        private set
+    var justUnchainedLockPos: Vector3? = null
+        private set
+    var justOpenedShutter = false
         private set
 
     private val tmpLocal = Vector3()
@@ -435,8 +475,8 @@ class ColossusArena {
             val slab = ArenaMovingPlatform(
                 id = 100 + i, stage = 3,
                 baseAngle = 0f, orbitRadius = 0f, heightOffset = 0f,
-                radius = if (i == 1) 3.55f else 3.25f,
-                thickness = 0.95f,
+                radius = if (i == 1) 2.65f else 2.50f,
+                thickness = 0.90f,
                 phase = i * 1.15f,
                 isBridge = true,
             )
@@ -456,10 +496,13 @@ class ColossusArena {
 
         // Interactables (live world positions synced every frame from their host Fold-Out Island!)
         interactTargets += ArenaInteractTarget(ArenaInteractKind.ISLAND0_CUBE, 0, Vector3(), radius = 3.3f)
+        interactTargets += ArenaInteractTarget(ArenaInteractKind.ISLAND0_PYLON, 0, Vector3(), radius = 3.9f)
         interactTargets += ArenaInteractTarget(ArenaInteractKind.ISLAND1_PYLON_A, 1, Vector3(), radius = 4.0f)
         interactTargets += ArenaInteractTarget(ArenaInteractKind.ISLAND1_PYLON_B, 1, Vector3(), radius = 4.0f)
+        interactTargets += ArenaInteractTarget(ArenaInteractKind.ISLAND1_PYLON_C, 1, Vector3(), radius = 4.0f)
         interactTargets += ArenaInteractTarget(ArenaInteractKind.ISLAND2_CRANK_WEST, 2, Vector3(), radius = 3.9f)
         interactTargets += ArenaInteractTarget(ArenaInteractKind.ISLAND2_CRANK_EAST, 2, Vector3(), radius = 3.9f)
+        interactTargets += ArenaInteractTarget(ArenaInteractKind.ISLAND2_CRANK_OUTER, 2, Vector3(), radius = 3.9f)
         interactTargets += ArenaInteractTarget(ArenaInteractKind.ISLAND2_HARPOON, 2, Vector3(), radius = 4.3f)
     }
 
@@ -472,12 +515,22 @@ class ColossusArena {
         i0CubeLocalR = 0.0f
         i0Cube.reset()
         i0Plate.reset()
+        i0PylonStep = 0
+        i0ShutterUnlocked = false
+        i0ShutterOpen = 0f
+        for (bm in i0Beams) bm.active = false
         i1PylonAStep = 0
-        i1PylonBStep = 1
+        i1PylonBStep = 3
+        i1PylonCStep = 1
+        i1PylonCUnlocked = false
+        for (bm in i1Beams) bm.active = false
         i2OuterStep = 1
-        i2InnerStep = 1
+        i2MidStep = 2
+        i2InnerStep = 3
         i2OuterAngle = i2OuterStep * MathUtils.HALF_PI
+        i2MidAngle = i2MidStep * MathUtils.HALF_PI
         i2InnerAngle = i2InnerStep * MathUtils.HALF_PI
+        i2OuterCrankUnlocked = false
         for (pad in launchPads) {
             pad.active = false
             pad.cooldown = 0f
@@ -485,11 +538,14 @@ class ColossusArena {
         }
         activeTetherBeam.active = false
         nearestInteract = null
+        nearLockedInteract = false
         nearLockedHarpoon = false
         justTriggeredLaunchPad = null
         justExpandedAnyIsland = false
         justCollapsedAnyIsland = false
         justSolvedIsland = -1
+        justUnchainedLockPos = null
+        justOpenedShutter = false
     }
 
     fun releaseGrabbedBlock() {
@@ -499,6 +555,9 @@ class ColossusArena {
     /** Debug helper: solves islands up through [islandIndex] cleanly! */
     fun solveUpToIsland(islandIndex: Int) {
         if (islandIndex >= 0) {
+            i0PylonStep = 2
+            i0ShutterUnlocked = true
+            i0ShutterOpen = 1f
             i0CubeLocalT = 7.2f
             i0CubeLocalR = 0.0f
             i0Plate.update(1f, true)
@@ -506,15 +565,20 @@ class ColossusArena {
             islands[1].unlocked = true
         }
         if (islandIndex >= 1) {
+            i1PylonCUnlocked = true
             i1PylonAStep = 1
-            i1PylonBStep = 2
+            i1PylonBStep = 1
+            i1PylonCStep = 2
             islands[1].solved = true
             islands[2].unlocked = true
         }
         if (islandIndex >= 2) {
+            i2OuterCrankUnlocked = true
             i2OuterStep = 0
+            i2MidStep = 0
             i2InnerStep = 0
             i2OuterAngle = 0f
+            i2MidAngle = 0f
             i2InnerAngle = 0f
             islands[2].solved = true
         }
@@ -525,9 +589,12 @@ class ColossusArena {
         justExpandedAnyIsland = false
         justCollapsedAnyIsland = false
         justSolvedIsland = -1
+        justUnchainedLockPos = null
+        justOpenedShutter = false
 
         if (!active) {
             nearestInteract = null
+            nearLockedInteract = false
             nearLockedHarpoon = false
             activeTetherBeam.active = false
             return
@@ -550,8 +617,45 @@ class ColossusArena {
             if (isl.justCollapsed) justCollapsedAnyIsland = true
         }
 
-        // 2. Sync & update Island 0 (Counterweight Seal: Island-local Draggable Rune Cube + Pressure Plate!)
+        // 2. Sync & update Island 0 (Gated Counterweight Seal: Shutter Pylon + Stone Shutter + Rune Cube + Plate!)
         val isl0 = islands[0]
+        isl0.toWorld(-2.9f, 1.35f, 6.2f, i0SourcePos)
+        isl0.toWorld(2.9f, 1.35f, 6.2f, i0PylonPos)
+        isl0.toWorld(2.9f, 0.0f, 0.0f, i0ShutterPos)
+        isl0.toWorld(2.9f, 1.35f, 3.85f, i0LockCrystalPos)
+        i0PylonAngle = approachAngle(i0PylonAngle, islandLocalYaw(isl0, i0PylonStep), dt * 5.8f)
+
+        val i0BeamsVisible = isl0.expand > 0.65f
+        for (bm in i0Beams) {
+            bm.active = false
+            bm.fadesOut = false
+        }
+        val i0LockHit = i0PylonStep == 2
+        if (i0LockHit && !i0ShutterUnlocked && isl0.expand > 0.65f) {
+            i0ShutterUnlocked = true
+            justOpenedShutter = true
+            justUnchainedLockPos = i0LockCrystalPos
+        }
+        val targetShutter = if (i0ShutterUnlocked || isl0.solved) 1f else 0f
+        i0ShutterOpen = if (i0ShutterOpen < targetShutter) min(targetShutter, i0ShutterOpen + dt * 1.4f) else max(targetShutter, i0ShutterOpen - dt * 1.4f)
+
+        if (i0BeamsVisible) {
+            i0Beams[0].start.set(i0SourcePos)
+            i0Beams[0].end.set(i0PylonPos)
+            i0Beams[0].active = true
+
+            i0Beams[1].start.set(i0PylonPos)
+            if (i0LockHit) {
+                i0Beams[1].end.set(i0LockCrystalPos)
+            } else {
+                val yaw0 = islandLocalYaw(isl0, i0PylonStep)
+                i0Beams[1].end.set(i0PylonPos.x + sin(yaw0) * 24f, i0PylonPos.y - 0.4f, i0PylonPos.z + cos(yaw0) * 24f)
+                i0Beams[1].fadesOut = true
+            }
+            i0Beams[1].active = true
+        }
+
+        val shutterBlocking = i0ShutterOpen < 0.72f
         if (grabbedBlock === i0Cube) {
             if (!isl0.playerInside || isl0.expand < 0.45f) {
                 grabbedBlock = null
@@ -560,14 +664,19 @@ class ColossusArena {
                 val carryZ = playerPos.z + cos(playerFacingYaw) * 1.65f
                 isl0.worldToLocalTR(carryX, carryZ, tmpLocal)
                 isl0.clampLocalCube(tmpLocal.x, tmpLocal.z, tmpLocal)
+                if (shutterBlocking && tmpLocal.x > 1.75f) tmpLocal.x = 1.75f
                 val alpha = min(1f, dt * 11f)
                 i0CubeLocalT += (tmpLocal.x - i0CubeLocalT) * alpha
                 i0CubeLocalR += (tmpLocal.z - i0CubeLocalR) * alpha
             }
+        } else if (!i0Cube.onPlate && !isl0.solved && colossus.stepAge < 0.28f && colossus.stepStrength > 0.25f) {
+            // Subtle seismic footstep tremor from the marching 64m Colossus nudges an unsecured cube!
+            val tremor = sin(time * 28f) * 0.45f * colossus.stepStrength * dt
+            i0CubeLocalT = MathUtils.clamp(i0CubeLocalT - 0.42f * colossus.stepStrength * dt + tremor, -8.2f, if (shutterBlocking) 1.75f else 8.8f)
         }
         // Magnetic snap onto Right Wing Pressure Plate at (+7.2, 0.0)!
         val plateDist = sqrt((i0CubeLocalT - 7.2f) * (i0CubeLocalT - 7.2f) + i0CubeLocalR * i0CubeLocalR)
-        i0Cube.onPlate = plateDist < 2.05f
+        i0Cube.onPlate = !shutterBlocking && plateDist < 2.05f
         if (i0Cube.onPlate && grabbedBlock !== i0Cube && plateDist > 0.04f) {
             val snap = min(1f, dt * 6.5f)
             i0CubeLocalT += (7.2f - i0CubeLocalT) * snap
@@ -575,10 +684,10 @@ class ColossusArena {
         }
         isl0.toWorld(i0CubeLocalT, i0Cube.halfSize, i0CubeLocalR, i0Cube.pos)
         isl0.toWorld(7.2f, 0.08f, 0.0f, i0PlatePos)
-        isl0.toWorld(0.0f, 0.14f, 8.6f, i0SealPos)
+        isl0.toWorld(0.0f, 0.14f, 8.8f, i0SealPos)
         i0Plate.conduitTarget.set(i0SealPos)
 
-        val playerOnI0Plate = isl0.playerInside && run {
+        val playerOnI0Plate = isl0.playerInside && !shutterBlocking && run {
             val dx = playerPos.x - i0PlatePos.x
             val dz = playerPos.z - i0PlatePos.z
             dx * dx + dz * dz <= i0Plate.radius * i0Plate.radius && abs((playerPos.y - 0.825f) - i0PlatePos.y) < 1.1f
@@ -591,14 +700,22 @@ class ColossusArena {
             if (!wasI0Solved) justSolvedIsland = 0
         }
 
-        // 3. Sync & update Island 1 (Solar Mirror Relay — exact 90-deg local grid!)
+        // 3. Sync & update Island 1 (Two-Phase 3-Pylon Solar Mirror Relay + Chained Pylon C!)
         val isl1 = islands[1]
         isl1.toWorld(-7.4f, 1.35f, -2.5f, i1SourcePos)
         isl1.toWorld(-7.4f, 1.35f, 2.2f, i1PylonAPos)
-        isl1.toWorld(7.4f, 1.35f, 2.2f, i1PylonBPos)
+        isl1.toWorld(0.0f, 1.35f, 2.2f, i1PylonBPos)
+        isl1.toWorld(7.4f, 1.35f, 2.2f, i1PylonCPos)
+        isl1.toWorld(0.0f, 1.35f, 8.3f, i1LockCrystalPos)
         isl1.toWorld(7.4f, 1.35f, -2.5f, i1ReceiverPos)
         i1PylonAAngle = approachAngle(i1PylonAAngle, islandLocalYaw(isl1, i1PylonAStep), dt * 5.8f)
         i1PylonBAngle = approachAngle(i1PylonBAngle, islandLocalYaw(isl1, i1PylonBStep), dt * 5.8f)
+        i1PylonCAngle = approachAngle(i1PylonCAngle, islandLocalYaw(isl1, i1PylonCStep), dt * 5.8f)
+
+        if (i1LockHit && !i1PylonCUnlocked && isl1.expand > 0.65f) {
+            i1PylonCUnlocked = true
+            justUnchainedLockPos = i1PylonCPos
+        }
 
         val i1BeamsVisible = isl1.expand > 0.65f
         for (bm in i1Beams) {
@@ -611,7 +728,7 @@ class ColossusArena {
             i1Beams[0].end.set(i1PylonAPos)
             i1Beams[0].active = true
 
-            // Beam 1: Pylon A outgoing
+            // Beam 1: Pylon A outgoing -> hits Pylon B at step == 1 (+tangent)
             i1Beams[1].start.set(i1PylonAPos)
             if (i1PylonBLit) {
                 i1Beams[1].end.set(i1PylonBPos)
@@ -622,17 +739,32 @@ class ColossusArena {
             }
             i1Beams[1].active = true
 
-            // Beam 2: Pylon B outgoing (when lit by Pylon A!)
+            // Beam 2: Pylon B outgoing -> hits Lock Crystal at step == 0 (+radial) or Pylon C at step == 1 (+tangent)
             if (i1PylonBLit) {
                 i1Beams[2].start.set(i1PylonBPos)
-                if (i1Solved) {
-                    i1Beams[2].end.set(i1ReceiverPos)
-                } else {
-                    val yawB = islandLocalYaw(isl1, i1PylonBStep)
-                    i1Beams[2].end.set(i1PylonBPos.x + sin(yawB) * 26f, i1PylonBPos.y - 0.5f, i1PylonBPos.z + cos(yawB) * 26f)
-                    i1Beams[2].fadesOut = true
+                when {
+                    i1LockHit -> i1Beams[2].end.set(i1LockCrystalPos)
+                    i1PylonCLit -> i1Beams[2].end.set(i1PylonCPos)
+                    else -> {
+                        val yawB = islandLocalYaw(isl1, i1PylonBStep)
+                        i1Beams[2].end.set(i1PylonBPos.x + sin(yawB) * 26f, i1PylonBPos.y - 0.5f, i1PylonBPos.z + cos(yawB) * 26f)
+                        i1Beams[2].fadesOut = true
+                    }
                 }
                 i1Beams[2].active = true
+            }
+
+            // Beam 3: Pylon C outgoing (when lit by Pylon B!) -> hits Seal Receiver at step == 2 (-radial)
+            if (i1PylonCLit) {
+                i1Beams[3].start.set(i1PylonCPos)
+                if (i1Solved) {
+                    i1Beams[3].end.set(i1ReceiverPos)
+                } else {
+                    val yawC = islandLocalYaw(isl1, i1PylonCStep)
+                    i1Beams[3].end.set(i1PylonCPos.x + sin(yawC) * 26f, i1PylonCPos.y - 0.5f, i1PylonCPos.z + cos(yawC) * 26f)
+                    i1Beams[3].fadesOut = true
+                }
+                i1Beams[3].active = true
             }
         }
         if (i1Solved && !isl1.solved) {
@@ -641,14 +773,17 @@ class ColossusArena {
             justSolvedIsland = 1
         }
 
-        // 4. Sync & update Island 2 (Twin-Cog Tether Citadel!)
+        // 4. Sync & update Island 2 (3-Ring Coupled Clockwork Astrolabe + Sword-Breakable Lock Crystal!)
         val isl2 = islands[2]
-        isl2.toWorld(0.0f, 4.6f, 8.8f, i2GearCenter)
+        isl2.toWorld(0.0f, 5.55f, 8.8f, i2GearCenter)
         isl2.toWorld(-7.2f, 0.90f, 0.0f, i2WestCrankPos)
         isl2.toWorld(7.2f, 0.90f, 0.0f, i2EastCrankPos)
+        isl2.toWorld(0.0f, 0.90f, 4.2f, i2OuterCrankPos)
+        isl2.toWorld(2.8f, 1.35f, 5.4f, i2LockCrystalPos)
         isl2.toWorld(0.0f, 1.45f, -3.4f, i2HarpoonPos)
         isl2.toWorld(0.0f, 0.70f, -6.2f, i2BridgeStartPos)
         i2OuterAngle = approachAngle(i2OuterAngle, i2OuterStep * MathUtils.HALF_PI, dt * 3.2f)
+        i2MidAngle = approachAngle(i2MidAngle, i2MidStep * MathUtils.HALF_PI, dt * 3.7f)
         i2InnerAngle = approachAngle(i2InnerAngle, i2InnerStep * MathUtils.HALF_PI, dt * 4.2f)
 
         i2Beam.active = isl2.expand > 0.65f && i2GearsAligned
@@ -662,39 +797,66 @@ class ColossusArena {
         }
 
         // 5. Update Stepping Platforms (Stages 0, 1, 2) + Dynamic Final Sky-Bridge (Stage 3)!
+        val tetherActive = colossus.isTethered
+        colossus.weakPointWorldPos(tmpCrown)
         for (p in platforms) {
             if (!p.isBridge) {
-                val unlocked = when (p.stage) {
+                var unlocked = when (p.stage) {
                     0 -> true
                     1 -> islands[0].solved
                     2 -> islands[1].solved
                     else -> false
                 }
+                // While the Colossus is tethered/kneeling, retract any stepping stone too close to its bowed head
+                // so nothing ever overlaps or clips into the kneeling skull or Sky-Bridge!
+                if (unlocked && tetherActive) {
+                    val ang = p.baseAngle + baseOrbit
+                    val px = colossus.position.x + sin(ang) * p.orbitRadius
+                    val pz = colossus.position.z + cos(ang) * p.orbitRadius
+                    val dxH = px - tmpCrown.x
+                    val dzH = pz - tmpCrown.z
+                    if (dxH * dxH + dzH * dzH < 15.5f * 15.5f) {
+                        unlocked = false
+                    }
+                }
                 p.updateOrbit(dt, time, colossus.position, baseOrbit, unlocked, colossus.stepAge, colossus.stepStrength)
             }
         }
 
-        val tetherActive = colossus.isTethered
         if (tetherActive) {
             colossus.chestCoreWorldPos(tmpChest)
-            colossus.weakPointWorldPos(tmpCrown)
             activeTetherBeam.start.set(i2HarpoonPos)
             activeTetherBeam.end.set(tmpChest)
             activeTetherBeam.active = true
             crownBeaconEnd.set(tmpCrown.x, tmpCrown.y + 42f, tmpCrown.z)
 
-            // Position the 2 Sky-Bridge slabs cleanly between Island 2's inner rim and the kneeling Crown edge!
+            // Position Sky-Bridge slab(s) cleanly in the open gap between Island 2's inner rim and the kneeling Crown!
             val dx = i2BridgeStartPos.x - tmpCrown.x
             val dz = i2BridgeStartPos.z - tmpCrown.z
             val hLen = sqrt(dx * dx + dz * dz).coerceAtLeast(1f)
-            tmpEdge.set(tmpCrown.x + (dx / hLen) * 4.9f, tmpCrown.y - 0.55f, tmpCrown.z + (dz / hLen) * 4.9f)
+            val ux = dx / hLen
+            val uz = dz / hLen
+            // Keep clear of the horned skull (6.2m from crown center) and Island 2's core rim!
+            tmpEdge.set(tmpCrown.x + ux * 6.2f, tmpCrown.y - 0.55f, tmpCrown.z + uz * 6.2f)
+            val gap = (hLen - 6.2f).coerceAtLeast(0f)
             val bridgeReady = colossus.kneelAmount > 0.45f
-            for (i in 0 until skyBridge.size) {
-                val frac = (i + 1).toFloat() / (skyBridge.size + 0.15f)
-                val tx = MathUtils.lerp(i2BridgeStartPos.x, tmpEdge.x, frac)
-                val ty = MathUtils.lerp(i2BridgeStartPos.y, tmpEdge.y, frac)
-                val tz = MathUtils.lerp(i2BridgeStartPos.z, tmpEdge.z, frac)
-                skyBridge[i].updateDynamicBridge(dt, time, bridgeReady, tx, ty, tz)
+            if (gap < 6.4f) {
+                // Short gap: deploy a single clean centered stepping slab so slabs never overlap each other or the head!
+                val tx = MathUtils.lerp(i2BridgeStartPos.x, tmpEdge.x, 0.52f)
+                val ty = MathUtils.lerp(i2BridgeStartPos.y, tmpEdge.y, 0.52f)
+                val tz = MathUtils.lerp(i2BridgeStartPos.z, tmpEdge.z, 0.52f)
+                skyBridge[0].updateDynamicBridge(dt, time, bridgeReady && gap > 1.2f, tx, ty, tz)
+                skyBridge[1].updateDynamicBridge(dt, time, false, skyBridge[1].x, skyBridge[1].y, skyBridge[1].z)
+            } else {
+                // Wide gap: deploy 2 well-spaced slabs with zero overlap!
+                val fracs = floatArrayOf(0.32f, 0.76f)
+                for (i in 0 until skyBridge.size) {
+                    val frac = fracs[i]
+                    val tx = MathUtils.lerp(i2BridgeStartPos.x, tmpEdge.x, frac)
+                    val ty = MathUtils.lerp(i2BridgeStartPos.y, tmpEdge.y, frac)
+                    val tz = MathUtils.lerp(i2BridgeStartPos.z, tmpEdge.z, frac)
+                    skyBridge[i].updateDynamicBridge(dt, time, bridgeReady, tx, ty, tz)
+                }
             }
         } else {
             activeTetherBeam.active = false
@@ -747,16 +909,20 @@ class ColossusArena {
         for (t in interactTargets) {
             when (t.kind) {
                 ArenaInteractKind.ISLAND0_CUBE -> t.pos.set(i0Cube.pos)
+                ArenaInteractKind.ISLAND0_PYLON -> t.pos.set(i0PylonPos)
                 ArenaInteractKind.ISLAND1_PYLON_A -> t.pos.set(i1PylonAPos)
                 ArenaInteractKind.ISLAND1_PYLON_B -> t.pos.set(i1PylonBPos)
+                ArenaInteractKind.ISLAND1_PYLON_C -> t.pos.set(i1PylonCPos)
                 ArenaInteractKind.ISLAND2_CRANK_WEST -> t.pos.set(i2WestCrankPos)
                 ArenaInteractKind.ISLAND2_CRANK_EAST -> t.pos.set(i2EastCrankPos)
+                ArenaInteractKind.ISLAND2_CRANK_OUTER -> t.pos.set(i2OuterCrankPos)
                 ArenaInteractKind.ISLAND2_HARPOON -> t.pos.set(i2HarpoonPos)
             }
         }
 
         var best: ArenaInteractTarget? = null
         var bestD2 = Float.MAX_VALUE
+        nearLockedInteract = false
         nearLockedHarpoon = false
         if (grabbedBlock != null) {
             best = interactTargets.firstOrNull { it.kind == ArenaInteractKind.ISLAND0_CUBE }
@@ -767,8 +933,9 @@ class ColossusArena {
                 val d2 = playerPos.dst2(t.pos)
                 if (d2 > t.radius * t.radius) continue
                 if (!isTargetAvailable(t, colossus)) {
-                    if (t.kind == ArenaInteractKind.ISLAND2_HARPOON && !colossus.isTethered) {
-                        nearLockedHarpoon = true
+                    if (isTargetLocked(t, colossus)) {
+                        nearLockedInteract = true
+                        if (t.kind == ArenaInteractKind.ISLAND2_HARPOON) nearLockedHarpoon = true
                     }
                     continue
                 }
@@ -781,6 +948,17 @@ class ColossusArena {
         nearestInteract = best
     }
 
+    fun isTargetLocked(t: ArenaInteractTarget, colossus: Colossus): Boolean {
+        val isl = islands[t.islandIndex]
+        if (isl.solved && t.kind != ArenaInteractKind.ISLAND2_HARPOON) return false
+        return when (t.kind) {
+            ArenaInteractKind.ISLAND1_PYLON_C -> !i1PylonCUnlocked
+            ArenaInteractKind.ISLAND2_CRANK_OUTER -> !i2OuterCrankUnlocked
+            ArenaInteractKind.ISLAND2_HARPOON -> !isl.solved && !colossus.isTethered
+            else -> false
+        }
+    }
+
     fun isTargetAvailable(t: ArenaInteractTarget, colossus: Colossus): Boolean {
         if (!active) return false
         val isl = islands[t.islandIndex]
@@ -788,10 +966,25 @@ class ColossusArena {
         if (grabbedBlock != null) return t.kind == ArenaInteractKind.ISLAND0_CUBE
         return when (t.kind) {
             ArenaInteractKind.ISLAND0_CUBE -> !isl.solved
+            ArenaInteractKind.ISLAND0_PYLON -> !i0ShutterUnlocked && !isl.solved
             ArenaInteractKind.ISLAND1_PYLON_A, ArenaInteractKind.ISLAND1_PYLON_B -> !isl.solved
+            ArenaInteractKind.ISLAND1_PYLON_C -> i1PylonCUnlocked && !isl.solved
             ArenaInteractKind.ISLAND2_CRANK_WEST, ArenaInteractKind.ISLAND2_CRANK_EAST -> !isl.solved
+            ArenaInteractKind.ISLAND2_CRANK_OUTER -> i2OuterCrankUnlocked && !isl.solved
             ArenaInteractKind.ISLAND2_HARPOON -> isl.solved && colossus.fightState == ColossusFightState.PATROL
         }
+    }
+
+    /** Called when the player swings their Relic Sword in awakened phase — shatters Island 2's Crimson Seal Crystal! */
+    fun trySlashArenaCrystal(playerPos: Vector3): Boolean {
+        if (!active || i2OuterCrankUnlocked) return false
+        val isl2 = islands[2]
+        if (!isl2.unlocked || isl2.expand < 0.70f) return false
+        if (playerPos.dst2(i2LockCrystalPos) <= 3.9f * 3.9f) {
+            i2OuterCrankUnlocked = true
+            return true
+        }
+        return false
     }
 
     fun triggerInteract(colossus: Colossus): ArenaInteractKind? {
@@ -800,18 +993,31 @@ class ColossusArena {
             ArenaInteractKind.ISLAND0_CUBE -> {
                 grabbedBlock = if (grabbedBlock === i0Cube) null else i0Cube
             }
+            ArenaInteractKind.ISLAND0_PYLON -> {
+                i0PylonStep = (i0PylonStep + 1) % 4
+            }
             ArenaInteractKind.ISLAND1_PYLON_A -> {
                 i1PylonAStep = (i1PylonAStep + 1) % 4
             }
             ArenaInteractKind.ISLAND1_PYLON_B -> {
                 i1PylonBStep = (i1PylonBStep + 1) % 4
             }
+            ArenaInteractKind.ISLAND1_PYLON_C -> {
+                if (!i1PylonCUnlocked) return null
+                i1PylonCStep = (i1PylonCStep + 1) % 4
+            }
             ArenaInteractKind.ISLAND2_CRANK_WEST -> {
                 i2OuterStep = (i2OuterStep + 1) % 4
-                i2InnerStep = (i2InnerStep + 2) % 4
+                i2MidStep = (i2MidStep + 1) % 4
             }
             ArenaInteractKind.ISLAND2_CRANK_EAST -> {
+                i2MidStep = (i2MidStep + 1) % 4
                 i2InnerStep = (i2InnerStep + 1) % 4
+            }
+            ArenaInteractKind.ISLAND2_CRANK_OUTER -> {
+                if (!i2OuterCrankUnlocked) return null
+                i2OuterStep = (i2OuterStep + 1) % 4
+                i2InnerStep = (i2InnerStep + 2) % 4
             }
             ArenaInteractKind.ISLAND2_HARPOON -> {
                 if (!islands[2].solved) return null
@@ -945,6 +1151,25 @@ class ColossusArena {
                 if (ny > bestUpY) {
                     bestUpY = ny
                     outNormal.set(nx, ny, nz)
+                }
+            }
+        }
+
+        // Solid Stone Shutter Gate on Island 0 (blocks entering Right Wing until opened by Outer Wing Pylon!)
+        val isl0 = islands[0]
+        if (isl0.expand > 0.65f && i0ShutterOpen < 0.72f) {
+            val gateH = 3.2f * (1f - i0ShutterOpen)
+            val localY = pos.y - isl0.topY
+            if (localY > -0.2f && localY < gateH + radius) {
+                isl0.worldToLocalTR(pos.x, pos.z, tmpLocal)
+                val relT = tmpLocal.x - 2.9f
+                val relR = tmpLocal.z
+                if (abs(relR) < 3.55f + radius && abs(relT) < 0.48f + radius) {
+                    val pushT = (0.48f + radius) - abs(relT)
+                    val sign = if (relT >= 0f) 1f else -1f
+                    pos.x += isl0.tangX * sign * pushT
+                    pos.z += isl0.tangZ * sign * pushT
+                    hitAny = true
                 }
             }
         }
