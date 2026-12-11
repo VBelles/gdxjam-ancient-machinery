@@ -2,11 +2,13 @@ package jam.colossusawake.game
 
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.GL20
+import com.badlogic.gdx.graphics.GL30
 import com.badlogic.gdx.graphics.Mesh
 import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.VertexAttribute
 import com.badlogic.gdx.graphics.glutils.FrameBuffer
+import com.badlogic.gdx.graphics.glutils.GLFrameBuffer.FrameBufferBuilder
 import com.badlogic.gdx.utils.Disposable
 import com.badlogic.gdx.graphics.Camera
 import com.badlogic.gdx.math.Vector3
@@ -39,7 +41,11 @@ class Bloom : Disposable {
     val sceneHeight: Int get() = h
 
     private fun fbo(width: Int, height: Int, depth: Boolean): FrameBuffer {
-        val f = FrameBuffer(Pixmap.Format.RGBA8888, width, height, depth)
+        val builder = FrameBufferBuilder(width, height)
+        builder.addBasicColorTextureAttachment(Pixmap.Format.RGBA8888)
+        // The default 16-bit depth buffer loses the gap between stone and inlays at a distance.
+        if (depth) builder.addDepthRenderBuffer(GL30.GL_DEPTH_COMPONENT24)
+        val f = builder.build()
         f.colorBufferTexture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
         f.colorBufferTexture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge)
         return f

@@ -43,7 +43,6 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     var lowDetail = false
     private val ledgeMesh = weatheredStoneMesh()
     private val shader = shader(VERTEX, withDisplayOutput(FRAGMENT, displayOutput))
-    private val depthShader = shader(DEPTH_VERTEX, ShadowMapper.DEPTH_FRAGMENT)
 
     private val gearMesh = gearMesh(12)
     private val gearShader = shader(GEAR_VERTEX, withDisplayOutput(GEAR_FRAGMENT, displayOutput))
@@ -66,13 +65,11 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     private val activeRocks get() = if (resting) restingRocks else rockCount
     private val activeLedges get() = if (resting) restingLedges else ledgeCount
 
-    // A separate colour buffer keeps off-camera rocks in the shadow pass.
     private val boneBoxes = Array(colossus.skeleton.bones.size) { BoundingBox() }
     private val boneBounds = DrawBounds()
     private var rockBones = 0
     private val rockCenter = Vector3()
     private val visibleRocks = RockSubset()
-    private val shadowCasters = RockSubset()
 
     private val eyePos0 = Vector3()
     private val eyePos1 = Vector3()
@@ -135,7 +132,6 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     fun rebuild() {
         rockBones = 0
         visibleRocks.invalidate()
-        shadowCasters.invalidate()
         for (box in boneBoxes) box.inf()
         var ro = 0
         var lo = 0
@@ -265,8 +261,6 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
             .mul(colossus.skeleton.bones[bone].world)
     }
 
-    // Colour and depth have different visibility sets. Reuse each buffer while
-    // its ordered list of bone-local instances is unchanged.
     private inner class RockSubset : Disposable {
         private var visibleIndices = IntArray(0)
         private var cachedCount = 0
@@ -324,47 +318,7 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
         mesh.unbind(s)
     }
 
-    private val rayDots = FloatArray(6)
-
-    // Intersect a ray travelling away from the sun with the expanded camera frustum.
-    // Off-screen casters still matter whenever their shadows can reach a visible point.
-    private fun reachesView(camera: Camera, center: Vector3, radius: Float): Boolean {
-        var enter = 0f
-        var exit = Float.POSITIVE_INFINITY
-        for (i in rayDots.indices) {
-            val distance = camera.frustum.planes[i].distance(center) + radius
-            val slope = rayDots[i]
-            if (slope < 0f) exit = minOf(exit, -distance / slope)
-            else if (slope > 0f) enter = maxOf(enter, -distance / slope)
-            else if (distance < 0f) return false
-            if (enter > exit) return false
-        }
-        return true
-    }
-
-    private fun shadowRocks(camera: Camera?, shadow: ShadowMapper): Mesh? {
-        if (rockCount == 0) return null
-        if (camera == null || lowDetail) return rockMesh
-        for (i in rayDots.indices) rayDots[i] = -camera.frustum.planes[i].normal.dot(Atmosphere.lightDir)
-        // Basalt bounds at the depth shader's scale, normal bias and PCF footprint.
-        val radius = 1.42f * colossus.cell + 0.15f + 3f * shadow.worldTexel
-        return shadowCasters.select { reachesView(camera, centerOfRock(it), radius) }
-    }
-
-    fun renderShadow(shadow: ShadowMapper, camera: Camera? = null) {
-        if (colossus.assembly < 0.85f) return
-        if (resting) uploadInstances(false)
-        val bones = colossus.skeleton.bones
-        for ((i, bone) in bones.withIndex()) System.arraycopy(bone.world.`val`, 0, boneMatrices, i * 16, 16)
-        depthShader.bind()
-        depthShader.setUniformMatrix("u_lightProjView", shadow.lightProjView)
-        depthShader.setUniformMatrix4fv("u_bones[0]", boneMatrices, 0, bones.size * 16)
-        depthShader.setUniformf("u_cell", colossus.cell)
-        shadowRocks(camera, shadow)?.let { draw(it, depthShader) }
-        if (ledgeCount > 0) draw(ledgeMesh, depthShader)
-    }
-
-    fun render(camera: Camera, time: Float, sanctuaryX: Float = 0f, sanctuaryZ: Float = 92f, shadow: ShadowMapper? = null) {
+    fun render(camera: Camera, time: Float, sanctuaryX: Float = 0f, sanctuaryZ: Float = 92f) {
         if (alpha <= 0.005f) return
         val dormant = colossus.assembly == 0f
         if (resting != dormant) uploadInstances(dormant)
@@ -423,7 +377,6 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
             shader.setUniformf("u_eyeMid", eyeMid)
             shader.setUniformf("u_chestCore", chestCore)
             shader.setUniformf("u_jawCore", jawCore)
-            shadow?.bindToShader(shader)
             if (rocks != null) draw(rocks, shader)
             if (activeLedges > 0) draw(ledgeMesh, shader)
 
@@ -515,12 +468,10 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
 
     override fun dispose() {
         visibleRocks.dispose()
-        shadowCasters.dispose()
         rockMeshFull.dispose()
         rockMeshFar.dispose()
         ledgeMesh.dispose()
         shader.dispose()
-        depthShader.dispose()
         gearMesh.dispose()
         gearShader.dispose()
         eyeQuad.dispose()
@@ -574,24 +525,6 @@ vec3 horizonFog(vec3 worldPos, vec3 camPos, vec3 fog) {
                 .replace("color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);", "color = sceneFog(displayEncode(color), v_world, u_camPos, horizonFog(v_world, u_camPos, u_fog), mistAmount(v_world));")
                 .replace("fragColor = vec4(color, 1.0);", "fragColor = vec4(color, u_alpha);")
         }
-
-        val DEPTH_VERTEX = """
-in vec3 a_position;
-in vec4 a_inst0;
-in vec4 a_inst1;
-in vec4 a_inst2;
-uniform mat4 u_lightProjView;
-uniform mat4 u_bones[$MAX_BONES];
-uniform float u_cell;
-
-void main() {
-    mat4 bone = u_bones[int(a_inst0.w + 0.5)];
-    bool isRock = a_inst1.w > 0.5;
-    float scale = isRock ? u_cell * 1.42 : u_cell * 1.02;
-    vec3 localPos = a_inst0.xyz + a_position * scale;
-    gl_Position = u_lightProjView * (bone * vec4(localPos, 1.0));
-}
-"""
 
         val VERTEX = """
 in vec3 a_position;
@@ -857,7 +790,6 @@ out vec4 fragColor;
 
 ${Atmosphere.GLSL_FOG}
 ${Atmosphere.GLSL_PBR}
-${ShadowMapper.GLSL_SHADOW_SAMPLE}
 
 float hash(float n) { return fract(sin(n * 91.345) * 43758.5453); }
 float hash21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -911,7 +843,9 @@ void main() {
 
     // Organic volcanic basalt normal map + Cook-Torrance GGX PBR (obsidian stone vs forged blackened bronze)
     vec3 surfN = perturbNormal(v_world, n, strata * 0.55 + grain * 0.45, (isBronze ? 0.16 : 0.30) * detailFade);
-    float shadow = mix(0.25, 1.0, sampleShadow(v_world, macroN, u_lightDir));
+    // Smooth terminator across the limb, with less direct light in enclosed cracks.
+    float facing = smoothstep(-0.09, 0.18, dot(macroN, u_lightDir));
+    float shadow = mix(0.25, 1.0, facing * smoothstep(0.22, 0.75, voxelAO));
     float sky = 0.5 + 0.5 * surfN.y;
     float rim = pow(1.0 - max(dot(surfN, viewDir), 0.0), 3.6);
 

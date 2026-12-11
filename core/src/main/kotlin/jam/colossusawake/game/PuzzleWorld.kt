@@ -118,6 +118,9 @@ class PuzzleWorld(private val structures: Structures) {
     private class Area(ox: Int, oz: Int, val heights: Array<String>, localExit: Triple<Int, Int, Dir>?) {
         val cols = heights[0].length
         val rows = heights.size
+        init {
+            require(heights.all { row -> row.length == cols && row.all { it == '.' || it in '1'..'4' } })
+        }
         val minGx = ox - cols / 2
         val minGz = oz - rows / 2
         val exit = localExit?.let { Triple(minGx + it.first, minGz + it.second, it.third) }
@@ -241,27 +244,32 @@ class PuzzleWorld(private val structures: Structures) {
      * shield crate then has to come out of the beam so the light reaches the relay again.
      *
      *     0 1 2 3 4 5 6 7 8 9 A B C
-     *  1  2 . . . . . . . . | 2 P 2      P  plate (conduits -> gate G and relay R), 2 wall / niche
+     *  1  2 2 2 2 . . . . . | 2 P 2      P  plate (conduits -> gate G and relay R), 2 wall / niche
      *  6  < . . . G . . . . R . . 2      R  relay (locked by P), G gate, < exit towards the hub
-     *  9  2 . . A . . . . . | . . 2      A, B  crates: one shields, the other rides the shadow to the plate
-     * 11  2 B . . . . . . . S . . 2      S  sun (north)
+     *  9  1 . . A . . . . . | . . .      A, B  crates: one shields, the other rides the shadow to the plate
+     * 11  2 B . . . . . . . S . . 1      S  sun (north)
      */
     private fun buildEast() {
-        val a = area(30, 0, arrayOf(
-            "2222222222222",
-            "2.........2.2",
-            "2.........2.2",
-            "2.........2.2",
-            "2...........2",
+        val a = area(SIDE_OFFSET, 0, arrayOf(
+            "22221...12222",
+            "2222......2.2",
+            "222.......2.2",
+            "1.........2.2",
+            "............1",
+            ".............",
             "............2",
             "............2",
-            "............2",
-            "2...........2",
-            "2...........2",
-            "2...........2",
-            "2...........2",
-            "2222222222222",
+            "............1",
+            "1............",
+            "2............",
+            "2...........1",
+            "221...1122222",
         ), Triple(0, 6, Dir.W))
+        // Broad stair to the broken overlook, clear of the northbound crate route.
+        for (c in 1..2) {
+            stairs(a, c, 4, 0, Dir.N)
+            stairs(a, c, 3, 1, Dir.N)
+        }
         sun(a, 9, 11, Dir.N)
         val r = relay(a, 9, 6, Dir.N, Dir.W)
         val p = plate(a, 11, 1)
@@ -280,27 +288,27 @@ class PuzzleWorld(private val structures: Structures) {
      *     0 1 2 3 4 5 6 7 8 9 A B C
      *  1  2 2 2 2 # # V # # 2 2 2 2      V  gear machine (conduit -> relay R2), terrace at 2 m
      *  2  2 2 2 2 2 2 2 2 = 2 Q 2 2      Q  terrace plate (conduit -> gate G)
-     *  4  2 . . . L . . . = . ^ . 2      L  lift (0 -> 2) powered by plate P, ^ stairs
-     *  6  2 . . . . . . . R2- G - >      R2 relay locked by the gears, G gate, > exit towards the hub
-     *  7  2 . . . . . C . | . . . .      C  crates
-     *  8  2 . . C . . . . | . . . 2
+     *  4  2 . . . L . . . = ^ ^ . 1      L  lift (0 -> 2) powered by plate P, ^ stairs
+     *  6  . . . . . . . . R2- - G >      R2 relay locked by the gears, G gate, > exit towards the hub
+     *  7  . . . . . C . . | . . # .      C  crates
+     *  8  1 . . C . . . . | . . . .
      * 10  2 S - - - P - - R1. . . 2      S  sun (east), P plate, R1 relay
      */
     private fun buildWest() {
-        val a = area(-30, 0, arrayOf(
+        val a = area(-SIDE_OFFSET, 0, arrayOf(
             "2222222222222",
             "2222222222222",
             "2222222222222",
             "2222222222222",
+            "2...........1",
+            "1............",
+            ".............",
+            ".............",
+            "1............",
+            "2...........1",
             "2...........2",
-            "2............",
-            "2............",
-            "2............",
             "2...........2",
-            "2...........2",
-            "2...........2",
-            "2...........2",
-            "2222222222222",
+            "211...122..12",
         ), Triple(12, 6, Dir.E))
         sun(a, 1, 10, Dir.E)
         relay(a, 8, 10, Dir.E, Dir.N)
@@ -310,8 +318,10 @@ class PuzzleWorld(private val structures: Structures) {
         val p = plate(a, 5, 10)
         val q = plate(a, 10, 2)
         val gate = shutter(a, 11, 6, alongX = false)
-        stairs(a, 10, 5, 0, Dir.N)
-        stairs(a, 10, 4, 1, Dir.N)
+        for (c in 9..10) {
+            stairs(a, c, 5, 0, Dir.N)
+            stairs(a, c, 4, 1, Dir.N)
+        }
         crate(a, 3, 8, 5, 9)
         crate(a, 6, 7, 10, 2)
         link(g, r2, cells(a, 8 to 1, 8 to 3, 8 to 4, 8 to 6), 0f, 0.8f)
@@ -327,32 +337,33 @@ class PuzzleWorld(private val structures: Structures) {
      * opens the last gate.
      *
      *     0 1 2 3 4 5 6 7 8 9 A B C
-     *  1  2 S - - - - - - - - R1. 2      R1 relay (locked by plate A)
+     *  1  4 S - - - - - - - - R1. 4      R1 relay (locked by plate A)
      *  2  2 . . A . . . . . . | . 2      A  plate for crate C
-     *  3  4 . . . . . . > > 2 | . 4      > <  stairs up to the gallery terraces, so no corner of the court traps you
-     *  4  4 2 2 2 2 2 . 2 2 2 C . 4      C  crate in the gap, 4 outer wall
-     *  5  4 2 < < . . . . . . . . 4
+     *  3  1 . . . . . . > > 2 | . 1      > <  stairs up to the gallery terraces, so no corner of the court traps you
+     *  4  2 2 2 2 2 . . 2 2 2 C . 2      C  crate in the gap, 4 outer wall
+     *  5  2 2 < < . . . . . . . . 2
      *  7  2 O - - - - X - - - R2. 2      X  splitter (locked by the warden), O obelisk (conduit -> lift L)
-     *  8  2 . . . K . | . 2 2 2 Q 2      K  warden's court (cols 1-7, rows 5-11), Q terrace plate (conduit -> gate G)
-     *  9  2 . . . . . | L 2 2 2 2 2      L  lift (0 -> 2)
-     * 10  2 . . . . . G . 2 D 2 2 2      G  gate, D crate for Q
-     * 12  2 2 2 2 2 . v . 2 2 2 2 2      v  exit towards the hub
+     *  8  . . . . K . | . 2 2 2 Q 2      K  warden's court (cols 1-7, rows 5-11), Q terrace plate (conduit -> gate G)
+     *  9  . . . . . . | L 2 2 2 2 2      L  lift (0 -> 2)
+     * 10  1 . . . . . . . 2 D 2 2 2      G  gate, D crate for Q
+     * 11  2 . . . . # G # . 2 2 2 2      # gate posts
+     * 12  4 2 2 1 . . v . . 2 2 2 2      v  exit towards the hub
      */
     private fun buildNorth() {
-        val a = area(0, -29, arrayOf(
-            "4444444444444",
+        val a = area(0, -NORTH_OFFSET, arrayOf(
+            "44222...22244",
             "4...........4",
-            "4...........4",
-            "4........2..4",
-            "422222.222..4",
-            "42..........4",
-            "4...........4",
-            "4...........4",
-            "4.......22224",
-            "4.......22224",
-            "4.......22224",
-            "4.......22224",
-            "44444...44444",
+            "2...........2",
+            "1........2..1",
+            "22222..222..2",
+            "22..........2",
+            "1............",
+            "2...........2",
+            "........22222",
+            "........22222",
+            "1.......22222",
+            "2........2222",
+            "4221.....2222",
         ), Triple(6, 12, Dir.S))
         sun(a, 1, 1, Dir.E)
         val r1 = relay(a, 10, 1, Dir.E, Dir.S)
@@ -360,7 +371,7 @@ class PuzzleWorld(private val structures: Structures) {
         val x = relay(a, 6, 7, Dir.N, Dir.W, splitter = true)
         val o = obelisk(a, 1, 7)
         val l = lift(a, 7, 9, 2)
-        val g = shutter(a, 6, 10, alongX = true)
+        val g = shutter(a, 6, 11, alongX = true)
         val pa = plate(a, 3, 2)
         val q = plate(a, 11, 8)
         stairs(a, 3, 5, 0, Dir.W)
@@ -373,7 +384,7 @@ class PuzzleWorld(private val structures: Structures) {
         link(pa, r1, cells(a, 3 to 2, 9 to 2, 9 to 1), 1.0f, 0.9f)
         link(w, x, cells(a, 4 to 8, 4 to 6, 6 to 6, 6 to 7), 0.6f, 0.9f)
         link(o, l, cells(a, 1 to 7, 1 to 8, 7 to 8, 7 to 9), 1.75f, 1.0f)
-        link(q, g, cells(a, 11 to 8, 11 to 11, 8 to 11, 6 to 11, 6 to 10), 1.0f, 0.5f)
+        link(q, g, cells(a, 11 to 8, 11 to 10, 6 to 10, 6 to 11), 1.0f, 0.5f)
         for ((c, r) in listOf(0 to 0, 12 to 0, 0 to 12)) decor("small", a.gx(c), a.gz(r), 4)
     }
 
@@ -385,7 +396,9 @@ class PuzzleWorld(private val structures: Structures) {
     private fun key(gx: Int, gz: Int): Long = (gx.toLong() shl 32) or (gz.toLong() and 0xffffffffL)
 
     private fun put(p: Piece) {
-        pieces[key(p.gx, p.gz)] = p
+        val area = checkNotNull(areaOf(p.gx, p.gz))
+        check(area.height(p.gx, p.gz) == p.level) { "Wrong elevation at (${p.gx}, ${p.gz})" }
+        check(pieces.put(key(p.gx, p.gz), p) == null) { "Occupied puzzle cell (${p.gx}, ${p.gz})" }
     }
 
     private fun wx(gx: Int): Float = HUB_X + gx * CELL
@@ -447,6 +460,13 @@ class PuzzleWorld(private val structures: Structures) {
         val gx = a.gx(c)
         val gz = a.gz(r)
         val lv = a.height(gx, gz)
+        // The beam runs through the centre. Both jambs occupy neighbouring cells.
+        for (side in intArrayOf(-1, 1)) {
+            val x = if (alongX) gx + side else gx
+            val z = if (alongX) gz else gz + side
+            check(a.height(x, z) == lv)
+            put(Block(x, z, lv, lv + 3.5f, 0.46f))
+        }
         return Shutter(gx, gz, lv, mech("shutter_gate", gx, gz, lv, if (alongX) 0f else (PI / 2.0).toFloat())).also { shutters.add(it); put(it) }
     }
 
@@ -470,6 +490,7 @@ class PuzzleWorld(private val structures: Structures) {
         val g = Gears(gx, gz, level, gp, levers)
         gears.add(g)
         for (dc in -2..2) if (dc != 0) put(Block(gx + dc, gz, level, level + 6f, 0.6f))
+        for (dc in -1..1) put(Block(gx + dc, gz + 1, level, level + 1.7f, 0.42f))
         put(g)
         return g
     }
@@ -504,6 +525,7 @@ class PuzzleWorld(private val structures: Structures) {
         root.add(node)
         val gx = a.gx(c)
         val gz = a.gz(r)
+        check(walkable(gx, gz, a.height(gx, gz))) { "Blocked crate spawn at ($gx, $gz)" }
         crates.add(Crate(gx, gz, a.gx(sc), a.gz(sr), a.height(gx, gz), node))
     }
 
@@ -577,23 +599,13 @@ class PuzzleWorld(private val structures: Structures) {
     }
 
     private fun buildLedges(a: Area) {
-        val done = Array(a.rows) { BooleanArray(a.cols) }
         for (r in 0 until a.rows) for (c in 0 until a.cols) {
-            if (done[r][c]) continue
-            val h = a.height(a.gx(c), a.gz(r))
-            if (h <= 0) continue
-            var w = 1
-            while (c + w < a.cols && !done[r][c + w] && a.height(a.gx(c + w), a.gz(r)) == h) w++
-            var d = 1
-            grow@ while (r + d < a.rows) {
-                for (k in 0 until w) if (done[r + d][c + k] || a.height(a.gx(c + k), a.gz(r + d)) != h) break@grow
-                d++
-            }
-            for (dr in 0 until d) for (k in 0 until w) done[r + dr][c + k] = true
-            val node = structures.buildLedge(w * CELL, d * CELL, h + SINK)
-            node.position.set(wx(a.gx(c)) + (w - 1) * CELL * 0.5f, baseY - SINK, wz(a.gz(r)) + (d - 1) * CELL * 0.5f)
-            node.cullRadius = max(w, d) * CELL + 6f
-            root.add(node)
+            val gx = a.gx(c)
+            val gz = a.gz(r)
+            val h = a.height(gx, gz)
+            if (h == 0) continue
+            val variant = ((gx * 73) xor (gz * 31 + gx * gz)) and 3
+            place(structures.buildMasonry(h, variant), gx, gz, 0f, cull = h + CELL)
         }
     }
 
@@ -908,7 +920,7 @@ class PuzzleWorld(private val structures: Structures) {
         val px = c.gx + heldSide.dx + d.dx
         val pz = c.gz + heldSide.dz + d.dz
         val pushing = px == c.gx && pz == c.gz
-        val crateFree = (c.gx + d.dx == c.gx + heldSide.dx && c.gz + d.dz == c.gz + heldSide.dz) || walkable(c.gx + d.dx, c.gz + d.dz, c.level)
+        val crateFree = walkable(c.gx + d.dx, c.gz + d.dz, c.level)
         if (!crateFree || (!pushing && !walkable(px, pz, c.level)) || exposes(c, d)) {
             // Retry while held (a lift can arrive), but only sound once per blocked input.
             if (blockedDirection != d) {
@@ -1370,7 +1382,7 @@ class PuzzleWorld(private val structures: Structures) {
         const val SUN_NOZZLE = 0.9f
         const val RELAY_NOZZLE = 0.7f
         const val SINK = 0.2f
-        const val LIFT_SCALE = 0.68f
+        const val LIFT_SCALE = 0.61f
         const val LIFT_TOP = 0.54f
         const val LIFT_REST = 0.3f
         const val CRATE_SCALE = 1.4f
@@ -1388,9 +1400,11 @@ class PuzzleWorld(private val structures: Structures) {
         const val SANCT_Z = 92f
         const val SPAWN_BACK = 38f
         val HUB_X: Float = Terrain.valleyCenterX(SANCT_Z) + 6f
-        val EAST_X: Float = HUB_X + 60f
-        val WEST_X: Float = HUB_X - 60f
-        const val NORTH_Z = SANCT_Z - 58f
+        const val SIDE_OFFSET = 30
+        const val NORTH_OFFSET = 29
+        val EAST_X: Float = HUB_X + SIDE_OFFSET * CELL
+        val WEST_X: Float = HUB_X - SIDE_OFFSET * CELL
+        const val NORTH_Z = SANCT_Z - NORTH_OFFSET * CELL
         val NORTH_X: Float = HUB_X
 
         private fun distToSegment(px: Float, pz: Float, x0: Float, z0: Float, x1: Float, z1: Float): Float {

@@ -19,6 +19,7 @@ class InfiniteGround : Disposable {
 
     /** Stretch the outer grid towards the horizon, keeping the valley walls finely sampled. */
     var stretch = 0f
+    var paving = 0f
 
     /** Scales the distance used for fog, so the far sand can match a Colossus drawn with thinner haze. */
     var fogScale = 1f
@@ -35,6 +36,7 @@ class InfiniteGround : Disposable {
         program.setUniformi("u_sandTex", 0)
         program.setUniformf("u_origin", camPos.x, camPos.z)
         program.setUniformf("u_stretch", stretch)
+        program.setUniformf("u_court", PuzzleWorld.HUB_X, PuzzleWorld.SANCT_Z, PuzzleWorld.CELL, paving)
         program.setUniformf("u_hazeEnd", 210f * (1f + stretch))
         program.setUniform4fv("u_waves", ripples, 0, ripples.size)
         mesh.render(program, GL20.GL_TRIANGLES)
@@ -127,6 +129,7 @@ in float v_ripple;
 out vec4 fragColor;
 
 uniform sampler2D u_sandTex;
+uniform vec4 u_court;
 uniform float u_hazeEnd;
 #define DESERT_GROUND
 ${Shaders.LANDSCAPE}
@@ -140,6 +143,31 @@ void main() {
     vec3 cliff = srgbToLinear(mix(vec3(0.64, 0.47, 0.34), vec3(0.76, 0.64, 0.48), strata));
     float slope = smoothstep(0.16, 0.45, 1.0 - N.y);
     vec3 albedo = mix(sand, cliff, slope) * (1.0 + clamp(v_ripple, 0.0, 1.0) * 0.14 - clamp(-v_ripple, 0.0, 1.0) * 0.45);
+    // Stone paving is flush with the terrain, with the same cell centres as the
+    // mechanisms. Fade subpixel joints and let sand reclaim the broken edges.
+    vec2 grid = (v_worldPos.xz - u_court.xy) / u_court.z;
+    vec2 cell = floor(grid + 0.5);
+    vec2 local = (grid - cell) * u_court.z;
+    vec2 seam = 0.5 * u_court.z - abs(local);
+    float aa = max(0.002, max(fwidth(grid.x), fwidth(grid.y)) * u_court.z);
+    vec2 wing = abs(cell) - vec2(${PuzzleWorld.SIDE_OFFSET}.0, 0.0);
+    vec2 north = abs(cell + vec2(0.0, ${PuzzleWorld.NORTH_OFFSET}.0));
+    float edgeCell = min(max(abs(wing.x), wing.y), max(north.x, north.y));
+    if (u_court.w > 0.0 && edgeCell <= 6.0) {
+        float seed = fract(sin(dot(cell, vec2(15.27, 73.61))) * 4375.3);
+        float coverage = u_court.w * (edgeCell < 6.0 ? 1.0 : smoothstep(0.22, 0.8, seed));
+        float detail = 1.0 - smoothstep(0.08, 0.32, aa);
+        float d = min(min(seam.x, seam.y), (seam.x + seam.y - 0.105) * 0.707);
+        float joint = 1.0 - smoothstep(-0.45 * aa, 0.018 + 0.55 * aa, d);
+        float bevel = 1.0 - smoothstep(0.02, 0.075 + aa, d);
+        vec2 rim = sign(local) * (1.0 - smoothstep(vec2(0.0), vec2(0.09 + aa), seam));
+        vec3 tile = mix(vec3(0.49, 0.365, 0.245), vec3(0.64, 0.525, 0.375), seed);
+        float vein = sin(local.y * 19.0 + local.x * 7.0 + 5.0 * sin(seed * 31.0 + local.x * 2.0));
+        tile *= 0.78 + 0.59 * sand + vein * 0.016 * detail;
+        tile *= 1.0 + detail * (0.19 * bevel - 0.65 * joint);
+        N = normalize(N + vec3(rim.x, 0.0, rim.y) * 0.40 * detail * coverage);
+        albedo = mix(albedo, tile, coverage);
+    }
     vec3 lit = evalThreeStandardLighting(v_worldPos, N, albedo, 0.94, 0.0, vec3(0.0), 1.0);
     vec3 toP = v_worldPos - u_camPos;
     float edge = smoothstep(0.55 * u_hazeEnd, u_hazeEnd, length(toP.xz));

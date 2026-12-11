@@ -15,7 +15,7 @@ import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
 import jam.colossusawake.render.Atmosphere
 import jam.colossusawake.render.ColossusRenderer
-import jam.colossusawake.render.ShadowMapper
+import jam.colossusawake.render.ColossusShadow
 import jam.colossusawake.render.shader
 import kotlin.math.PI
 import kotlin.math.abs
@@ -33,7 +33,7 @@ class PointLight(
 )
 
 /** Shared lighting, shadow, fog and tone-mapping state. */
-class RenderContext : Disposable {
+class RenderContext(val giantShadow: ColossusShadow) : Disposable {
     val sunPos = Vector3()
     val sunDir = Vector3()
 
@@ -85,7 +85,7 @@ class RenderContext : Disposable {
     private val lightUp = Vector3()
     private val snapped = Vector3()
 
-    val depthShader: ShaderProgram = shader(Shaders.STRUCTURE_DEPTH_VERTEX, ShadowMapper.DEPTH_FRAGMENT)
+    val depthShader: ShaderProgram = shader(Shaders.STRUCTURE_DEPTH_VERTEX, Shaders.DEPTH_FRAGMENT)
     val decorShader = shader(DecorShaders.VERTEX, DecorShaders.COLOR)
     val decorDepthShader = shader(DecorShaders.VERTEX, DecorShaders.DEPTH)
     val stoneShader: ShaderProgram = shader(Shaders.STONE_VERTEX, Shaders.STONE_FRAGMENT)
@@ -206,6 +206,7 @@ class RenderContext : Disposable {
     }
 
     fun bindCommonLighting(s: ShaderProgram, projView: Matrix4, camPos: Vector3) {
+        giantShadow.bind(s, SHADOW_TEX_UNIT + 2)
         farFbo.colorBufferTexture.bind(SHADOW_TEX_UNIT + 1)
         shadowFbo.colorBufferTexture.bind(SHADOW_TEX_UNIT)
         Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0)
@@ -253,6 +254,7 @@ class RenderContext : Disposable {
     fun clearColorSRGB(): Color = Color(0xe6 / 255f, 0xd2 / 255f, 0xb3 / 255f, 1f)
 
     override fun dispose() {
+        giantShadow.dispose()
         shadowFbo.dispose()
         farFbo.dispose()
         depthShader.dispose()
@@ -396,6 +398,9 @@ uniform sampler2D u_shadowMap;
 uniform mat4 u_lightProjView;
 uniform float u_shadowTexel;
 uniform sampler2D u_shadowMapFar;
+uniform sampler2D u_giantMask;
+uniform mat4 u_giantLight;
+uniform float u_giantOpacity;
 uniform mat4 u_lightProjViewFar;
 uniform float u_shadowTexelFar;
 uniform vec2 u_shadowWorldTexel;
@@ -489,6 +494,14 @@ vec3 evalThreeStandardLighting(
 
     // 1. Directional sun light with soft PCF shadows
     float shadow = receiveShadow > 0.5 ? sampleShadowPCF(worldPos, N) : 1.0;
+    if (u_giantOpacity > 0.0 && shadow > 0.0) {
+        vec3 uvz = (u_giantLight * vec4(worldPos, 1.0)).xyz * 0.5 + 0.5;
+        if (all(greaterThan(uvz.xy, vec2(0.0))) && all(lessThan(uvz.xy, vec2(1.0)))) {
+            vec2 mask = texture(u_giantMask, uvz.xy).rg;
+            float behind = smoothstep(-0.003, 0.006, mask.g - (1.0 - uvz.z));
+            shadow = min(shadow, 1.0 - 0.93 * u_giantOpacity * mask.r * behind);
+        }
+    }
     vec3 direct = evalDirectGGX(N, V, u_sunDir, diffuseColor, F0, alpha2, u_sunColor * u_sunIntensity) * shadow;
 
     // 2. Point lights (inverse-square decay with smooth cutoff)
@@ -585,6 +598,22 @@ vec3 landscapeColor(vec3 lit, vec3 ray, float edge) {
 
     // A single draw can reuse a carved mesh at several world transforms.
     const val MODEL_BATCH_SIZE = 32
+
+    /** 24-bit RGB depth packing, works on both desktop GL30 and WebGL2. */
+    const val DEPTH_FRAGMENT = """
+out vec4 fragColor;
+
+vec3 packDepth24(float d) {
+    vec3 enc = fract(d * vec3(1.0, 255.0, 65025.0));
+    enc.xy -= enc.yz * (1.0 / 255.0);
+    return enc;
+}
+
+void main() {
+    fragColor = vec4(packDepth24(gl_FragCoord.z), 1.0);
+}
+"""
+
     const val STRUCTURE_DEPTH_VERTEX = """
 // Ordinary vec3 positions default to w=1. Combined meshes store a one-based model slot.
 in vec4 a_position;
@@ -724,7 +753,15 @@ void main() {
     vec3 edgeHighlight = diffuseCol * 1.24 + vec3(0.05, 0.04, 0.02);
     diffuseCol = mix(diffuseCol, edgeHighlight, edgeMask * 0.52 * u_edgeStrength);
 
-    vec3 lit = evalThreeStandardLighting(v_worldPos, N, diffuseCol, surface.w, bounds.z, vec3(0.0), 1.0);
+    // The two faces of a shutter share a centred crystal. Keep its spill local
+    // to the slab so distant doors do not compete for the four point lights.
+    float glow = u_stones[slot + 3].y;
+    vec3 spill = vec3(0.0);
+    if (glow > 0.0) {
+        float r2 = dot(v_localPos.xy, v_localPos.xy);
+        spill = vec3(0.012, 0.74, 1.0) * (glow * exp(-6.5 * r2));
+    }
+    vec3 lit = evalThreeStandardLighting(v_worldPos, N, diffuseCol, surface.w, bounds.z, spill, 1.0);
     lit = applyFogExp2(lit, v_worldPos);
     lit = ACESFilmicToneMapping(lit);
     fragColor = vec4(linearToSRGB(lit), 1.0);

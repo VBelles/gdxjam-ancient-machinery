@@ -157,6 +157,7 @@ class StoneNode(
     val castShadow: Boolean = true,
 ) : SceneNode() {
     internal var batch: ArrayList<StoneNode>? = null
+    internal var runeGlow = 0f
     internal val worldBounds = DrawBounds()
     val planeData: FloatArray = FloatArray(PolyhedronBuilder.MAX_SHADER_PLANES * 4).apply {
         val count = min(geo.planes.size, PolyhedronBuilder.MAX_SHADER_PLANES)
@@ -714,41 +715,61 @@ class Structures : Disposable {
         val baseGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.92f, d = 1.04f, h = 0.34f, taperX = -0.04f, bevelV = 0.05f, bevelTop = 0.04f, bevelBot = 0.02f))
         val jambGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.72f, d = 0.84f, h = 2.52f, taperX = -0.02f, bevelV = 0.055f, bevelTop = 0.035f, bevelBot = 0.02f))
         val capGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.86f, d = 0.96f, h = 0.22f, bevelV = 0.04f, bevelTop = 0.03f, bevelBot = 0.02f))
-        for (px in floatArrayOf(-1.55f, 1.55f)) {
+        for (px in floatArrayOf(-PuzzleWorld.CELL, PuzzleWorld.CELL)) {
             val s = kotlin.math.sign(px)
             addStonePiece(group, baseGeo, pos = Vector3(px, 0.17f, 0f), toneShift = -0.04f, explode = Vector3(s * 0.4f, -0.1f, 0f))
             addStonePiece(group, jambGeo, pos = Vector3(px, 1.60f, 0f), toneShift = -0.01f, explode = Vector3(s * 0.4f, 0.15f, 0f))
             addStonePiece(group, capGeo, pos = Vector3(px, 2.97f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.58f, explode = Vector3(s * 0.4f, 0.4f, 0f))
         }
 
-        val lintelGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 3.92f, d = 0.96f, h = 0.46f, taperX = 0.03f, bevelV = 0.06f, bevelTop = 0.05f, bevelBot = 0.035f))
+        val lintelGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 5f, d = 0.96f, h = 0.46f, taperX = 0.03f, bevelV = 0.06f, bevelTop = 0.05f, bevelBot = 0.035f))
         addStonePiece(group, lintelGeo, pos = Vector3(0f, 3.31f, 0f), toneShift = 0.02f, explode = Vector3(0f, 0.85f, 0f))
 
-        val sillGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 2.38f, d = 0.72f, h = 0.14f, bevelV = 0.03f, bevelTop = 0.025f, bevelBot = 0.01f))
+        val sillGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 3.26f, d = 0.72f, h = 0.14f, bevelV = 0.03f, bevelTop = 0.025f, bevelBot = 0.01f))
         addStonePiece(group, sillGeo, pos = Vector3(0f, 0.07f, 0f), tintHex = Colors.DARK_STONE_HEX, explode = Vector3(0f, -0.18f, 0f))
 
         val gateGlowMat = createGlowMat(0x36efff, 1.7f)
-        val sillLightMesh = track(PolyhedronBuilder.createBoxMesh(2.15f, 0.03f, 0.34f))
+        val sillLightMesh = track(PolyhedronBuilder.createBoxMesh(3.1f, 0.03f, 0.34f))
         group.add(StandardNode(sillLightMesh, gateGlowMat).apply { position.set(0f, 0.145f, 0f) })
 
         val doorGrp = SceneNode()
         group.add(doorGrp)
 
-        val slabGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 2.32f, d = 0.32f, h = 2.74f, bevelV = 0.045f, bevelTop = 0.04f, bevelBot = 0.02f))
-        addStonePiece(doorGrp, slabGeo, pos = Vector3(0f, 1.51f, 0f), toneShift = 0.01f, explode = Vector3(0f, 0.35f, 0.65f))
+        val slabGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 3.28f, d = 0.32f, h = 2.74f, bevelV = 0.045f, bevelTop = 0.04f, bevelBot = 0.02f))
+        val door = addStonePiece(doorGrp, slabGeo, pos = Vector3(0f, 1.51f, 0f), toneShift = 0.01f, explode = Vector3(0f, 0.35f, 0.65f))
 
-        val bandGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 2.36f, d = 0.36f, h = 0.12f, bevelV = 0.02f, bevelTop = 0.015f, bevelBot = 0.015f))
+        val bandGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 3.32f, d = 0.39f, h = 0.12f, bevelV = 0.02f, bevelTop = 0.015f, bevelBot = 0.015f))
         for (hy in floatArrayOf(0.85f, 2.15f)) {
             addStonePiece(doorGrp, bandGeo, pos = Vector3(0f, hy, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.58f)
         }
-        val diaMesh = track(PolyhedronBuilder.createBoxMesh(0.42f, 0.42f, 0.03f))
-        for (fz in floatArrayOf(-0.17f, 0.17f)) {
-            doorGrp.add(
-                StandardNode(diaMesh, gateGlowMat).apply {
-                    rotZ = (PI * 0.25).toFloat()
-                    position.set(0f, 1.50f, fz)
-                },
-            )
+        // A bronze bezel surrounds the darker socket. The crystal has a separate
+        // luminous core so its facets stay visible even when the shutter is powered.
+        val bezel = track(PolyhedronBuilder.createBoxMesh(0.68f, 0.68f, 0.08f))
+        val socket = track(PolyhedronBuilder.createBoxMesh(0.57f, 0.57f, 0.06f))
+        val gem = track(PolyhedronBuilder.createOctahedronMesh(0.34f))
+        val bronze = StandardMaterial(Colors.hexToLinear(0xe0aa53), roughness = 0.4f, metalness = 0.32f)
+        val inset = StandardMaterial(Colors.hexToLinear(0x30292b), roughness = 0.55f, metalness = 0.42f)
+        val crystal = createGlowMat(0x09adcb)
+        val heart = createGlowMat(0x54faff)
+        val wing = track(PolyhedronBuilder.createBoxMesh(0.78f, 0.065f, 0.055f))
+        val pin = track(PolyhedronBuilder.createBoxMesh(0.115f, 0.115f, 0.065f))
+        for (side in floatArrayOf(-1f, 1f)) {
+            val face = SceneNode().apply {
+                position.set(0f, 1.5f, side * 0.16f)
+                if (side < 0f) rotY = MathUtils.PI
+            }
+            doorGrp.add(face)
+            for (sign in floatArrayOf(-1f, 1f)) {
+                face.add(StandardNode(wing, bronze).apply { position.set(sign * 0.86f, 0f, 0.02f) })
+                face.add(StandardNode(pin, bronze).apply {
+                    rotZ = MathUtils.PI / 4f
+                    position.set(sign * 1.28f, 0f, 0.025f)
+                })
+            }
+            face.add(StandardNode(bezel, bronze).apply { rotZ = MathUtils.PI / 4f; position.z = 0.03f })
+            face.add(StandardNode(socket, inset).apply { rotZ = MathUtils.PI / 4f; position.z = 0.08f })
+            face.add(StandardNode(gem, crystal).apply { position.z = 0.11f; scale.z = 0.52f })
+            face.add(StandardNode(gem, heart).apply { position.z = 0.212f; scale.set(0.4f, 0.4f, 0.34f) })
         }
 
         var openProgress = 0f
@@ -758,7 +779,10 @@ class Structures : Disposable {
             doorGrp.position.y = -openProgress * 2.62f
             doorGrp.scale.y = MathUtils.lerp(1f, 0.06f, max(0f, (openProgress - 0.72f) / 0.28f))
             doorGrp.visible = openProgress < 0.995f
-            gateGlowMat.emissiveIntensity = if (mechActive) 2.0f * pulse else 0.25f
+            gateGlowMat.emissiveIntensity = if (mechActive) 2.4f * pulse else 0.25f
+            door.runeGlow = if (mechActive) 1.7f * pulse else 0.60f * pulse
+            crystal.emissiveIntensity = if (mechActive) 3.4f * pulse else 1.35f * pulse
+            heart.emissiveIntensity = if (mechActive) 5f else 2.1f * pulse
         }
         return group
     }
@@ -1491,7 +1515,7 @@ class Structures : Disposable {
     private fun buildLiftPlatform(): SceneNode {
         val group = SceneNode()
 
-        val socketGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 1.62f, h = 0.14f, taper = -0.05f, bevelTop = 0.035f, bevelBot = 0.015f))
+        val socketGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 1.46f, h = 0.14f, taper = -0.05f, bevelTop = 0.035f, bevelBot = 0.015f))
         addStonePiece(group, socketGeo, pos = Vector3(0f, 0.07f, 0f), toneShift = -0.05f, explode = Vector3(0f, -0.22f, 0f))
 
         val socketGlowMat = createGlowMat(0x36efff, 1.5f)
@@ -1575,8 +1599,8 @@ class Structures : Disposable {
     private fun buildPressurePlate(): SceneNode {
         val group = SceneNode()
 
-        val frameOffset = 0.86f
-        val barLen = 1.98f
+        val frameOffset = 0.82f
+        val barLen = 1.96f
         val barThick = 0.34f
         data class FrameSpec(val pos: Vector3, val w: Float, val d: Float, val exp: Vector3)
         val frameSpecs = listOf(
@@ -1951,9 +1975,9 @@ class Structures : Disposable {
         val botGemMesh = track(PolyhedronBuilder.createCylinderMesh(0.13f, 0.14f, 0.13f, 6))
         val topGemMesh = track(PolyhedronBuilder.createCylinderMesh(0.11f, 0.12f, 0.13f, 6))
 
-        val leverXs = floatArrayOf(-1.75f, 0.0f, 1.75f)
+        val leverXs = floatArrayOf(-PuzzleWorld.CELL, 0f, PuzzleWorld.CELL)
         for (lIdx in 0 until 3) {
-            val lGrp = SceneNode().apply { position.set(leverXs[lIdx], 0f, 2.35f) }
+            val lGrp = SceneNode().apply { position.set(leverXs[lIdx], 0f, PuzzleWorld.CELL) }
             group.add(lGrp)
 
             addStonePiece(lGrp, pedGeo, pos = Vector3(0f, 0.36f, 0f), toneShift = -0.02f, explode = Vector3(0f, -0.1f, 0.35f))
@@ -2106,6 +2130,38 @@ class Structures : Disposable {
         }
         for (u in m.updaters) u(dt, time, pulse, on)
         m.sunBeams.forEach { it.visible = false }
+    }
+
+    // Reuse a few cut stones for the whole sanctuary. All courses fit inside
+    // the cell and the coping ends exactly at the logical walking height.
+    private val masonry = HashMap<Pair<Float, Int>, CarvedGeometry>()
+
+    fun buildMasonry(level: Int, variant: Int): SceneNode {
+        val group = SceneNode()
+        fun course(y: Float, height: Float, cut: Int, tone: Float) {
+            val geo = masonry.getOrPut(height to cut) {
+                val cap = height < 0.3f
+                val width = PuzzleWorld.CELL - if (cap) 0.012f else 0.045f
+                val corner = if (cut == 0) 0.70f else 0.82f
+                val chips = listOf(
+                    PlaneSpec.fromNormalPoint(1f, 0.8f, 0.62f, corner, height * 0.5f, 1f),
+                    PlaneSpec.fromNormalPoint(-0.74f, -0.5f, -1f, -0.92f, -height * 0.5f, -corner),
+                )
+                track(PolyhedronBuilder.createCarvedBlockGeo(
+                    w = width, d = width, h = height, bevelV = if (cap) 0.065f else 0.105f,
+                    bevelTop = if (cap) 0.036f else 0.06f, bevelBot = 0.035f, chips = chips,
+                ))
+            }
+            addStonePiece(group, geo, pos = Vector3(0f, y + height * 0.5f, 0f),
+                rotY = ((variant + kotlin.math.round(y).toInt()) % 4) * MathUtils.PI / 2f, toneShift = tone)
+        }
+        // A metre per course, with the coping replacing the part sunk in sand.
+        for (i in 0 until level) {
+            val cut = (i + variant) % 2
+            course(i - PuzzleWorld.SINK, 1f, cut, if (cut == 0) -0.105f else -0.055f)
+        }
+        course(level - PuzzleWorld.SINK, PuzzleWorld.SINK, variant % 2, if (variant % 2 == 0) 0.015f else -0.015f)
+        return group
     }
 
     /** Plain carved stone block (origin at the centre of its base) used for ledges and raised walkways. */
@@ -2331,7 +2387,7 @@ class Structures : Disposable {
     private val stoneColorMeshes = ArrayList<CombinedMesh>()
 
     // Four vec4s per surface (colour/roughness, bounds/metalness/plane count,
-    // joint plane, joint flag), followed by the carving planes. See STONE_FRAGMENT.
+    // joint plane, joint flag and rune glow), followed by the carving planes. See STONE_FRAGMENT.
     private fun writeStone(n: StoneNode, slot: Int) {
         val i = slot * Shaders.STONE_STRIDE * 4
         stoneData[i] = n.baseColorLinear.x
@@ -2344,6 +2400,7 @@ class Structures : Disposable {
         stoneData[i + 7] = n.planeCount.toFloat()
         val joint = n.geo.jointPlane
         stoneData[i + 12] = if (joint == null) 0f else 1f
+        stoneData[i + 13] = n.runeGlow
         if (joint != null) {
             stoneData[i + 8] = joint.n.x
             stoneData[i + 9] = joint.n.y

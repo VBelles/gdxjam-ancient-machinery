@@ -24,7 +24,7 @@ import jam.colossusawake.render.Atmosphere
 import jam.colossusawake.render.AtmosphereParticlesRenderer
 import jam.colossusawake.render.ColossusRenderer
 import jam.colossusawake.render.SkyRenderer
-import jam.colossusawake.render.ShadowMapper
+import jam.colossusawake.render.ColossusShadow
 import jam.colossusawake.render.shader
 import jam.colossusawake.world.Terrain
 import kotlin.math.PI
@@ -66,7 +66,6 @@ class ColossusAwake(
 
     private lateinit var colossus: Colossus
     private lateinit var colossusRenderer: ColossusRenderer
-    private lateinit var colossusShadow: ShadowMapper
     private lateinit var fx: FightFx
     private lateinit var fight: ColossusFight
     private lateinit var puzzle: PuzzleWorld
@@ -148,7 +147,8 @@ class ColossusAwake(
             near = 0.3f
             far = HORIZON_FAR
         }
-        renderCtx = RenderContext()
+        colossus = Colossus(seed = 7L)
+        renderCtx = RenderContext(ColossusShadow(colossus))
         structures = Structures()
         rogue = RogueCharacter()
         fx = FightFx()
@@ -191,9 +191,7 @@ class ColossusAwake(
         coreNode.add(LightNode(Colors.hexToLinear(0xff8a2a), 4.5f, 22f))
         coreNode.visible = false
         sceneRoot.add(coreNode)
-        colossus = Colossus(seed = 7L)
         colossusRenderer = ColossusRenderer(colossus, displayOutput = true)
-        colossusShadow = ShadowMapper(2048, 256)
 
         Settings.load()
         if (snapPath == null) Audio.load()
@@ -880,7 +878,7 @@ class ColossusAwake(
         colossusRenderer.hazeMix = 0f
         colossusRenderer.fogAmount = 1f
         colossusRenderer.lowDetail = true
-        colossusRenderer.render(camera, time, 0f, 0f, colossusShadow)
+        colossusRenderer.render(camera, time, 0f, 0f)
         colossusRenderer.hazeMix = haze
         colossusRenderer.fogAmount = fog
     }
@@ -923,7 +921,7 @@ class ColossusAwake(
             colossus.heading = atan2(horizonEye.x - colossus.position.x, horizonEye.z - colossus.position.z)
             colossus.phaseOffset = i * 2.39f
             colossus.update(0f)
-            colossusRenderer.render(camera, time, 0f, 0f, colossusShadow)
+            colossusRenderer.render(camera, time, 0f, 0f)
             colossusRenderer.renderEyeGlow(camera, time)
         }
         colossusRenderer.alpha = 1f
@@ -1163,17 +1161,12 @@ class ColossusAwake(
         }
 
         colossusRenderer.lowDetail = Settings.quality == 0 || colossus.assembly < 0.05f || camera.position.dst(colossus.position) > LOW_DETAIL_DIST
-        if (stage == Stage.ENDING) withFallen {
-            tmpShadowCenter.set(colossus.position.x, 24f, colossus.position.z)
-            colossusShadow.begin(tmpShadowCenter, 56f)
-            colossusRenderer.renderShadow(colossusShadow)
-            colossusShadow.end()
-        } else if (bigColossus) {
-            tmpShadowCenter.set(colossus.position.x, 24f, colossus.position.z)
-            colossusShadow.begin(tmpShadowCenter, 56f)
-            colossusRenderer.renderShadow(colossusShadow, camera)
-            colossusShadow.end()
+        val shadowStrength = when (stage) {
+            Stage.AWAKENING, Stage.FIGHT -> smoothstep(0.76f, 1f, colossus.assembly)
+            Stage.ENDING -> endingFade(0f)
+            else -> 0f
         }
+        renderCtx.giantShadow.render(renderCtx.sunDir, shadowStrength)
 
         bloom.renderScale = RENDER_SCALE[Settings.quality]
         bloom.begin()
@@ -1185,6 +1178,11 @@ class ColossusAwake(
         val hb = horizonBlend()
         ground.stretch = HORIZON_STRETCH
         ground.fogScale = MathUtils.lerp(PLAY_GROUND_FOG, HORIZON_GROUND_FOG, hb)
+        ground.paving = when (stage) {
+            Stage.PUZZLES -> 1f
+            Stage.AWAKENING -> 1f - smoothstep(0.05f, 0.45f, colossus.assembly)
+            else -> 0f
+        }
         ground.render(renderCtx, camera.combined, camera.position)
         sky.render(camera, time)
         mountains.render(camera)
@@ -1199,8 +1197,8 @@ class ColossusAwake(
         colossusRenderer.hazeMix = if (stage == Stage.TITLE || stage == Stage.ENDING) 1f else 0f
         colossusRenderer.baseMist = if (stage == Stage.TITLE) BASE_MIST else 0f
         colossusRenderer.alpha = if (stage == Stage.ENDING) endingFade(0f) else 1f
-        if (bigColossus) colossusRenderer.render(camera, time, 0f, 0f, colossusShadow)
-        else colossusRenderer.render(camera, time, PuzzleWorld.HUB_X, PuzzleWorld.SANCT_Z, null)
+        if (bigColossus) colossusRenderer.render(camera, time, 0f, 0f)
+        else colossusRenderer.render(camera, time, PuzzleWorld.HUB_X, PuzzleWorld.SANCT_Z)
         if (stage == Stage.ENDING) {
             renderHorde()
             colossusRenderer.alpha = 1f
@@ -1831,7 +1829,6 @@ class ColossusAwake(
         mountains.dispose()
         particles.dispose()
         colossusRenderer.dispose()
-        colossusShadow.dispose()
         shapes.dispose()
         batch.dispose()
         ui.dispose()
