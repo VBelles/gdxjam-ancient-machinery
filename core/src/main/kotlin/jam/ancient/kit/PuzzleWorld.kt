@@ -2,7 +2,6 @@ package jam.ancient.kit
 
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Vector3
-import jam.ancient.world.IntroSanctuary
 import jam.ancient.world.Terrain
 import kotlin.math.PI
 import kotlin.math.abs
@@ -1152,12 +1151,12 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
         const val SWORD_BASE_Y = 1.06f
         const val CRADLE_CORE_Y = 2.32f
         const val ALTAR_DAIS_Y = 1.10f
-        const val SANCT_Z = IntroSanctuary.SANCTUARY_Z
-        val HUB_X: Float = IntroSanctuary.HUB_X
-        val EAST_X: Float = IntroSanctuary.EAST_X
-        val WEST_X: Float = IntroSanctuary.WEST_X
-        const val NORTH_Z = IntroSanctuary.NORTH_Z
-        val NORTH_X: Float = IntroSanctuary.NORTH_X
+        const val SANCT_Z = 92f
+        val HUB_X: Float = Terrain.valleyCenterX(SANCT_Z) + 6f
+        val EAST_X: Float = HUB_X + 60f
+        val WEST_X: Float = HUB_X - 60f
+        const val NORTH_Z = SANCT_Z - 58f
+        val NORTH_X: Float = HUB_X
 
         private fun distToSegment(px: Float, pz: Float, x0: Float, z0: Float, x1: Float, z1: Float): Float {
             val dx = x1 - x0

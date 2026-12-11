@@ -32,7 +32,7 @@ object Terrain {
         return walls + swell + dunes
     }
 
-    // Natural leveled desert basins for the 4 sanctuary precincts (matching IntroSanctuary coordinates).
+    // Natural leveled desert basins for the 4 sanctuary precincts (matching PuzzleWorld coordinates).
     private val hubX = valleyCenterX(92f) + 6f
     private val hubZ = 92f
     private val eastX = hubX + 60f

@@ -2,7 +2,7 @@ package jam.ancient.web
 
 import com.github.xpenatan.gdx.teavm.backends.web.WebApplication
 import com.github.xpenatan.gdx.teavm.backends.web.WebApplicationConfiguration
-import jam.ancient.AncientMachinery
+import jam.ancient.kit.KitGameApp
 import org.teavm.jso.JSBody
 
 fun main() {
@@ -15,7 +15,7 @@ fun main() {
         // scale the WebGL backing buffer by devicePixelRatio so mobile renders at native resolution.
         usePhysicalPixels = mobile
     }
-    WebApplication(AncientMachinery(touchControlsEnabled = mobile), config)
+    WebApplication(KitGameApp(), config)
 }
 
 /**

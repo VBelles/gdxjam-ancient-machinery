@@ -24,7 +24,6 @@ import com.badlogic.gdx.utils.ScreenUtils
 import jam.ancient.colossus.Colossus
 import jam.ancient.render.Atmosphere
 import jam.ancient.render.AtmosphereParticlesRenderer
-import jam.ancient.render.GroundDetailRenderer
 import jam.ancient.render.ColossusRenderer
 import jam.ancient.render.SkyRenderer
 import jam.ancient.render.ShadowMapper
@@ -87,7 +86,6 @@ class KitGameApp(
     private val colossusHome = Vector3(Terrain.ARENA_X, 0f, Terrain.ARENA_Z - Terrain.COLOSSUS_DIST * 0.5f)
     private var arriveBurst = false
     private lateinit var bloom: KitBloom
-    private lateinit var details: GroundDetailRenderer
     private lateinit var decorSmall: DecorField
     private lateinit var ground: InfiniteGround
     private lateinit var sky: SkyRenderer
@@ -153,7 +151,6 @@ class KitGameApp(
         fx = FightFx()
         ground = InfiniteGround()
         bloom = KitBloom()
-        details = GroundDetailRenderer(displayOutput = true, cacti = false)
         sky = SkyRenderer(displayOutput = true)
         mountains = DistantMountains()
         particles = AtmosphereParticlesRenderer().also { it.mistAlpha = 0.4f }
@@ -213,8 +210,8 @@ class KitGameApp(
         world.rebuild(kit.stoneNodes)
 
         uiCam = OrthographicCamera()
-        shapeShader = shader(KitSceneApp.UI_SHAPE_VERT, KitSceneApp.UI_SHAPE_FRAG)
-        batchShader = shader(KitSceneApp.UI_BATCH_VERT, KitSceneApp.UI_BATCH_FRAG)
+        shapeShader = shader(UI_SHAPE_VERT, UI_SHAPE_FRAG)
+        batchShader = shader(UI_BATCH_VERT, UI_BATCH_FRAG)
         shapes = ShapeRenderer(512, shapeShader)
         batch = SpriteBatch(256, batchShader)
         font = BitmapFont().apply { data.setScale(0.92f) }
@@ -1101,7 +1098,6 @@ class KitGameApp(
         fx.dispose()
         ground.dispose()
         bloom.dispose()
-        details.dispose()
         sky.dispose()
         mountains.dispose()
         particles.dispose()
@@ -1131,5 +1127,45 @@ class KitGameApp(
         const val FIGHT_DIST = 12f
         const val CORE_HEIGHT = 44f
         const val ARENA_LIMIT = 150f
+
+        private const val UI_SHAPE_VERT = """
+in vec4 a_position;
+in vec4 a_color;
+uniform mat4 u_projModelView;
+out vec4 v_color;
+void main() {
+    v_color = a_color;
+    gl_Position = u_projModelView * a_position;
+}
+"""
+        private const val UI_SHAPE_FRAG = """
+in vec4 v_color;
+out vec4 fragColor;
+void main() {
+    fragColor = v_color;
+}
+"""
+        private const val UI_BATCH_VERT = """
+in vec4 a_position;
+in vec4 a_color;
+in vec2 a_texCoord0;
+uniform mat4 u_projTrans;
+out vec4 v_color;
+out vec2 v_texCoords;
+void main() {
+    v_color = a_color;
+    v_texCoords = a_texCoord0;
+    gl_Position = u_projTrans * a_position;
+}
+"""
+        private const val UI_BATCH_FRAG = """
+in vec4 v_color;
+in vec2 v_texCoords;
+uniform sampler2D u_texture;
+out vec4 fragColor;
+void main() {
+    fragColor = v_color * texture(u_texture, v_texCoords);
+}
+"""
     }
 }
