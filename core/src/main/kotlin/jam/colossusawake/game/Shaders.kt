@@ -242,7 +242,7 @@ class RenderContext(val giantShadow: ColossusShadow) : Disposable {
             tmpColArr[i * 3 + 1] = pl.colorLinear.y
             tmpColArr[i * 3 + 2] = pl.colorLinear.z
             tmpParamsArr[i * 2] = pl.intensity
-            tmpParamsArr[i * 2 + 1] = pl.distance
+            tmpParamsArr[i * 2 + 1] = pl.distance * pl.distance
         }
         if (count > 0) {
             s.setUniform3fv("u_pointPos", tmpPosArr, 0, count * 3)
@@ -408,7 +408,7 @@ uniform vec2 u_shadowWorldTexel;
 uniform int u_pointLightCount;
 uniform vec3 u_pointPos[4];
 uniform vec3 u_pointColor[4];
-uniform vec2 u_pointParams[4]; // x = intensity, y = cutoff distance
+uniform vec2 u_pointParams[4]; // x = intensity, y = squared cutoff distance
 
 const float PI = 3.14159265359;
 const float RECIPROCAL_PI = 0.31830988618;
@@ -508,14 +508,13 @@ vec3 evalThreeStandardLighting(
     for (int i = 0; i < 4; i++) {
         if (i >= u_pointLightCount) break;
         vec3 toLight = u_pointPos[i] - worldPos;
-        float dist = length(toLight);
-        float cutoff = u_pointParams[i].y;
-        if (dist < cutoff && u_pointParams[i].x > 0.001) {
-            vec3 L = toLight / max(dist, 0.0001);
-            float dRatio = dist / cutoff;
-            float dRatio2 = dRatio * dRatio;
+        float dist2 = dot(toLight, toLight);
+        float cutoff2 = u_pointParams[i].y;
+        if (dist2 < cutoff2) {
+            vec3 L = toLight * inversesqrt(max(dist2, 1e-8));
+            float dRatio2 = dist2 / cutoff2;
             float smoothWin = clamp(1.0 - dRatio2 * dRatio2, 0.0, 1.0);
-            float atten = (smoothWin * smoothWin) / max(dist * dist, 0.01);
+            float atten = (smoothWin * smoothWin) / max(dist2, 0.01);
             direct += evalDirectGGX(N, V, L, diffuseColor, F0, alpha2, u_pointColor[i] * u_pointParams[i].x * atten);
         }
     }

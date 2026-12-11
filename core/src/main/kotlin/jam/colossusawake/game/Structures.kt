@@ -2322,7 +2322,7 @@ class Structures : Disposable {
         }
     }
 
-    fun prepareDrawLists(root: SceneNode, ctx: RenderContext) {
+    fun prepareDrawLists(root: SceneNode, ctx: RenderContext, camera: Camera? = null) {
         for (group in activeGroups) group.clear()
         activeGroups.clear()
         stoneDrawList.clear()
@@ -2333,6 +2333,12 @@ class Structures : Disposable {
         ctx.activePointLights.clear()
         lightCandidates.clear()
         collectNodes(root, ctx, null)
+        if (camera != null) {
+            for (i in lightCandidates.indices.reversed()) {
+                val light = lightCandidates[i]
+                if (!camera.frustum.sphereInFrustum(light.position, light.distance)) lightCandidates.removeAt(i)
+            }
+        }
         if (lightCandidates.size > RenderContext.MAX_POINT_LIGHTS) {
             val c = ctx.cullCenter
             lightCandidates.sortBy { it.position.dst2(c) / (it.distance * it.distance) }

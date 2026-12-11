@@ -103,7 +103,6 @@ class RogueCharacter : Disposable {
 
     private val arcaneMat: StandardMaterial
     private val cloakMat: StandardMaterial
-    private val coreLight: LightNode
 
     // Simulations & VFX
     private val cape: CapeSimulation
@@ -212,9 +211,6 @@ class RogueCharacter : Disposable {
         val mantleMesh = track(createDrapedMantleMesh())
         torso.add(StandardNode(mantleMesh, cloakMat, castShadow = true))
         torso.add(StandardNode(mantleMesh, cloakDarkMat, castShadow = false).apply { position.set(0f, -0.006f, 0f); scale.set(0.955f, 0.99f, 0.955f) })
-
-        coreLight = LightNode(Colors.hexToLinear(0x36efff), 0.48f, 2.2f).apply { position.set(0f, 0.14f, 0.28f) }
-        torso.add(coreLight)
 
         // --- HEAD & OPEN HOOD ---
         torso.add(head)
@@ -768,7 +764,6 @@ class RogueCharacter : Disposable {
         // Arcane joint motes pulse & spin
         val pulse = 1.55f + sin(t * 3.4f) * 0.30f
         arcaneMat.emissiveIntensity = pulse
-        coreLight.intensity = 0.45f + sin(t * 3.4f) * 0.12f
         for (i in 0 until arcaneSpinners.size) {
             val sp = arcaneSpinners[i]
             sp.node.rotY = t * sp.speed + sp.phase

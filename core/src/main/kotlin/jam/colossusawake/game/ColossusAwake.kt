@@ -1143,7 +1143,7 @@ class ColossusAwake(
         Gdx.gl.glDepthMask(true)
         tmpShadowCenter.set(rogue.root.position)
         renderCtx.updateShadowCenter(tmpShadowCenter, sunOffset, halfExtent = 28.0f)
-        structures.prepareDrawLists(sceneRoot, renderCtx)
+        structures.prepareDrawLists(sceneRoot, renderCtx, camera)
         rebuildCollisions()
 
         renderCtx.beginShadowPass()
