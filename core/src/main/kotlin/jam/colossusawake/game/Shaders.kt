@@ -595,8 +595,11 @@ void main() {
 }
 """
 
+    const val STONE_BATCH_SIZE = 5
+    const val STONE_STRIDE = 4 + PolyhedronBuilder.MAX_SHADER_PLANES
     const val STONE_VERTEX = """
-in vec3 a_position;
+in vec4 a_position;
+flat out int v_stone;
 in vec3 a_normal;
 
 uniform mat4 u_projView;
@@ -607,10 +610,12 @@ out vec3 v_localPos;
 out vec3 v_worldNormal;
 
 void main() {
-    mat4 model = u_models[gl_InstanceID];
-    vec4 wp = model * vec4(a_position, 1.0);
+    // Instanced copies share one material. Combined meshes encode the slot in w.
+    v_stone = int(a_position.w) - 1;
+    mat4 model = u_models[gl_InstanceID + v_stone];
+    vec4 wp = model * vec4(a_position.xyz, 1.0);
     v_worldPos = wp.xyz;
-    v_localPos = a_position;
+    v_localPos = a_position.xyz;
     v_worldNormal = normalize(mat3(model) * a_normal);
     gl_Position = u_projView * wp;
 }
@@ -623,18 +628,11 @@ in vec3 v_worldNormal;
 
 out vec4 fragColor;
 
-uniform vec3 u_baseColor;
-uniform float u_roughness;
-uniform float u_metalness;
+flat in int v_stone;
+uniform vec4 u_stones[${STONE_BATCH_SIZE * STONE_STRIDE}];
 uniform float u_gradStrength;
 uniform float u_noiseStrength;
 uniform float u_edgeStrength;
-uniform vec4 u_planes[28];
-uniform int u_planeCount;
-uniform float u_minY;
-uniform float u_maxY;
-uniform float u_hasJoint;
-uniform vec4 u_jointPlane;
 
 $GLSL_THREE_PBR_COMMON
 
@@ -678,9 +676,13 @@ float fbm3D(vec3 p) {
 
 void main() {
     vec3 N = normalize(v_worldNormal);
-    vec3 diffuseCol = u_baseColor;
+    int slot = v_stone * $STONE_STRIDE;
+    vec4 surface = u_stones[slot];
+    vec4 bounds = u_stones[slot + 1];
+    vec4 joint = u_stones[slot + 2];
+    vec3 diffuseCol = surface.rgb;
 
-    float hNorm = clamp((v_localPos.y - u_minY) / max(u_maxY - u_minY, 0.001), 0.0, 1.0);
+    float hNorm = clamp((v_localPos.y - bounds.x) / max(bounds.y - bounds.x, 0.001), 0.0, 1.0);
 
     // 1. Vertical gradient, joint AO, and top sand dust
     vec3 baseCol = diffuseCol;
@@ -692,8 +694,8 @@ void main() {
     vec3 dustCol = vec3(0.92, 0.84, 0.68);
     gradCol = mix(gradCol, dustCol, upFactor * 0.28);
 
-    if (u_hasJoint > 0.5) {
-        float jDist = abs(dot(u_jointPlane.xyz, v_localPos) - u_jointPlane.w);
+    if (u_stones[slot + 3].x > 0.5) {
+        float jDist = abs(dot(joint.xyz, v_localPos) - joint.w);
         float jAO = 1.0 - (1.0 - smoothstep(0.0, 0.14, jDist)) * 0.34;
         gradCol *= jAO;
     }
@@ -709,8 +711,8 @@ void main() {
     float d1 = 999.0;
     float d2 = 999.0;
     for (int i = 0; i < 28; i++) {
-        if (i >= u_planeCount) break;
-        float dist = abs(u_planes[i].w - dot(u_planes[i].xyz, v_localPos));
+        if (i >= int(bounds.w)) break;
+        float dist = abs(u_stones[slot + 4 + i].w - dot(u_stones[slot + 4 + i].xyz, v_localPos));
         if (dist < d1) {
             d2 = d1;
             d1 = dist;
@@ -722,7 +724,7 @@ void main() {
     vec3 edgeHighlight = diffuseCol * 1.24 + vec3(0.05, 0.04, 0.02);
     diffuseCol = mix(diffuseCol, edgeHighlight, edgeMask * 0.52 * u_edgeStrength);
 
-    vec3 lit = evalThreeStandardLighting(v_worldPos, N, diffuseCol, u_roughness, u_metalness, vec3(0.0), 1.0);
+    vec3 lit = evalThreeStandardLighting(v_worldPos, N, diffuseCol, surface.w, bounds.z, vec3(0.0), 1.0);
     lit = applyFogExp2(lit, v_worldPos);
     lit = ACESFilmicToneMapping(lit);
     fragColor = vec4(linearToSRGB(lit), 1.0);

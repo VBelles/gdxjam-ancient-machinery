@@ -2327,71 +2327,102 @@ class Structures : Disposable {
         }
     }
 
-    private fun bindStone(s: ShaderProgram, n: StoneNode) {
-        s.setUniformf("u_baseColor", n.baseColorLinear)
-        s.setUniformf("u_roughness", n.roughness)
-        s.setUniformf("u_metalness", n.metalness)
-        s.setUniform4fv("u_planes", n.planeData, 0, PolyhedronBuilder.MAX_SHADER_PLANES * 4)
-        s.setUniformi("u_planeCount", n.planeCount)
-        s.setUniformf("u_minY", n.geo.minY)
-        s.setUniformf("u_maxY", n.geo.maxY)
-        val jp = n.geo.jointPlane
-        if (jp != null) {
-            s.setUniformf("u_hasJoint", 1f)
-            s.setUniformf("u_jointPlane", jp.n.x, jp.n.y, jp.n.z, jp.d)
-        } else {
-            s.setUniformf("u_hasJoint", 0f)
-            s.setUniformf("u_jointPlane", 0f, 1f, 0f, 999f)
+    private val stoneData = FloatArray(Shaders.STONE_BATCH_SIZE * Shaders.STONE_STRIDE * 4)
+    private val stoneColorMeshes = ArrayList<CombinedMesh>()
+
+    // Four vec4s per surface (colour/roughness, bounds/metalness/plane count,
+    // joint plane, joint flag), followed by the carving planes. See STONE_FRAGMENT.
+    private fun writeStone(n: StoneNode, slot: Int) {
+        val i = slot * Shaders.STONE_STRIDE * 4
+        stoneData[i] = n.baseColorLinear.x
+        stoneData[i + 1] = n.baseColorLinear.y
+        stoneData[i + 2] = n.baseColorLinear.z
+        stoneData[i + 3] = n.roughness
+        stoneData[i + 4] = n.geo.minY
+        stoneData[i + 5] = n.geo.maxY
+        stoneData[i + 6] = n.metalness
+        stoneData[i + 7] = n.planeCount.toFloat()
+        val joint = n.geo.jointPlane
+        stoneData[i + 12] = if (joint == null) 0f else 1f
+        if (joint != null) {
+            stoneData[i + 8] = joint.n.x
+            stoneData[i + 9] = joint.n.y
+            stoneData[i + 10] = joint.n.z
+            stoneData[i + 11] = joint.d
         }
+        n.planeData.copyInto(stoneData, i + 16)
+    }
+
+    private fun bindStone(s: ShaderProgram, n: StoneNode) {
+        writeStone(n, 0)
+        s.setUniform4fv("u_stones[0]", stoneData, 0, Shaders.STONE_STRIDE * 4)
     }
 
     // The depth shader ignores stone colours and carving planes. Pack small groups of
     // stones together, leaving large groups on the instanced path.
     private val stoneShadows = ArrayList<CombinedMesh>()
-    private val casters = ArrayList<StoneNode>(Shaders.MODEL_BATCH_SIZE)
+    private val pendingStones = ArrayList<StoneNode>(Shaders.MODEL_BATCH_SIZE)
 
-    private fun flushCasters(s: ShaderProgram, index: Int) {
-        if (index == stoneShadows.size) stoneShadows.add(CombinedMesh())
-        val mesh = if (casters.size > 1) stoneShadows[index].get(casters) { it.geo.mesh } else null
+    private fun flushStones(s: ShaderProgram, index: Int, depth: Boolean) {
+        val cache = if (depth) stoneShadows else stoneColorMeshes
+        if (index == cache.size) cache.add(CombinedMesh())
+        val mesh = if (pendingStones.first().batch !== pendingStones.last().batch) {
+            cache[index].get(pendingStones) { it.geo.mesh }
+        } else null
         if (mesh != null) {
-            for (i in casters.indices) casters[i].worldMatrix.values.copyInto(models, i * 16)
-            s.setUniformMatrix4fv("u_models[0]", models, 0, casters.size * 16)
+            for (i in pendingStones.indices) {
+                pendingStones[i].worldMatrix.values.copyInto(models, i * 16)
+                if (!depth) writeStone(pendingStones[i], i)
+            }
+            if (!depth) s.setUniform4fv("u_stones[0]", stoneData, 0, pendingStones.size * Shaders.STONE_STRIDE * 4)
+            s.setUniformMatrix4fv("u_models[0]", models, 0, pendingStones.size * 16)
             mesh.render(s, GL20.GL_TRIANGLES)
         } else {
             // While the visible set changes, keep the original instanced draws.
             var start = 0
-            while (start < casters.size) {
-                val first = casters[start]
+            while (start < pendingStones.size) {
+                val first = pendingStones[start]
                 var end = start
-                while (end < casters.size && casters[end].batch === first.batch) {
-                    casters[end].worldMatrix.values.copyInto(models, (end - start) * 16)
+                while (end < pendingStones.size && pendingStones[end].batch === first.batch) {
+                    pendingStones[end].worldMatrix.values.copyInto(models, (end - start) * 16)
                     end++
                 }
+                if (!depth) bindStone(s, first)
                 drawModels(first.geo.mesh, s, end - start)
                 start = end
             }
         }
-        casters.clear()
+        pendingStones.clear()
     }
 
+    private val visibleStones = ArrayList<StoneNode>()
+
     private fun drawStones(camera: Camera, s: ShaderProgram, depth: Boolean, batchShadows: Boolean = false) {
+        val capacity = if (depth) Shaders.MODEL_BATCH_SIZE else Shaders.STONE_BATCH_SIZE
         var index = 0
         for (group in activeGroups) {
-            if (batchShadows && group.size <= 4) {
-                // Never split an instanced group between two buffers.
-                if (casters.size + group.size > Shaders.MODEL_BATCH_SIZE) flushCasters(s, index++)
-                for (n in group) {
-                    if (n.castShadow && n.worldBounds.inView(camera)) casters.add(n)
-                }
-                continue
-            }
-            var count = 0
-            val mesh = group[0].geo.mesh
+            visibleStones.clear()
             for (i in group.indices) {
                 val n = group[i]
                 if (depth && !n.castShadow || !n.worldBounds.inView(camera)) continue
-                if (count == 0 && !depth) bindStone(s, n)
-                n.worldMatrix.values.copyInto(models, count * 16)
+                visibleStones.add(n)
+            }
+            if (visibleStones.isEmpty()) continue
+
+            // Keep each instanced group intact and preserve colour draw order.
+            if ((!depth || batchShadows) && visibleStones.size <= 4) {
+                if (pendingStones.size + visibleStones.size > capacity) flushStones(s, index++, depth)
+                for (i in visibleStones.indices) pendingStones.add(visibleStones[i])
+                continue
+            }
+            if (!depth) {
+                if (pendingStones.isNotEmpty()) flushStones(s, index++, depth)
+                bindStone(s, visibleStones[0])
+            }
+            var count = 0
+            val mesh = group[0].geo.mesh
+            for (i in visibleStones.indices) {
+                visibleStones[i].worldMatrix.values.copyInto(models, count * 16)
                 if (++count == Shaders.MODEL_BATCH_SIZE) {
                     drawModels(mesh, s, count)
                     count = 0
@@ -2399,7 +2430,7 @@ class Structures : Disposable {
             }
             if (count > 0) drawModels(mesh, s, count)
         }
-        if (casters.isNotEmpty()) flushCasters(s, index)
+        if (pendingStones.isNotEmpty()) flushStones(s, index, depth)
     }
 
     private fun drawModels(mesh: Mesh, s: ShaderProgram, count: Int) {
@@ -2635,6 +2666,7 @@ class Structures : Disposable {
     }
 
     override fun dispose() {
+        for (mesh in stoneColorMeshes) mesh.dispose()
         for (mesh in stoneShadows) mesh.dispose()
         for (mesh in combinedColor.values) mesh.dispose()
         for (mesh in combinedDepth.values) mesh.dispose()
