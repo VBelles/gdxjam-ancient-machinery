@@ -74,7 +74,7 @@ class RogueCharacter : Disposable {
 
     private class DetachedLeg(val hip: SceneNode, val knee: SceneNode)
 
-    private class ArcaneSpinner(val node: SceneNode, val speed: Float, val phase: Float)
+    private class ArcaneSpinner(val node: SceneNode, val speed: Float, val phase: Float, val radius: Float)
 
     private class BodyCollider(val node: SceneNode, val radius: Float, val worldPos: Vector3 = Vector3())
 
@@ -160,9 +160,14 @@ class RogueCharacter : Disposable {
     init {
         val cloakMat = StandardMaterial(Colors.hexToLinear(0x9e2124), roughness = 0.84f, metalness = 0.03f, doubleSided = true)
         this.cloakMat = cloakMat
-        val cloakDarkMat = StandardMaterial(Colors.hexToLinear(0x521013), roughness = 0.92f, metalness = 0.02f, doubleSided = true)
-        val stoneDarkMat = StandardMaterial(Colors.hexToLinear(0x332d2b), roughness = 0.78f, metalness = 0.14f)
-        val stoneCarvedMat = StandardMaterial(Colors.hexToLinear(0x8a7964), roughness = 0.84f, metalness = 0.08f)
+        // Use the ruins' cut planes with the rig's shared materials and shadow batches.
+        fun carved(w: Float, h: Float, d: Float, corner: Float, bevel: Float, taper: Float = 0f): Mesh =
+            track(PolyhedronBuilder.createCarvedBlockGeo(
+                w = w, h = h, d = d, taperX = taper, bevelV = corner, bevelTop = bevel, bevelBot = bevel,
+            )).mesh
+
+        val stoneDarkMat = StandardMaterial(Colors.hexToLinear(0x423b36), roughness = 0.78f, metalness = 0.14f)
+        val stoneCarvedMat = StandardMaterial(Colors.hexToLinear(0xa39278), roughness = 0.84f, metalness = 0.08f)
         val bronzeMat = StandardMaterial(Colors.hexToLinear(0x6b5139), roughness = 0.56f, metalness = 0.38f)
         val goldMat = StandardMaterial(Colors.hexToLinear(0xd4a44a), roughness = 0.40f, metalness = 0.52f)
         arcaneMat = StandardMaterial(
@@ -172,7 +177,6 @@ class RogueCharacter : Disposable {
             roughness = 0.2f,
             metalness = 0.1f,
         )
-        val voidFaceMat = BasicMaterial(Colors.hexToLinear(0x050304))
         val eyesMat = BasicMaterial(Colors.hexToLinear(0xffd75e))
 
         fun addArcaneMote(parent: SceneNode, pos: Vector3, orbRadius: Float = 0.026f, speed: Float = 2.0f) {
@@ -180,7 +184,7 @@ class RogueCharacter : Disposable {
             parent.add(jGrp)
             val orb = StandardNode(track(PolyhedronBuilder.createOctahedronMesh(orbRadius)), arcaneMat, castShadow = false)
             jGrp.add(orb)
-            arcaneSpinners.add(ArcaneSpinner(orb, speed, MathUtils.random(0f, MathUtils.PI2)))
+            arcaneSpinners.add(ArcaneSpinner(orb, speed, MathUtils.random(0f, MathUtils.PI2), orbRadius))
         }
 
         // --- PELVIS ---
@@ -190,9 +194,9 @@ class RogueCharacter : Disposable {
         val beltMesh = track(PolyhedronBuilder.createCylinderMesh(0.198f, 0.198f, 0.042f, 8))
         pelvis.add(StandardNode(beltMesh, bronzeMat, castShadow = true).apply { position.set(0f, 0.035f, 0f); scale.set(1.08f, 1f, 0.86f) })
 
-        val flapFrontMesh = track(PolyhedronBuilder.createBoxMesh(0.18f, 0.25f, 0.032f))
+        val flapFrontMesh = carved(0.18f, 0.25f, 0.036f, 0.009f, 0.008f, 0.075f)
         pelvis.add(StandardNode(flapFrontMesh, stoneDarkMat, castShadow = true).apply { position.set(0f, -0.18f, 0.165f); rotX = -0.09f })
-        val flapTrimMesh = track(PolyhedronBuilder.createBoxMesh(0.185f, 0.028f, 0.036f))
+        val flapTrimMesh = carved(0.173f, 0.021f, 0.04f, 0.009f, 0.004f)
         pelvis.add(StandardNode(flapTrimMesh, goldMat, castShadow = true).apply { position.set(0f, -0.29f, 0.175f); rotX = -0.09f })
         val flapBackMesh = track(PolyhedronBuilder.createBoxMesh(0.21f, 0.26f, 0.032f))
         pelvis.add(StandardNode(flapBackMesh, stoneDarkMat, castShadow = true).apply { position.set(0f, -0.18f, -0.165f); rotX = 0.10f })
@@ -208,23 +212,20 @@ class RogueCharacter : Disposable {
         val chestGemMesh = track(PolyhedronBuilder.createOctahedronMesh(0.026f))
         torso.add(StandardNode(chestGemMesh, arcaneMat, castShadow = false).apply { position.set(0f, 0.13f, 0.178f); scale.set(0.8f, 1.35f, 0.6f) })
 
-        val mantleMesh = track(createDrapedMantleMesh())
-        torso.add(StandardNode(mantleMesh, cloakMat, castShadow = true))
-        torso.add(StandardNode(mantleMesh, cloakDarkMat, castShadow = false).apply { position.set(0f, -0.006f, 0f); scale.set(0.955f, 0.99f, 0.955f) })
+        buildMantle(bronzeMat)
 
         // --- HEAD & OPEN HOOD ---
         torso.add(head)
-        val voidFaceMesh = track(PolyhedronBuilder.createIcosahedronMesh(0.145f, 1))
-        head.add(BasicNode(voidFaceMesh, voidFaceMat).apply { position.set(0f, 0.05f, 0.02f); scale.set(0.94f, 1.08f, 0.98f) })
-
         head.add(eyesGrp)
         val eyeMesh = track(PolyhedronBuilder.createBoxMesh(0.052f, 0.016f, 0.014f))
         eyesGrp.add(BasicNode(eyeMesh, eyesMat).apply { position.set(-0.050f, 0f, 0f); rotY = -0.18f; rotZ = -0.20f })
         eyesGrp.add(BasicNode(eyeMesh, eyesMat).apply { position.set(0.050f, 0f, 0f); rotY = 0.18f; rotZ = 0.20f })
 
-        val hoodMesh = track(createOpenHoodMesh())
-        head.add(StandardNode(hoodMesh, cloakMat, castShadow = true).apply { position.set(0f, 0.03f, 0f) })
-        head.add(StandardNode(hoodMesh, cloakDarkMat, castShadow = false).apply { position.set(0f, 0.025f, 0.006f); scale.set(0.91f, 0.91f, 0.91f) })
+        buildHood(bronzeMat)
+        head.add(StandardNode(track(PolyhedronBuilder.createOctahedronMesh(0.032f)), goldMat).apply {
+            position.set(0f, -0.126f, 0.266f)
+            scale.set(0.85f, 1.24f, 0.48f)
+        })
 
         head.add(hoodAnchor)
         val hoodTailContainer = SceneNode()
@@ -241,11 +242,12 @@ class RogueCharacter : Disposable {
         // --- DETACHED ARMS ---
         val armUpperLen = 0.37f
         val armLowerLen = 0.34f
-        val upperArmMesh = track(PolyhedronBuilder.createCylinderMesh(0.076f, 0.064f, 0.25f, 7))
-        val upperCuffMesh = track(PolyhedronBuilder.createCylinderMesh(0.070f, 0.070f, 0.032f, 7))
-        val lowerArmMesh = track(PolyhedronBuilder.createCylinderMesh(0.066f, 0.080f, 0.24f, 7))
-        val lowerCuffMesh = track(PolyhedronBuilder.createCylinderMesh(0.084f, 0.084f, 0.032f, 7))
-        val bridgeOrbMesh = track(PolyhedronBuilder.createOctahedronMesh(0.022f))
+        val upperArmMesh = carved(0.134f, 0.25f, 0.134f, 0.036f, 0.016f, 0.10f)
+        val upperCuffMesh = track(PolyhedronBuilder.createCylinderMesh(0.076f, 0.076f, 0.032f, 8))
+        val lowerArmMesh = carved(0.148f, 0.24f, 0.142f, 0.038f, 0.018f, -0.12f)
+        val lowerCuffMesh = carved(0.172f, 0.029f, 0.166f, 0.041f, 0.005f)
+        val wristRadius = 0.026f
+        val bridgeOrbMesh = track(PolyhedronBuilder.createOctahedronMesh(wristRadius))
 
         fun createDetachedArm(side: Float): DetachedArm {
             val shoulder = SceneNode().apply { position.set(side * 0.30f, 0.42f, 0f) }
@@ -255,7 +257,7 @@ class RogueCharacter : Disposable {
 
             val elbow = SceneNode().apply { position.set(0f, -armUpperLen, 0f) }
             shoulder.add(elbow)
-            addArcaneMote(elbow, Vector3(0f, 0.01f, 0f), 0.024f, -side * 2.2f)
+            addArcaneMote(elbow, Vector3(0f, 0.01f, 0f), 0.030f, -side * 2.2f)
 
             elbow.add(StandardNode(lowerArmMesh, stoneCarvedMat, castShadow = true).apply { position.set(0f, -0.185f, 0f) })
             elbow.add(StandardNode(lowerCuffMesh, bronzeMat, castShadow = true).apply { position.set(0f, -0.28f, 0f) })
@@ -267,7 +269,7 @@ class RogueCharacter : Disposable {
             worldEffectsRoot.add(bridgeGrp)
             val bridgeOrb = StandardNode(bridgeOrbMesh, arcaneMat, castShadow = false)
             bridgeGrp.add(bridgeOrb)
-            arcaneSpinners.add(ArcaneSpinner(bridgeOrb, side * 2.8f, side))
+            arcaneSpinners.add(ArcaneSpinner(bridgeOrb, side * 2.8f, side, wristRadius))
 
             return DetachedArm(side, shoulder, elbow, wristEnd, bridgeGrp, armUpperLen, armLowerLen)
         }
@@ -288,8 +290,8 @@ class RogueCharacter : Disposable {
         weapon.add(swordModel)
         relic = RelicSword.build(swordModel, ::track, ::track)
 
-        val handBaseMesh = track(PolyhedronBuilder.createBoxMesh(0.098f, 0.102f, 0.108f))
-        val handPlateMesh = track(PolyhedronBuilder.createBoxMesh(0.108f, 0.046f, 0.112f))
+        val handBaseMesh = carved(0.10f, 0.104f, 0.112f, 0.021f, 0.013f)
+        val handPlateMesh = carved(0.112f, 0.05f, 0.118f, 0.022f, 0.009f)
         fun addGauntlet(parent: SceneNode, yPos: Float): SceneNode {
             val hGrp = SceneNode().apply { position.set(0f, yPos, 0f) }
             parent.add(hGrp)
@@ -309,12 +311,12 @@ class RogueCharacter : Disposable {
         weapon.add(weaponTip)
 
         // --- DETACHED LEGS ---
-        val thighMesh = track(PolyhedronBuilder.createCylinderMesh(0.102f, 0.082f, 0.30f, 7))
-        val shinMesh = track(PolyhedronBuilder.createCylinderMesh(0.080f, 0.096f, 0.27f, 7))
-        val greaveMesh = track(PolyhedronBuilder.createBoxMesh(0.082f, 0.21f, 0.065f))
+        val thighMesh = carved(0.176f, 0.30f, 0.166f, 0.044f, 0.017f, 0.10f)
+        val shinMesh = carved(0.166f, 0.27f, 0.16f, 0.042f, 0.015f, -0.06f)
+        val greaveMesh = carved(0.116f, 0.218f, 0.074f, 0.022f, 0.016f, 0.14f)
         val ankleCuffMesh = track(PolyhedronBuilder.createCylinderMesh(0.098f, 0.098f, 0.032f, 7))
-        val bootMesh = track(PolyhedronBuilder.createBoxMesh(0.145f, 0.082f, 0.255f))
-        val toeMesh = track(PolyhedronBuilder.createBoxMesh(0.125f, 0.032f, 0.13f))
+        val bootMesh = carved(0.15f, 0.088f, 0.255f, 0.028f, 0.014f)
+        val toeMesh = carved(0.135f, 0.042f, 0.133f, 0.025f, 0.011f)
 
         fun createDetachedLeg(side: Float): DetachedLeg {
             val hip = SceneNode().apply { position.set(side * 0.155f, -0.05f, 0f) }
@@ -323,12 +325,12 @@ class RogueCharacter : Disposable {
 
             val knee = SceneNode().apply { position.set(0f, -0.44f, 0f) }
             hip.add(knee)
-            addArcaneMote(knee, Vector3(0f, 0.015f, 0f), 0.025f, -side * 2.1f)
+            addArcaneMote(knee, Vector3(0f, 0.015f, 0f), 0.032f, -side * 2.1f)
 
             knee.add(StandardNode(shinMesh, stoneDarkMat, castShadow = true).apply { position.set(0f, -0.195f, 0f) })
             knee.add(StandardNode(greaveMesh, stoneCarvedMat, castShadow = true).apply { position.set(0f, -0.19f, 0.072f) })
             knee.add(StandardNode(ankleCuffMesh, bronzeMat, castShadow = true).apply { position.set(0f, -0.31f, 0f) })
-            addArcaneMote(knee, Vector3(0f, -0.365f, 0.01f), 0.019f, side * 2.6f)
+            addArcaneMote(knee, Vector3(0f, -0.349f, 0.01f), 0.023f, side * 2.6f)
 
             knee.add(StandardNode(bootMesh, stoneDarkMat, castShadow = true).apply { position.set(0f, -0.419f, 0.042f) })
             knee.add(StandardNode(toeMesh, stoneCarvedMat, castShadow = true).apply { position.set(0f, -0.388f, 0.095f) })
@@ -366,7 +368,7 @@ class RogueCharacter : Disposable {
         addCollider(rightLeg.knee, 0f, -0.21f, 0f, 0.13f)
 
         root.updateWorldMatrices(null)
-        cape = CapeSimulation()
+        cape = CapeSimulation(StandardMaterial(goldMat.colorLinear, roughness = 0.65f, doubleSided = true))
         dragDust = SwordDragDust(40)
         swordTrail = SwordTrailRibbon(48)
         swordArc = SwordTrailRibbon(48, vertical = true)
@@ -762,7 +764,7 @@ class RogueCharacter : Disposable {
         updateTwoHandedArmIK(ikSideHint)
 
         // Arcane joint motes pulse & spin
-        val pulse = 1.55f + sin(t * 3.4f) * 0.30f
+        val pulse = 2.15f + sin(t * 3.4f) * 0.45f
         arcaneMat.emissiveIntensity = pulse
         for (i in 0 until arcaneSpinners.size) {
             val sp = arcaneSpinners[i]
@@ -795,6 +797,19 @@ class RogueCharacter : Disposable {
         dragDust.update(dt, upperState == "run" || (m.moving && !m.airborne && !m.dodging), airFlow, armed)
         swordTrail.update(dt, trailEmitting)
         swordArc.update(dt, trailEmitting)
+    }
+
+    private val jointCenter = Vector3()
+
+    /** Called after scene traversal so wrist bridges and rig joints share the current pose. */
+    fun drawJointGlows(particles: SoftParticles, time: Float) {
+        if (!root.visible || !worldEffectsRoot.visible) return
+        for (joint in arcaneSpinners) {
+            joint.node.getWorldPosition(jointCenter)
+            val pulse = sin(time * 3.4f + joint.phase * 0.35f)
+            val radius = joint.radius * (4.15f + 0.28f * pulse)
+            particles.sprite(SoftParticles.GLOW_SPRITE, jointCenter, radius, 0x00baff, 0.51f + 0.07f * pulse, 0f)
+        }
     }
 
     private val CAPE_FRONT_MARGIN = 0.05f
@@ -894,7 +909,7 @@ class RogueCharacter : Disposable {
         arm.bridgeGrp.lookAtZ(ikGripWorld.x, ikGripWorld.y, ikGripWorld.z)
     }
 
-    private inner class CapeSimulation {
+    private inner class CapeSimulation(hemMaterial: StandardMaterial) {
         private val cols = capeAnchors.size
         private val rows = 12
         private val segY = 1.4f / (rows - 1)
@@ -910,6 +925,10 @@ class RogueCharacter : Disposable {
         private val triIndices = ArrayList<Int>()
         private val mesh: Mesh
         private val vertBuf: FloatArray
+
+        // A narrow binding extends both tails directly from their simulated bottom edge.
+        private val hem = track(Mesh(false, cols * 2, (cols - 3) * 6, VertexAttribute.Position(), VertexAttribute.Normal()))
+        private val hemData = FloatArray(cols * 2 * 6)
 
         private val tmpDiff = Vector3()
         private val tmpWind = Vector3()
@@ -996,6 +1015,14 @@ class RogueCharacter : Disposable {
                 ),
             )
             mesh.setIndices(idxArr)
+            val binding = ShortArray((cols - 3) * 6)
+            var k = 0
+            for (c in 0 until cols - 1) {
+                if (c == midCol - 1 || c == midCol) continue
+                for (offset in intArrayOf(0, 1, 2, 2, 1, 3)) binding[k++] = (2 * c + offset).toShort()
+            }
+            hem.setIndices(binding)
+            worldEffectsRoot.add(StandardNode(hem, hemMaterial, localBounds = null))
             updateMeshGeometry()
             worldEffectsRoot.add(StandardNode(mesh, cloakMat, castShadow = true, localBounds = null))
         }
@@ -1223,6 +1250,12 @@ class RogueCharacter : Disposable {
             }
         }
 
+        private fun Vector3.toFloats(buffer: FloatArray, index: Int) {
+            buffer[index] = x
+            buffer[index + 1] = y
+            buffer[index + 2] = z
+        }
+
         private fun updateMeshGeometry() {
             for (i in 0 until normals.size) normals[i].set(0f, 0f, 0f)
             var i = 0
@@ -1251,6 +1284,18 @@ class RogueCharacter : Disposable {
                 vertBuf[out++] = p.x; vertBuf[out++] = p.y; vertBuf[out++] = p.z
                 vertBuf[out++] = n.x; vertBuf[out++] = n.y; vertBuf[out++] = n.z
             }
+            for (c in 0 until cols) {
+                val idx = (rows - 1) * cols + c
+                val p = particles[idx].pos
+                val n = normals[idx]
+                tmpDiff.set(p).sub(particles[idx - cols].pos).nor().scl(0.018f)
+                val start = c * 12
+                p.toFloats(hemData, start)
+                n.toFloats(hemData, start + 3)
+                tmpDiff.add(p).toFloats(hemData, start + 6)
+                n.toFloats(hemData, start + 9)
+            }
+            hem.setVertices(hemData)
             mesh.setVertices(vertBuf)
         }
     }
@@ -1497,16 +1542,16 @@ class RogueCharacter : Disposable {
         }
     }
 
-    private fun createOpenHoodMesh(): Mesh {
+    private fun buildHood(trim: StandardMaterial) {
         val rings = arrayOf(
             arrayOf(
-                Vector3(0.00f, 0.24f, 0.25f), Vector3(0.16f, 0.19f, 0.21f),
-                Vector3(0.21f, 0.04f, 0.16f), Vector3(0.17f, -0.11f, 0.12f),
-                Vector3(0.00f, -0.14f, 0.08f), Vector3(-0.17f, -0.11f, 0.12f),
-                Vector3(-0.21f, 0.04f, 0.16f), Vector3(-0.16f, 0.19f, 0.21f),
+                Vector3(0f, 0.235f, 0.286f), Vector3(0.148f, 0.174f, 0.226f),
+                Vector3(0.192f, 0.036f, 0.187f), Vector3(0.167f, -0.101f, 0.195f),
+                Vector3(0f, -0.165f, 0.258f), Vector3(-0.167f, -0.101f, 0.195f),
+                Vector3(-0.192f, 0.036f, 0.187f), Vector3(-0.148f, 0.174f, 0.226f),
             ),
             arrayOf(
-                Vector3(0.00f, 0.29f, 0.05f), Vector3(0.19f, 0.23f, 0.02f),
+                Vector3(0.00f, 0.315f, 0.05f), Vector3(0.19f, 0.23f, 0.02f),
                 Vector3(0.24f, 0.06f, 0.00f), Vector3(0.19f, -0.11f, -0.02f),
                 Vector3(0.00f, -0.16f, -0.04f), Vector3(-0.19f, -0.11f, -0.02f),
                 Vector3(-0.24f, 0.06f, 0.00f), Vector3(-0.19f, 0.23f, 0.02f),
@@ -1542,7 +1587,77 @@ class RogueCharacter : Disposable {
             val next = (s + 1) % segs
             appendTri(verts, last[s], tip, last[next])
         }
-        return buildNonIndexed(verts)
+        // Turn the fabric back into the opening. The lining shares its exact seam.
+        val lip = fine.first()
+        fun inset(t: Float) = Array(segs) { i ->
+            val p = lip[i]
+            Vector3(p.x * (1f - t), MathUtils.lerp(p.y, 0.025f, t), p.z + 0.008f - t * 0.045f)
+        }
+        val seam = inset(0.15f)
+        fun band(out: ArrayList<Float>, outer: Array<Vector3>, inner: Array<Vector3>) {
+            for (i in outer.indices) {
+                val j = (i + 1) % segs
+                appendTri(out, outer[i], inner[i], outer[j])
+                appendTri(out, outer[j], inner[i], inner[j])
+            }
+        }
+        val piping = ArrayList<Float>()
+        val edge = inset(0.075f)
+        val lining = inset(0.108f)
+        band(verts, lip, edge)
+        band(piping, edge, lining)
+        band(verts, lining, seam)
+        head.add(StandardNode(track(buildNonIndexed(verts)), cloakMat, castShadow = true).apply { position.y = 0.03f })
+        head.add(StandardNode(track(buildNonIndexed(piping)), trim).apply { position.y = 0.03f })
+        head.add(BasicNode(track(hoodInterior(seam)), BasicMaterial(Vector3(1f, 1f, 1f),
+            doubleSided = true, texture = hoodShade())).apply { position.y = 0.03f })
+    }
+
+    // Recess the darkness behind the blinking eyes, following the folds instead of a head silhouette.
+    private fun hoodInterior(seam: Array<Vector3>): Mesh {
+        val n = seam.size
+        val verts = ArrayList<Float>()
+        fun point(i: Int, t: Float) {
+            val p = seam[i % n]
+            verts.add(p.x * (1f - t))
+            verts.add(MathUtils.lerp(p.y, 0.025f, t))
+            // Tuck the lower lining over the mantle as the head tilts.
+            val collar = (-p.y / 0.07f).coerceIn(0f, 1f)
+            verts.add(MathUtils.lerp(p.z, -0.025f, (2f - t) * t) + collar * t * (1f - t) * 0.34f)
+            verts.add(i.toFloat() / n)
+            verts.add(t)
+        }
+        for (i in seam.indices) {
+            point(i, 0f); point(i, 0.4f); point(i + 1, 0f)
+            point(i + 1, 0f); point(i, 0.4f); point(i + 1, 0.4f)
+            point(i, 0.4f); point(i, 1f); point(i + 1, 0.4f)
+        }
+        val count = verts.size / 5
+        return Mesh(true, count, count, VertexAttribute.Position(), VertexAttribute.TexCoords(0)).apply {
+            setVertices(verts.toFloatArray())
+            setIndices(ShortArray(count) { it.toShort() })
+        }
+    }
+
+    // Bake a soft, uneven shadow into the lining once. U wraps around the hood, V runs inward.
+    private fun hoodShade(): Texture {
+        val pm = Pixmap(128, 64, Pixmap.Format.RGBA8888)
+        for (x in 0 until pm.width) {
+            val angle = MathUtils.PI2 * x / pm.width
+            val falloff = 0.48f + 0.09f * cos(angle * 5f) + 0.04f * sin(angle * 11f)
+            for (y in 0 until pm.height) {
+                val t = (1f - y / (pm.height * falloff)).coerceAtLeast(0f)
+                val light = t * t * (0.75f - 0.25f * cos(angle))
+                pm.setColor(0.015f + 0.32f * light, 0.008f + 0.05f * light, 0.02f + 0.08f * light, 1f)
+                pm.drawPixel(x, y)
+            }
+        }
+        val texture = Texture(pm)
+        pm.dispose()
+        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+        texture.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.ClampToEdge)
+        ownedTextures.add(texture)
+        return texture
     }
 
     private fun interp4(p0: Vector3, p1: Vector3, p2: Vector3, p3: Vector3): Vector3 =
@@ -1580,7 +1695,7 @@ class RogueCharacter : Disposable {
         return out.toTypedArray()
     }
 
-    private fun createDrapedMantleMesh(): Mesh {
+    private fun buildMantle(trim: StandardMaterial) {
         data class RingSpec(
             val yBase: Float, val rx: Float, val rzFront: Float, val rzBack: Float,
             val frontDrop: Float, val sideLift: Float, val ripple: Float,
@@ -1589,9 +1704,9 @@ class RogueCharacter : Disposable {
             RingSpec(0.54f, 0.165f, 0.145f, 0.155f, 0.00f, 0.00f, 0.000f),
             RingSpec(0.48f, 0.280f, 0.195f, 0.195f, 0.04f, 0.01f, 0.006f),
             RingSpec(0.37f, 0.345f, 0.220f, 0.215f, 0.11f, 0.03f, 0.012f),
-            RingSpec(0.28f, 0.330f, 0.215f, 0.215f, 0.18f, 0.07f, 0.016f),
+            RingSpec(0.28f, 0.330f, 0.215f, 0.215f, 0.196f, 0.07f, 0.022f),
         )
-        val segs = 12
+        val segs = 24
         val grid = Array(ringSpecs.size) { r ->
             val sp = ringSpecs[r]
             Array(segs) { s ->
@@ -1601,10 +1716,10 @@ class RogueCharacter : Disposable {
                 val frontFactor = max(0f, cosA)
                 val sideFactor = abs(sinA)
                 val rz = if (cosA >= 0f) sp.rzFront else sp.rzBack
-                val fold = sin(ang * 3.0f + 0.4f) * sp.ripple
+                val fold = (cos(ang * 6f) + 0.4f * cos(ang * 9f)) * sp.ripple
                 val x = sinA * (sp.rx + fold * 0.7f)
                 val z = cosA * (rz + fold * 0.6f)
-                val y = sp.yBase - frontFactor.pow(1.35f) * sp.frontDrop + sideFactor.pow(1.6f) * sp.sideLift + fold * 0.5f
+                val y = sp.yBase - frontFactor.pow(2.6f) * sp.frontDrop + sideFactor.pow(1.6f) * sp.sideLift + fold * 0.5f
                 Vector3(x, y, z)
             }
         }
@@ -1618,7 +1733,19 @@ class RogueCharacter : Disposable {
                 appendTri(verts, b, c, d)
             }
         }
-        return buildNonIndexed(verts)
+        // Continue the folded edge into a narrow bronze hem, sharing the cloth seam.
+        val hem = ArrayList<Float>()
+        val edge = grid.last()
+        for (i in edge.indices) {
+            val a = edge[i]
+            val b = edge[(i + 1) % segs]
+            val c = Vector3(a).add(0f, -0.014f, 0f)
+            val d = Vector3(b).add(0f, -0.014f, 0f)
+            appendTri(hem, a, c, b)
+            appendTri(hem, b, c, d)
+        }
+        torso.add(StandardNode(track(buildNonIndexed(verts)), cloakMat, castShadow = true))
+        torso.add(StandardNode(track(buildNonIndexed(hem)), trim))
     }
 
     private fun appendTri(out: ArrayList<Float>, a: Vector3, b: Vector3, c: Vector3) {

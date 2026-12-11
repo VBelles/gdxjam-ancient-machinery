@@ -1213,6 +1213,7 @@ class ColossusAwake(
         renderDecor(camera, false)
         structures.renderColorPass(renderCtx, camera, false)
         if (bigColossus || colossus.eyeGlow > 0.01f) colossusRenderer.renderEyeGlow(camera, time)
+        rogue.drawJointGlows(fx.particles, time)
         fx.particles.render(camera, renderCtx.fogColorLinear, renderCtx.fogDensity)
         particles.render(camera, time)
         bloom.rayScale = if (stage == Stage.AWAKENING && stageTime < FLIGHT_END + ASSEMBLE * 0.6f) {

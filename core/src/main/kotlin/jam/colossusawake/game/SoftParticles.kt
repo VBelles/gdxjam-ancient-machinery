@@ -239,7 +239,7 @@ class SoftParticles : Disposable {
         /** Additive soft halo (sprites only). */
         const val GLOW_SPRITE = 4
         private const val MAX = 2400
-        private const val MAX_SPRITES = 8
+        private const val MAX_SPRITES = 20 // Joint halos share the orb sprite batch.
         private const val STRIDE = 12
 
         private const val VERT = """
