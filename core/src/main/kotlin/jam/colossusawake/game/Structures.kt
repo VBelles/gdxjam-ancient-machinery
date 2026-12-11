@@ -5,6 +5,8 @@ import com.badlogic.gdx.graphics.Camera
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.Mesh
 import com.badlogic.gdx.graphics.Texture
+import com.badlogic.gdx.graphics.VertexAttribute
+import com.badlogic.gdx.graphics.VertexAttributes
 import com.badlogic.gdx.graphics.glutils.ShaderProgram
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Matrix4
@@ -179,6 +181,8 @@ class StoneNode(
 /** Static mesh bounds follow the node transform. Cloth and trails stream world-space vertices. */
 abstract class MeshNode(val mesh: Mesh, private val localBounds: BoundingBox?) : SceneNode() {
     private val worldBounds = DrawBounds()
+
+    internal val staticGeometry get() = localBounds != null
 
     fun updateBounds() {
         if (localBounds != null) worldBounds.update(localBounds, worldMatrix)
@@ -2374,12 +2378,46 @@ class Structures : Disposable {
         if (enabled) Gdx.gl.glDisable(GL20.GL_CULL_FACE) else Gdx.gl.glEnable(GL20.GL_CULL_FACE)
     }
 
+    private val pieceLayout = VertexAttributes(VertexAttribute.Position(), VertexAttribute.Normal())
+    private val combinedColor = HashMap<StandardMaterial, CombinedMesh>()
+    private val combinedDepth = HashMap<StandardMaterial, CombinedMesh>()
+    private val pieces = ArrayList<MeshNode>(Shaders.MODEL_BATCH_SIZE)
+
+    private fun combinedMesh(group: MaterialGroup<*, *>, camera: Camera, depth: Boolean): Mesh? {
+        val material = group.material as? StandardMaterial ?: return null
+        if (group.active.size < 2) return null
+        pieces.clear()
+        for (batch in group.active) {
+            for (n in batch) {
+                if (depth && !(n as StandardNode).castShadow || !n.inView(camera)) continue
+                if (!n.staticGeometry || pieces.size == Shaders.MODEL_BATCH_SIZE) return null
+                val mesh = n.mesh
+                if (mesh.numIndices == 0 || mesh.vertexAttributes != pieceLayout) return null
+                pieces.add(n)
+            }
+        }
+        if (pieces.size < 2 || pieces.first().mesh === pieces.last().mesh) return null
+        val cache = if (depth) combinedDepth else combinedColor
+        return cache.getOrPut(material) { CombinedMesh() }.get(pieces)
+    }
+
     private inline fun <M : Any, N : MeshNode> drawOpaque(
         batches: OpaqueBatches<M, N>, camera: Camera, s: ShaderProgram,
         depth: Boolean = false, doubleSided: (M) -> Boolean, bind: (M) -> Unit,
     ) {
         var twoSided = false
         for (group in batches.active) {
+            val merged = combinedMesh(group, camera, depth)
+            if (merged != null) {
+                val next = doubleSided(group.material)
+                if (next != twoSided) setDoubleSided(next)
+                twoSided = next
+                bind(group.material)
+                for (i in pieces.indices) pieces[i].worldMatrix.values.copyInto(models, i * 16)
+                s.setUniformMatrix4fv("u_models[0]", models, 0, pieces.size * 16)
+                merged.render(s, GL20.GL_TRIANGLES)
+                continue
+            }
             var bound = false
             for (batch in group.active) {
                 val mesh = batch[0].mesh
@@ -2558,6 +2596,8 @@ class Structures : Disposable {
     }
 
     override fun dispose() {
+        for (mesh in combinedColor.values) mesh.dispose()
+        for (mesh in combinedDepth.values) mesh.dispose()
         for (g in ownedCarvedGeos) g.dispose()
         for (m in ownedMeshes) m.dispose()
     }

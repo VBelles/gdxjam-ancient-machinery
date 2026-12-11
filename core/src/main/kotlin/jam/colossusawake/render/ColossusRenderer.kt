@@ -70,7 +70,9 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     private val boneBoxes = Array(colossus.skeleton.bones.size) { BoundingBox() }
     private val boneBounds = DrawBounds()
     private var rockBones = 0
-    private var cachedBones = 0
+    private val rockCenter = Vector3()
+    private var visibleIndices = IntArray(0)
+    private var cachedCount = 0
     private var visibleMesh: Mesh? = null
     private var visibleData = FloatArray(0)
 
@@ -134,7 +136,7 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     /** Call after changing any voxel part. Computes 3D voxel AO and smoothed macro anatomical normals. */
     fun rebuild() {
         rockBones = 0
-        cachedBones = 0
+        cachedCount = 0
         for (box in boneBoxes) box.inf()
         var ro = 0
         var lo = 0
@@ -252,11 +254,26 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
             if (boneBounds.inView(camera, padding)) mask = mask or bit
         }
         if (mask == 0) return null
-        if (mask == rockBones) return rockMeshFull
-        if (mask == cachedBones) return visibleMesh
+        // A single limb can fill the screen. Test its stones without changing their
+        // draw order, and reuse the GPU buffer while the visible sequence is stable.
+        if (visibleIndices.size < rockCount) visibleIndices = IntArray(rockCount)
+        var count = 0
+        var changed = false
+        for (i in 0 until rockCount * FLOATS step FLOATS) {
+            val bone = rockData[i + 3].toInt()
+            if (mask and (1 shl bone) == 0) continue
+            rockCenter.set(rockData[i], rockData[i + 1], rockData[i + 2])
+                .mul(colossus.skeleton.bones[bone].world)
+            if (!camera.frustum.sphereInFrustum(rockCenter, padding)) continue
+            if (visibleIndices[count] != i) changed = true
+            visibleIndices[count++] = i
+        }
+        if (count == 0 || count == rockCount) {
+            cachedCount = 0
+            return if (count == 0) null else rockMeshFull
+        }
+        if (!changed && count == cachedCount) return visibleMesh
 
-        // Instances are bone-local. Camera and animation changes only require an upload
-        // when a bone actually crosses a frustum plane.
         if (visibleData.size < rockCount * FLOATS) {
             visibleMesh?.dispose()
             visibleMesh = jaggedBasaltMesh().also { enableInstances(it, false, rockCount) }
@@ -264,13 +281,12 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
         }
         val mesh = checkNotNull(visibleMesh)
         var size = 0
-        for (i in 0 until rockCount * FLOATS step FLOATS) {
-            val bone = rockData[i + 3].toInt()
-            if (mask and (1 shl bone) == 0) continue
+        for (k in 0 until count) {
+            val i = visibleIndices[k]
             for (j in 0 until FLOATS) visibleData[size++] = rockData[i + j]
         }
         mesh.setInstanceData(visibleData, 0, size)
-        cachedBones = mask
+        cachedCount = count
         return mesh
     }
 

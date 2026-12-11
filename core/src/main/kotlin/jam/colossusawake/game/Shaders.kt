@@ -586,11 +586,12 @@ vec3 landscapeColor(vec3 lit, vec3 ray, float edge) {
     // A single draw can reuse a carved mesh at several world transforms.
     const val MODEL_BATCH_SIZE = 32
     const val STRUCTURE_DEPTH_VERTEX = """
-in vec3 a_position;
+// Ordinary vec3 positions default to w=1. Combined meshes store a one-based model slot.
+in vec4 a_position;
 uniform mat4 u_lightProjView;
 uniform mat4 u_models[$MODEL_BATCH_SIZE];
 void main() {
-    gl_Position = u_lightProjView * (u_models[gl_InstanceID] * vec4(a_position, 1.0));
+    gl_Position = u_lightProjView * (u_models[gl_InstanceID + int(a_position.w) - 1] * vec4(a_position.xyz, 1.0));
 }
 """
 
@@ -729,7 +730,8 @@ void main() {
 """
 
     const val STANDARD_VERTEX = """
-in vec3 a_position;
+// Ordinary vec3 positions default to w=1. Combined meshes store a one-based model slot.
+in vec4 a_position;
 in vec3 a_normal;
 
 uniform mat4 u_projView;
@@ -739,8 +741,8 @@ out vec3 v_worldPos;
 out vec3 v_worldNormal;
 
 void main() {
-    mat4 model = u_models[gl_InstanceID];
-    vec4 wp = model * vec4(a_position, 1.0);
+    mat4 model = u_models[gl_InstanceID + int(a_position.w) - 1];
+    vec4 wp = model * vec4(a_position.xyz, 1.0);
     v_worldPos = wp.xyz;
     v_worldNormal = normalize(mat3(model) * a_normal);
     gl_Position = u_projView * wp;
