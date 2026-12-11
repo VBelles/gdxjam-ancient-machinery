@@ -255,7 +255,7 @@ class Ui(private val shapes: ShapeRenderer, private val batch: SpriteBatch) : Di
 }
 
 /** Title, pause, options, credits and the death screen. Keyboard, mouse and touch. */
-class Menu(private val ui: Ui, private val host: Host) {
+class Menu(private val ui: Ui, private val host: Host, private val touch: Boolean = false) {
     interface Host {
         val canContinue: Boolean
         val canQuit: Boolean
@@ -483,7 +483,7 @@ class Menu(private val ui: Ui, private val host: Host) {
         ui.rect(ui.w * 0.5f - lw, ty - 52f * k, lw * 2f, 1.5f * k, Ui.GOLD, 0.8f * a)
         ui.diamond(ui.w * 0.5f, ty - 51f * k, 4.5f * k, Ui.GOLD, a)
         list(86f * k, 250f * k, Align.left, fade(1.0f, 0.8f))
-        ui.text(ui.body, "W/S or Arrows  ·  Enter to choose", ui.w - 36f * k, 34f * k, 17f * k, Ui.DIM, Align.right, 0.75f * fade(1.6f))
+        ui.text(ui.body, if (touch) "" else "W/S or Arrows  ·  Enter to choose", ui.w - 36f * k, 34f * k, 17f * k, Ui.DIM, Align.right, 0.75f * fade(1.6f))
         ui.text(ui.body, "libGDX Jam #39 · December 2026", 36f * k, 34f * k, 17f * k, Ui.DIM, Align.left, 0.75f * fade(1.6f))
     }
 
@@ -548,7 +548,7 @@ class Menu(private val ui: Ui, private val host: Host) {
                 ui.text(ui.heading, it.choices!![c(null)].uppercase(), sliderX0, y, 24f * k, if (on) Ui.GOLD else Ui.CREAM, Align.left, a)
             }
         }
-        ui.text(ui.body, "A/D or click to adjust  ·  Esc to go back", ui.w * 0.5f, 40f * k, 17f * k, Ui.DIM, Align.center, 0.75f * a)
+        ui.text(ui.body, if (touch) "" else "A/D or click to adjust  ·  Esc to go back", ui.w * 0.5f, 40f * k, 17f * k, Ui.DIM, Align.center, 0.75f * a)
     }
 
     private fun drawCredits(roll: Boolean) {
@@ -572,7 +572,7 @@ class Menu(private val ui: Ui, private val host: Host) {
             }
             y -= lineH
         }
-        ui.text(ui.body, if (roll) "Click or Esc to skip" else "Click or Esc to go back", ui.w - 30f * k, 30f * k, 16f * k, Ui.DIM, Align.right, 0.6f)
+        ui.text(ui.body, if (touch) "" else if (roll) "Click or Esc to skip" else "Click or Esc to go back", ui.w - 30f * k, 30f * k, 16f * k, Ui.DIM, Align.right, 0.6f)
     }
 
     private fun drawDead() {

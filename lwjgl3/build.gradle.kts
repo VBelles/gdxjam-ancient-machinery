@@ -41,6 +41,7 @@ construo {
     name.set("colossus-awake")
     humanName.set("Colossus Awake")
     jarTask.set("jar")
+    jdkRoot.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }.map { it.metadata.installationPath })
     roast {
         runOnFirstThread.set(true)
     }

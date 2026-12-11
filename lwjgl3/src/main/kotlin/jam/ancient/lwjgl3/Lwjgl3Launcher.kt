@@ -10,7 +10,7 @@ import org.lwjgl.glfw.GLFWGamepadState
 
 /**
  * Debug flags: --stage=0..4 (title, puzzles, solved puzzles, fight, awakening; title by default), --phase=swarm|harpoon|kneel|victory,
- * --cmd="kneel;heal" runs debug console commands at start (T opens the console in game), --at=x,z[,y] to place the player, --cam=yaw,pitch,dist[,x,y,z] to pin the camera, --snap=out.png --t=seconds.
+ * --cmd="kneel;heal" runs debug console commands at start (T opens the console in game), --at=x,z[,y] to place the player, --cam=yaw,pitch,dist[,x,y,z] to pin the camera, --snap=out.png --t=seconds, --touch shows the phone controls.
  */
 fun main(args: Array<String>) {
     fun arg(name: String): String? = args.firstOrNull { it.startsWith("--$name=") }?.substringAfter('=')
@@ -33,6 +33,7 @@ fun main(args: Array<String>) {
         startCommands = arg("cmd"),
         startAt = floats("at"),
         snapTime = arg("t")?.toFloat() ?: 0f,
+        touchScreen = "--touch" in args,
     )
     Gamepad.source = glfwGamepad()
     Lwjgl3Application(game, config)

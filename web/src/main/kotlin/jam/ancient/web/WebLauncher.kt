@@ -22,7 +22,7 @@ fun main() {
         for (i in raw.indices) raw[i] = padValue(i)
         true
     }
-    WebApplication(AncientMachinery(), config)
+    WebApplication(AncientMachinery(touchScreen = mobile), config)
 }
 
 /**

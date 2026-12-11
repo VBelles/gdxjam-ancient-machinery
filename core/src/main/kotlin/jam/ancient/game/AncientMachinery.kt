@@ -48,7 +48,10 @@ class AncientMachinery(
     private val startCommands: String? = null,
     private val startAt: FloatArray? = null,
     private val snapTime: Float = 0f,
+    touchScreen: Boolean = false,
 ) : ApplicationAdapter() {
+
+    private val touch = if (touchScreen) TouchControls() else null
 
     private enum class Stage { TITLE, PUZZLES, AWAKENING, FIGHT, ENDING }
 
@@ -219,7 +222,7 @@ class AncientMachinery(
         shapes = ShapeRenderer(512, shapeShader)
         batch = SpriteBatch(256, batchShader)
         ui = Ui(shapes, batch)
-        menu = Menu(ui, menuHost)
+        menu = Menu(ui, menuHost, touch != null)
         if (stage == Stage.TITLE) menu.open(Menu.Screen.TITLE)
         console = DebugConsole(ui).also(::registerCommands)
         startCommands?.split(';')?.forEach { console.run(it) }
@@ -236,11 +239,21 @@ class AncientMachinery(
 
             override fun mouseMoved(screenX: Int, screenY: Int): Boolean = menu.pointerMoved(screenX, screenY) || look()
 
-            override fun touchDragged(screenX: Int, screenY: Int, pointer: Int): Boolean = look()
+            override fun touchDragged(screenX: Int, screenY: Int, pointer: Int): Boolean {
+                val t = touch ?: return look()
+                t.touchDragged(screenX.toFloat(), (Gdx.graphics.height - screenY).toFloat(), pointer)
+                return true
+            }
 
             override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
                 Audio.unlock()
                 if (menu.pointerDown(screenX, screenY)) return true
+                if (touch != null) {
+                    val sw = Gdx.graphics.width.toFloat()
+                    val sh = Gdx.graphics.height.toFloat()
+                    touch.touchDown(screenX.toFloat(), sh - screenY, pointer, sw, sh)
+                    return true
+                }
                 if (wantsCursorCaught() && !Gdx.input.isCursorCatched) {
                     catchCursor(true)
                     return true
@@ -253,6 +266,7 @@ class AncientMachinery(
             }
 
             override fun touchUp(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
+                touch?.touchUp(pointer)
                 if (button == Input.Buttons.RIGHT) lockHeld = false
                 return true
             }
@@ -271,7 +285,7 @@ class AncientMachinery(
                 if (menu.keyDown(keycode)) return true
                 when (keycode) {
                     Input.Keys.ESCAPE, Input.Keys.P -> if (canPause()) menu.open(Menu.Screen.PAUSE)
-                    Input.Keys.SPACE -> if (puzzle.holding) puzzle.release() else if (!inputLocked()) controller.requestJump()
+                    Input.Keys.SPACE -> jump()
                     Input.Keys.E -> interact()
                     Input.Keys.Q, Input.Keys.TAB -> lockToggled = !lockToggled
                     Input.Keys.R -> if (stage == Stage.FIGHT) fight.restart()
@@ -284,7 +298,7 @@ class AncientMachinery(
 
     private var cursorWasCaught = false
 
-    private fun wantsCursorCaught(): Boolean = snapPath == null && !menu.active && (stage == Stage.PUZZLES || stage == Stage.FIGHT)
+    private fun wantsCursorCaught(): Boolean = snapPath == null && touch == null && !menu.active && (stage == Stage.PUZZLES || stage == Stage.FIGHT)
 
     private fun catchCursor(on: Boolean) {
         try { Gdx.input.setCursorCatched(on) } catch (_: Throwable) {}
@@ -353,6 +367,7 @@ class AncientMachinery(
             controller.place(tx, Terrain.height(tx, tz), tz, controller.facingYaw)
             "teleported"
         }
+        c.command("nomenu", "") { menu.close(); "menu hidden" }
         c.command("mute", "") { Audio.toggleMute(); if (Audio.muted) "muted" else "sound on" }
     }
     private var stickX = 0
@@ -438,6 +453,35 @@ class AncientMachinery(
 
     private fun attack() {
         if (hasSword && !inputLocked()) controller.tryAttack()
+    }
+
+    private fun jump() {
+        if (puzzle.holding) puzzle.release() else if (!inputLocked()) controller.requestJump()
+    }
+
+    private fun touchInput(dt: Float) {
+        val t = touch ?: return
+        if ((stage != Stage.PUZZLES && stage != Stage.FIGHT) || menu.active || console.open) {
+            t.releaseAll()
+            return
+        }
+        t.attack.enabled = hasSword
+        t.lock.enabled = stage == Stage.FIGHT
+        if (t.consume(t.pause)) {
+            t.releaseAll()
+            if (canPause()) menu.open(Menu.Screen.PAUSE)
+            return
+        }
+        if (t.consume(t.jump)) jump()
+        if (t.consume(t.interact)) interact()
+        if (t.consume(t.attack)) attack()
+        if (t.consume(t.lock)) lockToggled = !lockToggled
+        if (debugCam == null && !inputLocked()) {
+            val speed = Settings.cameraSpeed
+            val flip = if (Settings.invertY) -1f else 1f
+            yaw -= t.lookX() * TOUCH_YAW * speed * dt
+            pitch = MathUtils.clamp(pitch - t.lookY() * TOUCH_PITCH * speed * flip * dt, if (stage == Stage.FIGHT) -0.6f else 0.04f, (PI * 0.48).toFloat())
+        }
     }
 
     private fun interact() {
@@ -951,9 +995,10 @@ class AncientMachinery(
         tmpCamDir.nor()
 
         padInput(rawDt)
+        touchInput(rawDt)
         val locked = inputLocked()
-        val lx = Gamepad.axis(Gamepad.LX)
-        val ly = Gamepad.axis(Gamepad.LY)
+        val lx = Gamepad.axis(Gamepad.LX) + (touch?.move?.valueX ?: 0f)
+        val ly = Gamepad.axis(Gamepad.LY) - (touch?.move?.valueY ?: 0f)
         val keyW = !locked && (Gdx.input.isKeyPressed(Input.Keys.W) || Gdx.input.isKeyPressed(Input.Keys.UP) || ly < -PAD_MOVE)
         val keyS = !locked && (Gdx.input.isKeyPressed(Input.Keys.S) || Gdx.input.isKeyPressed(Input.Keys.DOWN) || ly > PAD_MOVE)
         val keyA = !locked && (Gdx.input.isKeyPressed(Input.Keys.A) || Gdx.input.isKeyPressed(Input.Keys.LEFT) || lx < -PAD_MOVE)
@@ -961,7 +1006,7 @@ class AncientMachinery(
 
         Audio.muffled = menu.active && stage != Stage.TITLE
         controller.sprinting = !locked && (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT) ||
-            Gamepad.trigger(Gamepad.RT) || Gamepad.held(Gamepad.LS))
+            Gamepad.trigger(Gamepad.RT) || Gamepad.held(Gamepad.LS) || (touch?.move?.magnitude ?: 0f) > TouchControls.SPRINT)
         if (!frozen) simulate(dt, rawDt, fighting, keyW, keyA, keyS, keyD)
         else {
             Audio.ambience = false
@@ -1533,6 +1578,7 @@ class AncientMachinery(
             }
             if (fighting) { ui.shapes(); drawStatusBars(w, h) }
             if (fighting && fight.bannerTime > 0f) drawBanner(fight.banner, (fight.bannerTime * 2.5f).coerceAtMost(1f), k, h)
+            touch?.draw(ui, promptInReach, realTime)
         }
         if (flash > 0.01f) {
             val white = !fighting || fight.phase == ColossusFight.Phase.VICTORY
@@ -1571,6 +1617,7 @@ class AncientMachinery(
     }
 
     private fun drawControls(k: Float) {
+        if (touch != null) return
         if (Gamepad.connected) return drawPadControls(k)
         val a = 0.85f
         val ks = 21f * k
@@ -1641,10 +1688,14 @@ class AncientMachinery(
         ui.text(ui.title, "TO BE CONTINUED", w * 0.5f, h * 0.5f, 46f * k, Ui.CREAM, Align.center, window(13.8f, ENDING_ROLL - 0.2f, 1.1f))
     }
 
+    private var promptInReach = false
+
     private fun drawBadges(w: Float, h: Float) {
         collectBadges(w, h)
         val pulse = 0.85f + 0.15f * sin(time * 5.2f)
+        promptInReach = false
         for (i in 0 until badgeCount) {
+            if (badges[i * BADGE_STRIDE + 2] > 0.5f && badges[i * BADGE_STRIDE + 3] < 0.5f) promptInReach = true
             val bx = badges[i * BADGE_STRIDE]
             val by = badges[i * BADGE_STRIDE + 1]
             val on = badges[i * BADGE_STRIDE + 2] > 0.5f
@@ -1785,6 +1836,8 @@ class AncientMachinery(
         const val ALTAR_FADE = 0.22f
         const val PAD_PITCH = 2.2f
         const val PAD_MOVE = 0.35f
+        const val TOUCH_YAW = 2.8f
+        const val TOUCH_PITCH = 1.7f
         const val MOUSE_PITCH = 0.0027f
         const val ENDING_BLACK = 13.8f
         const val LOW_DETAIL_DIST = 140f
