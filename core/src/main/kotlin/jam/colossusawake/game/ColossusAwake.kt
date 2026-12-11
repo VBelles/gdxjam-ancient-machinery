@@ -133,7 +133,8 @@ class ColossusAwake(
     private val tmpShadowCenter = Vector3()
     private val tmpV = Vector3()
     private var lookUp = 0f
-    private val farBakeCenter = Vector3(1e9f, 0f, 1e9f)
+    private val farBakeCenter = Vector3()
+    private var farShadowDirty = true
     private val lookPoint = Vector3()
     private val sunOffset = Vector3(0f, 0.42f, -0.9f).nor().scl(70f)
 
@@ -159,6 +160,7 @@ class ColossusAwake(
         particles = AtmosphereParticlesRenderer().also { it.mistAlpha = 0.4f }
 
         puzzle = PuzzleWorld(structures)
+        puzzle.onLayoutChanged = { farShadowDirty = true }
         puzzle.onEvent = { puzzleBanner = it; puzzleBannerTime = 3.2f }
         puzzle.onShatter = { p ->
             fx.shatter(p, 24, WARDEN_SHARDS, 7f, 0.3f)
@@ -649,6 +651,8 @@ class ColossusAwake(
 
     private fun setFightDecor(on: Boolean) {
         if (fightDecor == on) return
+        // The title and puzzles share the same area but have different shadow casters.
+        farShadowDirty = true
         fightDecor = on
         decor.refresh()
         decorSmall.refresh()
@@ -709,7 +713,6 @@ class ColossusAwake(
         }
         stage = Stage.FIGHT
         Settings.reachCheckpoint(3)
-        farBakeCenter.set(1e9f, 0f, 1e9f)
         fight.restart()
         lastPhase = fight.phase
         lockToggled = false
@@ -1151,7 +1154,10 @@ class ColossusAwake(
         renderDecor(renderCtx.shadowCam, true)
         renderCtx.endShadowPass()
         val folding = stage == Stage.AWAKENING && stageTime > FLIGHT_END
-        if (folding || farBakeCenter.dst2(tmpShadowCenter) > 40f * 40f) {
+        // Refresh before the previous player position leaves the near cascade.
+        val refreshDistance = renderCtx.nearHalfExtent * 0.7f
+        if (folding || farShadowDirty || farBakeCenter.dst2(tmpShadowCenter) > refreshDistance * refreshDistance) {
+            farShadowDirty = false
             farBakeCenter.set(tmpShadowCenter)
             renderCtx.updateFarShadow(tmpShadowCenter, sunOffset, halfExtent = 125f)
             renderCtx.beginFarShadowPass()

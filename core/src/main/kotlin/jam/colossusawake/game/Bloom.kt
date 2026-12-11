@@ -88,23 +88,21 @@ class Bloom : Disposable {
 
         val tx = 1f / a.width
         val ty = 1f / a.height
-        for (pass in 0..1) {
-            val spread = if (pass == 0) 1.3f else 2.4f
-            b.begin()
-            a.colorBufferTexture.bind(0)
-            blur.bind()
-            blur.setUniformi("u_tex", 0)
-            blur.setUniformf("u_dir", tx * spread, 0f)
-            quad.render(blur, GL20.GL_TRIANGLES)
-            b.end()
-            a.begin()
-            b.colorBufferTexture.bind(0)
-            blur.bind()
-            blur.setUniformi("u_tex", 0)
-            blur.setUniformf("u_dir", 0f, ty * spread)
-            quad.render(blur, GL20.GL_TRIANGLES)
-            a.end()
-        }
+        // A compact halo keeps the energy of small runes close to their edges.
+        b.begin()
+        a.colorBufferTexture.bind(0)
+        blur.bind()
+        blur.setUniformi("u_tex", 0)
+        blur.setUniformf("u_dir", tx, 0f)
+        quad.render(blur, GL20.GL_TRIANGLES)
+        b.end()
+        a.begin()
+        b.colorBufferTexture.bind(0)
+        blur.bind()
+        blur.setUniformi("u_tex", 0)
+        blur.setUniformf("u_dir", 0f, ty)
+        quad.render(blur, GL20.GL_TRIANGLES)
+        a.end()
 
         val r = rays!!
         sun.set(camera.position).mulAdd(Atmosphere.lightDir, 220f).prj(camera.combined)
@@ -179,12 +177,22 @@ void main() {
 in vec2 v_uv;
 uniform sampler2D u_tex;
 out vec4 fragColor;
+vec3 highlight(vec2 uv) {
+    vec3 c = texture(u_tex, uv).rgb;
+    float peak = max(c.r, max(c.g, c.b));
+    float chroma = peak - min(c.r, min(c.g, c.b));
+    // Keep the warm sky out of the bloom while catching cyan inlays through haze.
+    float vivid = smoothstep(0.27, 0.55, chroma);
+    float cyan = smoothstep(0.10, 0.32, min(c.g, c.b) - c.r);
+    float weight = smoothstep(0.64, 0.94, peak) * max(vivid, cyan);
+    return c * weight;
+}
 void main() {
-    vec3 c = texture(u_tex, v_uv).rgb;
-    float m = max(c.r, max(c.g, c.b));
-    float lo = min(c.r, min(c.g, c.b));
-    float w = smoothstep(0.86, 0.99, m) * smoothstep(0.08, 0.35, m - lo);
-    fragColor = vec4(c * w, 1.0);
+    // Threshold each 2x2 neighbourhood before reducing to quarter resolution.
+    vec2 d = 1.0 / vec2(textureSize(u_tex, 0));
+    vec3 a = highlight(v_uv - d) + highlight(v_uv + d);
+    vec3 b = highlight(v_uv + vec2(d.x, -d.y)) + highlight(v_uv + vec2(-d.x, d.y));
+    fragColor = vec4((a + b) * 0.25, 1.0);
 }
 """
         const val BLUR = """
@@ -210,7 +218,7 @@ void main() {
     vec3 s = texture(u_scene, v_uv).rgb;
     vec3 g = texture(u_glow, v_uv).rgb;
     vec3 r = texture(u_rays, v_uv).rgb;
-    fragColor = vec4(s + g * 1.6 * u_strength + r * vec3(1.0, 0.82, 0.55) * 0.5, 1.0);
+    fragColor = vec4(s + (1.0 - s) * min(g * 2.8 * u_strength, vec3(0.85)) + r * vec3(1.0, 0.82, 0.55) * 0.5, 1.0);
 }
 """
         const val RAYS = """

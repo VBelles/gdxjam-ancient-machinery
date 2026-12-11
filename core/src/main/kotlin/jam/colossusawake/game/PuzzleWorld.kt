@@ -700,11 +700,14 @@ class PuzzleWorld(private val structures: Structures) {
 
     /** Instantly folded away (debug jump straight to the fight). */
     fun foldAway() {
+        onLayoutChanged?.invoke()
         beginFold()
         for (r in foldRecs) r.node.visible = false
     }
 
     private fun fract(v: Float) = v - kotlin.math.floor(v)
+
+    var onLayoutChanged: (() -> Unit)? = null
 
     fun resetAll() {
         for (r in relays) { r.dir = r.startDir; snapRelay(r) }
@@ -719,6 +722,7 @@ class PuzzleWorld(private val structures: Structures) {
         held = null
         warden?.let { it.enemy.spawnAt(it.home, 2.5f); it.enemy.root.visible = true; it.enemy.root.setCollidableSubtree(false) }
         settle()
+        onLayoutChanged?.invoke()
     }
 
     fun solveAll() {
@@ -733,6 +737,7 @@ class PuzzleWorld(private val structures: Structures) {
         }
         warden?.let { it.enemy.kill(); it.enemy.root.visible = false }
         settle()
+        onLayoutChanged?.invoke()
     }
 
     /** Levers needed: A once, B twice, C never (each lever turns two rings one notch). */
