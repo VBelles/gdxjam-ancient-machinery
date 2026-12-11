@@ -1,6 +1,7 @@
 package jam.colossusawake.game
 
 import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.graphics.Camera
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.Mesh
 import com.badlogic.gdx.graphics.Texture
@@ -148,6 +149,7 @@ class StoneNode(
     val metalness: Float = 0.02f,
     val castShadow: Boolean = true,
 ) : SceneNode() {
+    val worldBounds = BoundingBox()
     val planeData: FloatArray = FloatArray(PolyhedronBuilder.MAX_SHADER_PLANES * 4).apply {
         val count = min(geo.planes.size, PolyhedronBuilder.MAX_SHADER_PLANES)
         for (i in 0 until PolyhedronBuilder.MAX_SHADER_PLANES) {
@@ -2232,7 +2234,11 @@ class Structures : Disposable {
             if (tmpVec.dst2(ctx.cullCenter) > reach * reach) return
         }
         when (node) {
-            is StoneNode -> stoneDrawList.add(node)
+            is StoneNode -> {
+                // Keep off-screen stones for collisions and test each camera independently.
+                node.worldBounds.set(node.geo.boundingBox).mul(node.worldMatrix)
+                stoneDrawList.add(node)
+            }
             is StandardNode -> {
                 if (node.mat.opacity < 0.999f) transStdList.add(node) else opaqueStdList.add(node)
             }
@@ -2258,11 +2264,11 @@ class Structures : Disposable {
         }
     }
 
-    fun renderShadowPass(ctx: RenderContext) {
+    fun renderShadowPass(ctx: RenderContext, camera: Camera) {
         val ds = ctx.depthShader
         for (i in 0 until stoneDrawList.size) {
             val n = stoneDrawList[i]
-            if (!n.castShadow) continue
+            if (!n.castShadow || !camera.frustum.boundsInFrustum(n.worldBounds)) continue
             ds.setUniformMatrix("u_model", n.worldMatrix)
             n.geo.mesh.render(ds, GL20.GL_TRIANGLES)
         }
@@ -2276,7 +2282,9 @@ class Structures : Disposable {
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
     }
 
-    fun renderColorPass(ctx: RenderContext, projView: Matrix4, camPos: Vector3, showWireframe: Boolean) {
+    fun renderColorPass(ctx: RenderContext, camera: Camera, showWireframe: Boolean) {
+        val projView = camera.combined
+        val camPos = camera.position
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glDepthMask(true)
         Gdx.gl.glDisable(GL20.GL_BLEND)
@@ -2294,6 +2302,7 @@ class Structures : Disposable {
 
             for (i in 0 until stoneDrawList.size) {
                 val n = stoneDrawList[i]
+                if (!camera.frustum.boundsInFrustum(n.worldBounds)) continue
                 s.setUniformMatrix("u_model", n.worldMatrix)
                 s.setUniformf("u_baseColor", n.baseColorLinear)
                 s.setUniformf("u_roughness", n.roughness)
@@ -2424,6 +2433,7 @@ class Structures : Disposable {
             ws.setUniformMatrix("u_projView", projView)
             for (i in 0 until stoneDrawList.size) {
                 val n = stoneDrawList[i]
+                if (!camera.frustum.boundsInFrustum(n.worldBounds)) continue
                 ws.setUniformMatrix("u_model", n.worldMatrix)
                 n.geo.wireMesh.render(ws, GL20.GL_LINES)
             }

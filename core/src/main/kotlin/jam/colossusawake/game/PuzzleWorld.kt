@@ -867,6 +867,7 @@ class PuzzleWorld(private val structures: Structures) {
 
     private var held: Crate? = null
     private var heldSide = Dir.N
+    private var blockedDirection: Dir? = null
 
     /** True while the player holds a crate: movement input then drags it instead of walking. */
     val holding: Boolean get() = held != null
@@ -874,6 +875,7 @@ class PuzzleWorld(private val structures: Structures) {
     private fun grab(c: Crate, p: Vector3) {
         val side = sideOf(c, p) ?: return
         held = c
+        blockedDirection = null
         heldSide = side
         stepPlayer(p, c)
     }
@@ -889,18 +891,26 @@ class PuzzleWorld(private val structures: Structures) {
      *  the player stepping along with it. Sideways input does nothing, so every move along the other axis costs a regrip. */
     fun dragInput(ix: Float, iz: Float, p: Vector3) {
         val c = held ?: return
-        if (pullT < 1f || c.moving || hypot(ix, iz) < 0.5f) return
+        if (pullT < 1f || c.moving) return
         val along = ix * heldSide.dx + iz * heldSide.dz
-        if (abs(along) < 0.5f) return
+        if (abs(along) < 0.5f) {
+            blockedDirection = null
+            return
+        }
         val d = if (along > 0f) heldSide else Dir.entries[(heldSide.ordinal + 2) % 4]
         val px = c.gx + heldSide.dx + d.dx
         val pz = c.gz + heldSide.dz + d.dz
         val pushing = px == c.gx && pz == c.gz
         val crateFree = (c.gx + d.dx == c.gx + heldSide.dx && c.gz + d.dz == c.gz + heldSide.dz) || walkable(c.gx + d.dx, c.gz + d.dz, c.level)
         if (!crateFree || (!pushing && !walkable(px, pz, c.level)) || exposes(c, d)) {
-            Audio.play("crank_locked", 0.35f, pitch = 0.8f)
+            // Retry while held (a lift can arrive), but only sound once per blocked input.
+            if (blockedDirection != d) {
+                Audio.play("crank_locked", 0.35f, pitch = 0.8f)
+                blockedDirection = d
+            }
             return
         }
+        blockedDirection = null
         moveCrate(c, d)
         stepPlayer(p, c)
     }

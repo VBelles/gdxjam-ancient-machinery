@@ -1136,14 +1136,14 @@ class ColossusAwake(
         world.rebuild(structures.stoneNodes)
 
         renderCtx.beginShadowPass()
-        structures.renderShadowPass(renderCtx)
+        structures.renderShadowPass(renderCtx, renderCtx.shadowCam)
         renderCtx.endShadowPass()
         val folding = stage == Stage.AWAKENING && stageTime > FLIGHT_END
         if (folding || farBakeCenter.dst2(tmpShadowCenter) > 40f * 40f) {
             farBakeCenter.set(tmpShadowCenter)
             renderCtx.updateFarShadow(tmpShadowCenter, sunOffset, halfExtent = 125f)
             renderCtx.beginFarShadowPass()
-            structures.renderShadowPass(renderCtx)
+            structures.renderShadowPass(renderCtx, renderCtx.farCam)
             renderCtx.endFarShadowPass()
         }
 
@@ -1191,7 +1191,7 @@ class ColossusAwake(
             colossusRenderer.alpha = 1f
             renderFallen()
         }
-        structures.renderColorPass(renderCtx, camera.combined, camera.position, false)
+        structures.renderColorPass(renderCtx, camera, false)
         if (bigColossus || colossus.eyeGlow > 0.01f) colossusRenderer.renderEyeGlow(camera, time)
         fx.particles.render(camera, renderCtx.fogColorLinear, renderCtx.fogDensity)
         particles.render(camera, time)
