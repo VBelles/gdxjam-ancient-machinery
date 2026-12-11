@@ -2345,8 +2345,46 @@ class Structures : Disposable {
         }
     }
 
-    private fun drawStones(camera: Camera, s: ShaderProgram, depth: Boolean) {
+    // The depth shader ignores stone colours and carving planes. Pack small groups of
+    // stones together, leaving large groups on the instanced path.
+    private val stoneShadows = ArrayList<CombinedMesh>()
+    private val casters = ArrayList<StoneNode>(Shaders.MODEL_BATCH_SIZE)
+
+    private fun flushCasters(s: ShaderProgram, index: Int) {
+        if (index == stoneShadows.size) stoneShadows.add(CombinedMesh())
+        val mesh = if (casters.size > 1) stoneShadows[index].get(casters) { it.geo.mesh } else null
+        if (mesh != null) {
+            for (i in casters.indices) casters[i].worldMatrix.values.copyInto(models, i * 16)
+            s.setUniformMatrix4fv("u_models[0]", models, 0, casters.size * 16)
+            mesh.render(s, GL20.GL_TRIANGLES)
+        } else {
+            // While the visible set changes, keep the original instanced draws.
+            var start = 0
+            while (start < casters.size) {
+                val first = casters[start]
+                var end = start
+                while (end < casters.size && casters[end].batch === first.batch) {
+                    casters[end].worldMatrix.values.copyInto(models, (end - start) * 16)
+                    end++
+                }
+                drawModels(first.geo.mesh, s, end - start)
+                start = end
+            }
+        }
+        casters.clear()
+    }
+
+    private fun drawStones(camera: Camera, s: ShaderProgram, depth: Boolean, batchShadows: Boolean = false) {
+        var index = 0
         for (group in activeGroups) {
+            if (batchShadows && group.size <= 4) {
+                // Never split an instanced group between two buffers.
+                if (casters.size + group.size > Shaders.MODEL_BATCH_SIZE) flushCasters(s, index++)
+                for (n in group) {
+                    if (n.castShadow && n.worldBounds.inView(camera)) casters.add(n)
+                }
+                continue
+            }
             var count = 0
             val mesh = group[0].geo.mesh
             for (i in group.indices) {
@@ -2361,6 +2399,7 @@ class Structures : Disposable {
             }
             if (count > 0) drawModels(mesh, s, count)
         }
+        if (casters.isNotEmpty()) flushCasters(s, index)
     }
 
     private fun drawModels(mesh: Mesh, s: ShaderProgram, count: Int) {
@@ -2398,7 +2437,7 @@ class Structures : Disposable {
         }
         if (pieces.size < 2 || pieces.first().mesh === pieces.last().mesh) return null
         val cache = if (depth) combinedDepth else combinedColor
-        return cache.getOrPut(material) { CombinedMesh() }.get(pieces)
+        return cache.getOrPut(material) { CombinedMesh() }.get(pieces) { it.mesh }
     }
 
     private inline fun <M : Any, N : MeshNode> drawOpaque(
@@ -2476,7 +2515,7 @@ class Structures : Disposable {
 
     fun renderShadowPass(ctx: RenderContext, camera: Camera) {
         val ds = ctx.depthShader
-        drawStones(camera, ds, depth = true)
+        drawStones(camera, ds, depth = true, batchShadows = camera === ctx.shadowCam)
         drawOpaque(opaqueStd, camera, ds, depth = true, doubleSided = { it.doubleSided }) {}
     }
 
@@ -2596,6 +2635,7 @@ class Structures : Disposable {
     }
 
     override fun dispose() {
+        for (mesh in stoneShadows) mesh.dispose()
         for (mesh in combinedColor.values) mesh.dispose()
         for (mesh in combinedDepth.values) mesh.dispose()
         for (g in ownedCarvedGeos) g.dispose()

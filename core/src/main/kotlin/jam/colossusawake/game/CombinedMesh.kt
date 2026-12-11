@@ -10,11 +10,11 @@ internal class CombinedMesh : Disposable {
     private val sources = ArrayList<Mesh>()
     private var combined: Mesh? = null
 
-    fun get(nodes: List<MeshNode>): Mesh? {
+    inline fun <T> get(nodes: List<T>, meshOf: (T) -> Mesh): Mesh? {
         // Wait for a stable sequence so a moving camera doesn't rebuild buffers every frame.
-        if (sources.size != nodes.size || nodes.indices.any { sources[it] !== nodes[it].mesh }) {
+        if (sources.size != nodes.size || nodes.indices.any { sources[it] !== meshOf(nodes[it]) }) {
             sources.clear()
-            for (node in nodes) sources.add(node.mesh)
+            for (node in nodes) sources.add(meshOf(node))
             dispose()
             return null
         }
