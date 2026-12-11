@@ -1602,17 +1602,18 @@ class ColossusAwake(
 
     private var coverShot = false
 
-    /** Store cover: the title centred over the title scene, framed by a full-screen vignette so it reads at thumbnail size. */
+    /** Store cover: exact title-screen lighting and framing, without menu items and with the title lowered slightly. */
     private fun drawCover(k: Float, w: Float, h: Float) {
-        ui.rect(0f, 0f, w, h, Ui.INK, 0.22f)
-        ui.spotlight(w * 0.5f, h * 0.52f, min(w, h) * 0.34f, Ui.INK, 0.58f)
+        ui.gradient(0f, h * 0.5f, Ui.INK, 0.7f, 0f)
+        ui.gradient(h * 0.6f, h, Ui.INK, 0f, 0.5f)
+        ui.hgradient(0f, w * 0.42f, Ui.INK, 0.45f, 0f)
         val name = "COLOSSUS AWAKE"
-        val px = 78f * k * (w * 0.86f) / ui.measure(ui.title, name, 78f * k)
-        val ty = h * 0.52f
+        val px = 78f * k * (w * 0.84f) / ui.measure(ui.title, name, 78f * k)
+        val ty = h * 0.77f
         ui.text(ui.title, name, w * 0.5f, ty, px, Ui.CREAM, Align.center)
-        val lw = w * 0.22f
-        ui.rect(w * 0.5f - lw, ty - px * 0.66f, lw * 2f, 2f * k, Ui.GOLD, 0.85f)
-        ui.diamond(w * 0.5f, ty - px * 0.66f + k, 6f * k, Ui.GOLD, 1f)
+        val lw = ui.measure(ui.title, name, px) * 0.36f
+        ui.rect(w * 0.5f - lw, ty - px * 0.66f, lw * 2f, 1.5f * k, Ui.GOLD, 0.8f)
+        ui.diamond(w * 0.5f, ty - px * 0.66f + k, 4.5f * k, Ui.GOLD, 1f)
     }
 
     private fun drawHearts(k: Float, h: Float) {
