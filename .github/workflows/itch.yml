@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     env:
       ITCH_GAME: vbelles/colossus-awake
       BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
@@ -38,13 +38,20 @@ jobs:
           ./gradlew :web:gdx_teavm_web_js_release_build
           rm -rf web/build/dist/js/release/webapp/WEB-INF
 
+      - name: Install rcodesign
+        if: inputs.desktop
+        run: |
+          mkdir -p rcodesign
+          curl -sSfL https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz | tar -xz -C rcodesign --strip-components=1
+          echo "$PWD/rcodesign" >> "$GITHUB_PATH"
+
       - name: Build desktop
         if: inputs.desktop
         run: ./gradlew :lwjgl3:jar :lwjgl3:packageWinX64 :lwjgl3:packageMacM1 :lwjgl3:packageMacX64 :lwjgl3:packageLinuxX64
 
       - name: Install butler
         run: |
-          curl -sSfL -o butler.zip https://broth.itch.zone/butler/darwin-arm64/LATEST/archive/default
+          curl -sSfL -o butler.zip https://broth.itch.zone/butler/linux-amd64/LATEST/archive/default
           unzip -q butler.zip -d butler
           chmod +x butler/butler
           echo "$PWD/butler" >> "$GITHUB_PATH"

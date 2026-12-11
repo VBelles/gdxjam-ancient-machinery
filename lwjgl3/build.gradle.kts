@@ -86,8 +86,12 @@ listOf("MacM1" to "macM1", "MacX64" to "macX64").forEach { (task, dir) ->
                 Files.move(link, File(contents, "Resources/$name").toPath())
                 Files.createSymbolicLink(link, Paths.get("../Resources/$name"))
             }
-            run("xattr", "-cr", contents.parent)
-            run("codesign", "--force", "--deep", "--sign", "-", contents.parent)
+            if (System.getProperty("os.name").startsWith("Mac", ignoreCase = true)) {
+                run("xattr", "-cr", contents.parent)
+                run("codesign", "--force", "--deep", "--sign", "-", contents.parent)
+            } else {
+                run("rcodesign", "sign", contents.parent)
+            }
             val zip = layout.buildDirectory.file("construo/dist/colossus-awake-$dir.zip").get().asFile
             zip.delete()
             run("zip", "-qry", zip.absolutePath, "Colossus Awake.app")
