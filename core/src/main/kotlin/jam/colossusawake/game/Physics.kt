@@ -1,6 +1,7 @@
 package jam.colossusawake.game
 
 import com.badlogic.gdx.math.MathUtils
+import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Vector3
 import jam.colossusawake.world.Terrain
 import kotlin.math.abs
@@ -51,49 +52,51 @@ class CollisionWorld {
 
     fun rebuild(nodes: List<StoneNode>) {
         boxes.clear()
-        var used = 0
         for (i in 0 until nodes.size) {
             val n = nodes[i]
-            if (!n.collidable) continue
-            val m = n.worldMatrix.values
-            val sx = hypot3(m[com.badlogic.gdx.math.Matrix4.M00], m[com.badlogic.gdx.math.Matrix4.M10], m[com.badlogic.gdx.math.Matrix4.M20])
-            val sy = hypot3(m[com.badlogic.gdx.math.Matrix4.M01], m[com.badlogic.gdx.math.Matrix4.M11], m[com.badlogic.gdx.math.Matrix4.M21])
-            val sz = hypot3(m[com.badlogic.gdx.math.Matrix4.M02], m[com.badlogic.gdx.math.Matrix4.M12], m[com.badlogic.gdx.math.Matrix4.M22])
-            if (sx < 1e-4f || sy < 1e-4f || sz < 1e-4f) continue
-            // Skip pieces that are not (nearly) upright, e.g. rotating gear rings.
-            if (m[com.badlogic.gdx.math.Matrix4.M11] / sy < 0.97f) continue
-
-            val bb = n.geo.boundingBox
-            tmp.set(
-                (bb.min.x + bb.max.x) * 0.5f,
-                (bb.min.y + bb.max.y) * 0.5f,
-                (bb.min.z + bb.max.z) * 0.5f,
-            ).mul(n.worldMatrix)
-
-            val box = if (used < pool.size) pool[used] else SolidBox().also { pool.add(it) }
-            used++
-
-            var axx = m[com.badlogic.gdx.math.Matrix4.M00]
-            var axz = m[com.badlogic.gdx.math.Matrix4.M20]
-            val al = hypot(axx, axz)
-            if (al < 1e-5f) continue
-            axx /= al; axz /= al
-            var bxx = m[com.badlogic.gdx.math.Matrix4.M02]
-            var bxz = m[com.badlogic.gdx.math.Matrix4.M22]
-            val bl = hypot(bxx, bxz)
-            if (bl < 1e-5f) continue
-            bxx /= bl; bxz /= bl
-
-            box.cx = tmp.x; box.cz = tmp.z
-            box.ax = axx; box.az = axz
-            box.bx = bxx; box.bz = bxz
-            box.hx = (bb.max.x - bb.min.x) * 0.5f * sx
-            box.hz = (bb.max.z - bb.min.z) * 0.5f * sz
-            val hy = (bb.max.y - bb.min.y) * 0.5f * sy
-            box.minY = tmp.y - hy
-            box.maxY = tmp.y + hy
-            boxes.add(box)
+            if (n.collidable) addStone(n.geo, n.worldMatrix)
         }
+    }
+
+    fun addStone(geo: CarvedGeometry, matrix: Matrix4) {
+        val used = boxes.size
+        val m = matrix.values
+        val sx = hypot3(m[Matrix4.M00], m[Matrix4.M10], m[Matrix4.M20])
+        val sy = hypot3(m[Matrix4.M01], m[Matrix4.M11], m[Matrix4.M21])
+        val sz = hypot3(m[Matrix4.M02], m[Matrix4.M12], m[Matrix4.M22])
+        if (sx < 1e-4f || sy < 1e-4f || sz < 1e-4f) return
+        // Skip pieces that are not (nearly) upright, e.g. rotating gear rings.
+        if (m[Matrix4.M11] / sy < 0.97f) return
+
+        val bb = geo.boundingBox
+        tmp.set(
+            (bb.min.x + bb.max.x) * 0.5f,
+            (bb.min.y + bb.max.y) * 0.5f,
+            (bb.min.z + bb.max.z) * 0.5f,
+        ).mul(matrix)
+
+        val box = if (used < pool.size) pool[used] else SolidBox().also { pool.add(it) }
+
+        var axx = m[Matrix4.M00]
+        var axz = m[Matrix4.M20]
+        val al = hypot(axx, axz)
+        if (al < 1e-5f) return
+        axx /= al; axz /= al
+        var bxx = m[Matrix4.M02]
+        var bxz = m[Matrix4.M22]
+        val bl = hypot(bxx, bxz)
+        if (bl < 1e-5f) return
+        bxx /= bl; bxz /= bl
+
+        box.cx = tmp.x; box.cz = tmp.z
+        box.ax = axx; box.az = axz
+        box.bx = bxx; box.bz = bxz
+        box.hx = (bb.max.x - bb.min.x) * 0.5f * sx
+        box.hz = (bb.max.z - bb.min.z) * 0.5f * sz
+        val hy = (bb.max.y - bb.min.y) * 0.5f * sy
+        box.minY = tmp.y - hy
+        box.maxY = tmp.y + hy
+        boxes.add(box)
     }
 
     private fun hypot3(a: Float, b: Float, c: Float) = sqrt(a * a + b * b + c * c)

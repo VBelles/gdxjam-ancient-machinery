@@ -83,7 +83,9 @@ class RenderContext : Disposable {
     private val lightUp = Vector3()
     private val snapped = Vector3()
 
-    val depthShader: ShaderProgram = shader(ShadowMapper.MODEL_DEPTH_VERTEX, ShadowMapper.DEPTH_FRAGMENT)
+    val depthShader: ShaderProgram = shader(Shaders.STRUCTURE_DEPTH_VERTEX, ShadowMapper.DEPTH_FRAGMENT)
+    val decorShader = shader(DecorShaders.VERTEX, DecorShaders.COLOR)
+    val decorDepthShader = shader(DecorShaders.VERTEX, DecorShaders.DEPTH)
     val stoneShader: ShaderProgram = shader(Shaders.STONE_VERTEX, Shaders.STONE_FRAGMENT)
     val standardShader: ShaderProgram = shader(Shaders.STANDARD_VERTEX, Shaders.STANDARD_FRAGMENT)
     val groundShader: ShaderProgram = shader(Shaders.GROUND_VERTEX, Shaders.GROUND_FRAGMENT)
@@ -245,6 +247,8 @@ class RenderContext : Disposable {
         shadowFbo.dispose()
         farFbo.dispose()
         depthShader.dispose()
+        decorShader.dispose()
+        decorDepthShader.dispose()
         stoneShader.dispose()
         standardShader.dispose()
         groundShader.dispose()
@@ -552,22 +556,34 @@ vec3 srgbToLinear(vec3 c) {
 }
 """
 
+    // A single draw can reuse a carved mesh at several world transforms.
+    const val MODEL_BATCH_SIZE = 32
+    const val STRUCTURE_DEPTH_VERTEX = """
+in vec3 a_position;
+uniform mat4 u_lightProjView;
+uniform mat4 u_models[$MODEL_BATCH_SIZE];
+void main() {
+    gl_Position = u_lightProjView * (u_models[gl_InstanceID] * vec4(a_position, 1.0));
+}
+"""
+
     const val STONE_VERTEX = """
 in vec3 a_position;
 in vec3 a_normal;
 
 uniform mat4 u_projView;
-uniform mat4 u_model;
+uniform mat4 u_models[$MODEL_BATCH_SIZE];
 
 out vec3 v_worldPos;
 out vec3 v_localPos;
 out vec3 v_worldNormal;
 
 void main() {
-    vec4 wp = u_model * vec4(a_position, 1.0);
+    mat4 model = u_models[gl_InstanceID];
+    vec4 wp = model * vec4(a_position, 1.0);
     v_worldPos = wp.xyz;
     v_localPos = a_position;
-    v_worldNormal = normalize(mat3(u_model) * a_normal);
+    v_worldNormal = normalize(mat3(model) * a_normal);
     gl_Position = u_projView * wp;
 }
 """

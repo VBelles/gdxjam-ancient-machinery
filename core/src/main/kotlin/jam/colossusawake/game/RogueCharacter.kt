@@ -1002,7 +1002,7 @@ class RogueCharacter : Disposable {
             )
             mesh.setIndices(idxArr)
             updateMeshGeometry()
-            worldEffectsRoot.add(StandardNode(mesh, cloakMat, castShadow = true))
+            worldEffectsRoot.add(StandardNode(mesh, cloakMat, castShadow = true, localBounds = null))
         }
 
         private val rootInv = Matrix4()

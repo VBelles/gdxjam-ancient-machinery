@@ -1,45 +1,47 @@
 package jam.colossusawake.game
 
+import com.badlogic.gdx.graphics.Camera
+import com.badlogic.gdx.graphics.glutils.ShaderProgram
+import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Vector3
 import jam.colossusawake.world.Terrain
+import kotlin.math.ceil
+import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.sin
+import kotlin.math.sqrt
 
-/**
- * Endless, sparse scenery: each world cell deterministically owns at most one prop, and a small
- * fixed pool of pre-built structures is recycled onto the cells around the player.
- */
+/** Deterministic scenery. The grid extends beyond the fade so crossing a cell never swaps visible props. */
 class DecorField(
-    private val structures: Structures,
+    structures: Structures,
     private val reserved: (Float, Float) -> Boolean,
     private val kinds: List<Kind> = LARGE,
-    private val cell: Float = 38f,
-    private val radius: Int = 3,
-    private val density: Float = 0.55f,
+    private val cell: Float,
+    private val distance: Float,
+    private val density: Float,
     private val salt: Int = 0,
 ) {
-    class Kind(val key: String, val pool: Int, val weight: Float)
+    class Kind(val key: String, val weight: Float)
 
-    private class Slot(val node: SceneNode, val kind: Int)
+    private class Instance {
+        val pos = Vector3()
+        var cosScale = 0f
+        var sinScale = 0f
+        var scale = 0f
+    }
 
-    val root = SceneNode()
-
+    private val radius = ceil(distance / cell).toInt()
+    private val capacity = (2 * radius + 1) * (2 * radius + 1)
+    private val models = kinds.map { DecorMesh(structures, it.key, capacity) }
+    private val instances = kinds.map { ArrayList<Instance>() }
+    private val counts = IntArray(kinds.size)
+    private val data = FloatArray(capacity * 7)
     private val totalWeight = kinds.sumOf { it.weight.toDouble() }.toFloat()
-    private val free = kinds.map { ArrayList<Slot>() }
-    private val active = HashMap<Long, Slot>()
     private var lastGx = Int.MIN_VALUE
     private var lastGz = Int.MIN_VALUE
-
-    init {
-        kinds.forEachIndexed { i, k ->
-            repeat(k.pool) {
-                val node = structures.buildStructure(k.key) ?: error(k.key)
-                node.visible = false
-                node.cullRadius = 10f
-                root.add(node)
-                free[i].add(Slot(node, i))
-            }
-        }
-    }
+    private val collision = CollisionWorld()
+    private val transform = Matrix4()
+    val boxes: List<SolidBox> get() = collision.boxes
 
     fun update(center: Vector3) {
         val gx = floor(center.x / cell).toInt()
@@ -47,46 +49,60 @@ class DecorField(
         if (gx == lastGx && gz == lastGz) return
         lastGx = gx
         lastGz = gz
-
-        val it = active.entries.iterator()
-        while (it.hasNext()) {
-            val e = it.next()
-            val cx = (e.key shr 32).toInt()
-            val cz = e.key.toInt()
-            if (kotlin.math.abs(cx - gx) > radius || kotlin.math.abs(cz - gz) > radius) {
-                e.value.node.visible = false
-                free[e.value.kind].add(e.value)
-                it.remove()
-            }
-        }
-
+        counts.fill(0)
+        collision.boxes.clear()
         for (dz in -radius..radius) for (dx in -radius..radius) {
             val cx = gx + dx
             val cz = gz + dz
-            val key = (cx.toLong() shl 32) or (cz.toLong() and 0xffffffffL)
-            if (active.containsKey(key)) continue
-            if (hash(cx, cz, 0 + salt) > density) continue
-            val kind = pickKind(hash(cx, cz, 1 + salt))
+            if (hash(cx, cz, salt) > density) continue
             val x = (cx + hash(cx, cz, 2 + salt)) * cell
             val z = (cz + hash(cx, cz, 3 + salt)) * cell
             if (reserved(x, z)) continue
-            val slot = free[kind].removeLastOrNull() ?: continue
-            slot.node.position.set(x, Terrain.height(x, z) - 0.12f, z)
-            slot.node.rotY = hash(cx, cz, 4 + salt) * 6.2832f
-            val s = 0.9f + hash(cx, cz, 5 + salt) * 0.4f
-            slot.node.scale.set(s, s, s)
-            slot.node.visible = true
-            active[key] = slot
+            val kind = pickKind(hash(cx, cz, 1 + salt))
+            val pool = instances[kind]
+            val index = counts[kind]++
+            if (index == pool.size) pool.add(Instance())
+            val obj = pool[index]
+            obj.pos.set(x, Terrain.height(x, z) - 0.12f, z)
+            val yaw = hash(cx, cz, 4 + salt) * 6.2832f
+            val scale = 0.9f + hash(cx, cz, 5 + salt) * 0.4f
+            obj.scale = scale
+            obj.cosScale = cos(yaw) * scale
+            obj.sinScale = sin(yaw) * scale
+            // Include the player cell, its neighbours and a margin for moving actors.
+            if (dx in -2..2 && dz in -2..2) {
+                transform.setToTranslation(obj.pos).rotateRad(Vector3.Y, yaw).scale(scale, scale, scale)
+                models[kind].addCollisions(collision, transform)
+            }
         }
     }
 
-    /** Re-places everything on the next [update], e.g. after the reserved areas changed. */
-    fun refresh() {
-        for (slot in active.values) {
-            slot.node.visible = false
-            free[slot.kind].add(slot)
+    fun render(camera: Camera, center: Vector3, shader: ShaderProgram) {
+        for (k in models.indices) {
+            val model = models[k]
+            val pool = instances[k]
+            var n = 0
+            for (i in 0 until counts[k]) {
+                val obj = pool[i]
+                val p = obj.pos
+                val dx = p.x - center.x
+                val dz = p.z - center.z
+                val d2 = dx * dx + dz * dz
+                if (d2 >= distance * distance || !camera.frustum.sphereInFrustum(p, model.radius * obj.scale)) continue
+                val t = ((distance - sqrt(d2)) / (distance * 0.25f)).coerceIn(0f, 1f)
+                data[n++] = p.x
+                data[n++] = p.y
+                data[n++] = p.z
+                data[n++] = t * t * (3f - 2f * t)
+                data[n++] = obj.cosScale
+                data[n++] = obj.sinScale
+                data[n++] = obj.scale
+            }
+            if (n > 0) model.draw(shader, data, n)
         }
-        active.clear()
+    }
+
+    fun refresh() {
         lastGx = Int.MIN_VALUE
         lastGz = Int.MIN_VALUE
     }
@@ -109,13 +125,13 @@ class DecorField(
 
     companion object {
         val LARGE = listOf(
-            Kind("desert_props", 30, 0.46f),
-            Kind("ruin", 9, 0.14f),
-            Kind("wall", 8, 0.12f),
-            Kind("small", 8, 0.12f),
-            Kind("capital", 6, 0.09f),
-            Kind("arch", 5, 0.07f),
+            Kind("desert_props", 0.46f),
+            Kind("ruin", 0.14f),
+            Kind("wall", 0.12f),
+            Kind("small", 0.12f),
+            Kind("capital", 0.09f),
+            Kind("arch", 0.07f),
         )
-        val SMALL = listOf(Kind("rocks", 84, 0.74f), Kind("cactus", 28, 0.26f))
+        val SMALL = listOf(Kind("rocks", 0.74f), Kind("cactus", 0.26f))
     }
 }

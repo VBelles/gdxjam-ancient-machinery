@@ -4,6 +4,7 @@ import com.badlogic.gdx.ApplicationAdapter
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
 import com.badlogic.gdx.InputAdapter
+import com.badlogic.gdx.graphics.Camera
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.OrthographicCamera
@@ -164,8 +165,8 @@ class ColossusAwake(
             fx.burst(p, 4f, 0.6f, 0xff7a30)
             shake = max(shake, 0.3f)
         }
-        decor = DecorField(structures, ::decorReserved, cell = 30f, radius = 4, density = 0.62f)
-        decorSmall = DecorField(structures, ::decorReserved, DecorField.SMALL, cell = 11f, radius = 5, density = 0.72f, salt = 17)
+        decor = DecorField(structures, ::decorReserved, cell = 30f, distance = 210f, density = 0.62f)
+        decorSmall = DecorField(structures, ::decorReserved, DecorField.SMALL, cell = 11f, distance = 110f, density = 0.72f, salt = 17)
 
         harpoon = structures.buildStructure("solar_harpoon") ?: error("solar_harpoon")
         harpoon.visible = false
@@ -173,8 +174,6 @@ class ColossusAwake(
         sceneRoot = SceneNode().apply {
             add(fx.root)
             add(puzzle.root)
-            add(decor.root)
-            add(decorSmall.root)
             add(harpoon)
             for (r in rigs) add(r.root)
             add(rogue.root)
@@ -194,7 +193,6 @@ class ColossusAwake(
         sceneRoot.add(coreNode)
         colossus = Colossus(seed = 7L)
         colossusRenderer = ColossusRenderer(colossus, displayOutput = true)
-        colossusRenderer.rebuild()
         colossusShadow = ShadowMapper(2048, 256)
 
         Settings.load()
@@ -214,7 +212,7 @@ class ColossusAwake(
         decorSmall.update(controller.body.pos)
         updateCulling()
         structures.prepareDrawLists(sceneRoot, renderCtx)
-        world.rebuild(structures.stoneNodes)
+        rebuildCollisions()
 
         uiCam = OrthographicCamera()
         shapeShader = shader(UI_SHAPE_VERT, UI_SHAPE_FRAG)
@@ -1127,16 +1125,32 @@ class ColossusAwake(
         flash = max(0f, flash - rawDt * 1.4f)
     }
 
+    private fun rebuildCollisions() {
+        world.rebuild(structures.stoneNodes)
+        world.boxes.addAll(decor.boxes)
+        world.boxes.addAll(decorSmall.boxes)
+    }
+
+    private fun renderDecor(view: Camera, depth: Boolean) {
+        val s = if (depth) renderCtx.decorDepthShader else renderCtx.decorShader
+        s.bind()
+        if (depth) s.setUniformMatrix("u_projView", view.combined)
+        else renderCtx.bindCommonLighting(s, view.combined, view.position)
+        decor.render(view, renderCtx.cullCenter, s)
+        decorSmall.render(view, renderCtx.cullCenter, s)
+    }
+
     private fun renderScene(bigColossus: Boolean) {
         Gdx.gl.glDisable(GL20.GL_BLEND)
         Gdx.gl.glDepthMask(true)
         tmpShadowCenter.set(rogue.root.position)
         renderCtx.updateShadowCenter(tmpShadowCenter, sunOffset, halfExtent = 28.0f)
         structures.prepareDrawLists(sceneRoot, renderCtx)
-        world.rebuild(structures.stoneNodes)
+        rebuildCollisions()
 
         renderCtx.beginShadowPass()
         structures.renderShadowPass(renderCtx, renderCtx.shadowCam)
+        renderDecor(renderCtx.shadowCam, true)
         renderCtx.endShadowPass()
         val folding = stage == Stage.AWAKENING && stageTime > FLIGHT_END
         if (folding || farBakeCenter.dst2(tmpShadowCenter) > 40f * 40f) {
@@ -1144,6 +1158,7 @@ class ColossusAwake(
             renderCtx.updateFarShadow(tmpShadowCenter, sunOffset, halfExtent = 125f)
             renderCtx.beginFarShadowPass()
             structures.renderShadowPass(renderCtx, renderCtx.farCam)
+            renderDecor(renderCtx.farCam, true)
             renderCtx.endFarShadowPass()
         }
 
@@ -1191,6 +1206,7 @@ class ColossusAwake(
             colossusRenderer.alpha = 1f
             renderFallen()
         }
+        renderDecor(camera, false)
         structures.renderColorPass(renderCtx, camera, false)
         if (bigColossus || colossus.eyeGlow > 0.01f) colossusRenderer.renderEyeGlow(camera, time)
         fx.particles.render(camera, renderCtx.fogColorLinear, renderCtx.fogDensity)

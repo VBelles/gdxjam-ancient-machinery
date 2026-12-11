@@ -59,6 +59,11 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     private val ledgeData = FloatArray(maxCells * FLOATS)
     private var rockCount = 0
     private var ledgeCount = 0
+    private var restingRocks = 0
+    private var restingLedges = 0
+    private var resting = false
+    private val activeRocks get() = if (resting) restingRocks else rockCount
+    private val activeLedges get() = if (resting) restingLedges else ledgeCount
 
     private val eyePos0 = Vector3()
     private val eyePos1 = Vector3()
@@ -188,8 +193,31 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
         }
         rockCount = ro / FLOATS
         ledgeCount = lo / FLOATS
-        if (rockCount > 0) for (m in arrayOf(rockMeshFull, rockMeshFar)) m.setInstanceData(rockData, 0, ro)
-        if (ledgeCount > 0) ledgeMesh.setInstanceData(ledgeData, 0, lo)
+        restingRocks = partitionResting(rockData, ro)
+        restingLedges = partitionResting(ledgeData, lo)
+        uploadInstances(colossus.assembly == 0f)
+    }
+
+    // Keep potentially visible rubble first. The same seed threshold drives the start of
+    // assembly, so restoring the buried instances doesn't make any stones appear at once.
+    private fun partitionResting(data: FloatArray, size: Int): Int {
+        var next = 0
+        for (i in 0 until size step FLOATS) {
+            if (data[i + 5] >= REST_FRACTION) continue
+            for (j in 0 until FLOATS) {
+                val tmp = data[next + j]
+                data[next + j] = data[i + j]
+                data[i + j] = tmp
+            }
+            next += FLOATS
+        }
+        return next / FLOATS
+    }
+
+    private fun uploadInstances(dormant: Boolean) {
+        resting = dormant
+        if (activeRocks > 0) for (m in arrayOf(rockMeshFull, rockMeshFar)) m.setInstanceData(rockData, 0, activeRocks * FLOATS)
+        if (activeLedges > 0) ledgeMesh.setInstanceData(ledgeData, 0, activeLedges * FLOATS)
     }
 
     /** Draws an instanced [mesh]. Its vertex array keeps the divisors of whichever shader drew it last, and the depth and
@@ -209,6 +237,7 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
 
     fun renderShadow(shadow: ShadowMapper) {
         if (colossus.assembly < 0.85f) return
+        if (resting) uploadInstances(false)
         val bones = colossus.skeleton.bones
         for ((i, bone) in bones.withIndex()) System.arraycopy(bone.world.`val`, 0, boneMatrices, i * 16, 16)
         depthShader.bind()
@@ -221,6 +250,8 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
 
     fun render(camera: Camera, time: Float, sanctuaryX: Float = 0f, sanctuaryZ: Float = 92f, shadow: ShadowMapper? = null) {
         if (alpha <= 0.005f) return
+        val dormant = colossus.assembly == 0f
+        if (resting != dormant) uploadInstances(dormant)
         val fading = alpha < 0.999f
         val bones = colossus.skeleton.bones
         for ((i, bone) in bones.withIndex()) System.arraycopy(bone.world.`val`, 0, boneMatrices, i * 16, 16)
@@ -276,8 +307,8 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
             shader.setUniformf("u_chestCore", chestCore)
             shader.setUniformf("u_jawCore", jawCore)
             shadow?.bindToShader(shader)
-            if (rockCount > 0) draw(rockMesh, shader)
-            if (ledgeCount > 0) draw(ledgeMesh, shader)
+            if (activeRocks > 0) draw(rockMesh, shader)
+            if (activeLedges > 0) draw(ledgeMesh, shader)
 
             // 2. Recessed blackened-iron infernal clockwork gears inside ribcage & joints
             if (gearCount > 0 && colossus.assembly > 0.60f) {
@@ -380,6 +411,7 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     companion object {
         const val MAX_BONES = 32
         const val FLOATS = 12
+        private const val REST_FRACTION = 0.30f
 
         const val DISPLAY_GLSL = """
 vec3 displayEncode(vec3 x) {
@@ -649,9 +681,9 @@ void main() {
 
         // Smaller while buried, full size once they rise.
         float restAmt = 1.0 - ease;
-        float restShown = fract(h4 * 53.0 + h6 * 17.0) < (stray ? 0.1 : 0.3) ? (0.45 + 0.45 * h6) : 0.0;
+        float restShown = seed < (stray ? 0.1 : $REST_FRACTION) ? (0.45 + 0.45 * h6) : 0.0;
         // Far resting stones would only read as specks in the haze.
-        restShown *= smoothstep(170.0, 120.0, length(scXZ - u_camPos.xz));
+        restShown *= 1.0 - smoothstep(120.0, 170.0, length(scXZ - u_camPos.xz));
         float restScale = mix(restShown, 1.0, smoothstep(0.0, 0.22, localT));
         mat3 scatterRot = smallRot(
             (h4 - 0.5) * 0.3 * restAmt + mid * (h5 - 0.5) * 6.0,

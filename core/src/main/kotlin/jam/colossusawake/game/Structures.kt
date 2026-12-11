@@ -5,6 +5,7 @@ import com.badlogic.gdx.graphics.Camera
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.Mesh
 import com.badlogic.gdx.graphics.Texture
+import com.badlogic.gdx.graphics.glutils.ShaderProgram
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Quaternion
@@ -149,6 +150,7 @@ class StoneNode(
     val metalness: Float = 0.02f,
     val castShadow: Boolean = true,
 ) : SceneNode() {
+    internal var batch: ArrayList<StoneNode>? = null
     val worldBounds = BoundingBox()
     val planeData: FloatArray = FloatArray(PolyhedronBuilder.MAX_SHADER_PLANES * 4).apply {
         val count = min(geo.planes.size, PolyhedronBuilder.MAX_SHADER_PLANES)
@@ -170,20 +172,31 @@ class StoneNode(
     val planeCount: Int = min(geo.planes.size, PolyhedronBuilder.MAX_SHADER_PLANES)
 }
 
+/** Static mesh bounds follow the node transform. Cloth and trails stream world-space vertices. */
+abstract class MeshNode(val mesh: Mesh, private val localBounds: BoundingBox?) : SceneNode() {
+    private val worldBounds = BoundingBox()
+
+    fun updateBounds() {
+        if (localBounds != null) worldBounds.set(localBounds).mul(worldMatrix)
+    }
+
+    fun inView(camera: Camera): Boolean = localBounds == null || camera.frustum.boundsInFrustum(worldBounds)
+}
+
 /** Standard / emissive PBR mesh node (runes, crystals, ticks, glowing keystones). */
 class StandardNode(
-    val mesh: Mesh,
+    mesh: Mesh,
     val mat: StandardMaterial,
     val castShadow: Boolean = false,
-    val localBounds: BoundingBox = BoundingBox(Vector3(-0.3f, -0.3f, -0.3f), Vector3(0.3f, 0.3f, 0.3f)),
-) : SceneNode()
+    localBounds: BoundingBox? = mesh.calculateBoundingBox(),
+) : MeshNode(mesh, localBounds)
 
 /** Unlit basic mesh node (laser core, halo cylinders, and sword trail). */
 class BasicNode(
-    val mesh: Mesh,
+    mesh: Mesh,
     val mat: BasicMaterial,
     var drawIndexCount: Int = -1,
-) : SceneNode()
+) : MeshNode(mesh, if (drawIndexCount < 0) mesh.calculateBoundingBox() else null)
 
 /** Point light attached to a SceneNode transform. */
 class LightNode(
@@ -271,6 +284,15 @@ class Structures : Disposable {
     val stoneNodes: List<StoneNode> get() = stoneDrawList
 
     // Reusable scratch collections for rendering & picking
+    // Geometry is generated deterministically from the ordered planes. Group only stones
+    // with identical shading inputs, keeping their transforms and collisions independent.
+    private data class StoneKey(
+        val planes: List<PlaneSpec>, val joint: PlaneSpec?, val minY: Float, val maxY: Float,
+        val color: Vector3, val roughness: Float, val metalness: Float,
+    )
+    private val stoneGroups = HashMap<StoneKey, ArrayList<StoneNode>>()
+    private val activeGroups = ArrayList<ArrayList<StoneNode>>()
+    private val models = FloatArray(Shaders.MODEL_BATCH_SIZE * 16)
     private val stoneDrawList = ArrayList<StoneNode>(64)
     private val opaqueStdList = ArrayList<StandardNode>(64)
     private val transStdList = ArrayList<StandardNode>(16)
@@ -2209,6 +2231,8 @@ class Structures : Disposable {
 
     fun prepareDrawLists(root: SceneNode, ctx: RenderContext) {
         root.updateWorldMatrices(null)
+        for (group in activeGroups) group.clear()
+        activeGroups.clear()
         stoneDrawList.clear()
         opaqueStdList.clear()
         transStdList.clear()
@@ -2233,11 +2257,19 @@ class Structures : Disposable {
             val reach = ctx.cullDistance + node.cullRadius
             if (tmpVec.dst2(ctx.cullCenter) > reach * reach) return
         }
+        if (node is MeshNode) node.updateBounds()
         when (node) {
             is StoneNode -> {
                 // Keep off-screen stones for collisions and test each camera independently.
                 node.worldBounds.set(node.geo.boundingBox).mul(node.worldMatrix)
                 stoneDrawList.add(node)
+                val group = node.batch ?: run {
+                    val g = node.geo
+                    val key = StoneKey(g.planes, g.jointPlane, g.minY, g.maxY, node.baseColorLinear, node.roughness, node.metalness)
+                    stoneGroups.getOrPut(key) { ArrayList() }.also { node.batch = it }
+                }
+                if (group.isEmpty()) activeGroups.add(group)
+                group.add(node)
             }
             is StandardNode -> {
                 if (node.mat.opacity < 0.999f) transStdList.add(node) else opaqueStdList.add(node)
@@ -2264,19 +2296,57 @@ class Structures : Disposable {
         }
     }
 
+    private fun bindStone(s: ShaderProgram, n: StoneNode) {
+        s.setUniformf("u_baseColor", n.baseColorLinear)
+        s.setUniformf("u_roughness", n.roughness)
+        s.setUniformf("u_metalness", n.metalness)
+        s.setUniform4fv("u_planes", n.planeData, 0, PolyhedronBuilder.MAX_SHADER_PLANES * 4)
+        s.setUniformi("u_planeCount", n.planeCount)
+        s.setUniformf("u_minY", n.geo.minY)
+        s.setUniformf("u_maxY", n.geo.maxY)
+        val jp = n.geo.jointPlane
+        if (jp != null) {
+            s.setUniformf("u_hasJoint", 1f)
+            s.setUniformf("u_jointPlane", jp.n.x, jp.n.y, jp.n.z, jp.d)
+        } else {
+            s.setUniformf("u_hasJoint", 0f)
+            s.setUniformf("u_jointPlane", 0f, 1f, 0f, 999f)
+        }
+    }
+
+    private fun drawStones(camera: Camera, s: ShaderProgram, depth: Boolean) {
+        for (group in activeGroups) {
+            var count = 0
+            val mesh = group[0].geo.mesh
+            for (i in group.indices) {
+                val n = group[i]
+                if (depth && !n.castShadow || !camera.frustum.boundsInFrustum(n.worldBounds)) continue
+                if (count == 0 && !depth) bindStone(s, n)
+                n.worldMatrix.values.copyInto(models, count * 16)
+                if (++count == Shaders.MODEL_BATCH_SIZE) {
+                    drawModels(mesh, s, count)
+                    count = 0
+                }
+            }
+            if (count > 0) drawModels(mesh, s, count)
+        }
+    }
+
+    private fun drawModels(mesh: Mesh, s: ShaderProgram, count: Int) {
+        s.setUniformMatrix4fv("u_models[0]", models, 0, count * 16)
+        mesh.bind(s)
+        Gdx.gl30.glDrawElementsInstanced(GL20.GL_TRIANGLES, mesh.numIndices, GL20.GL_UNSIGNED_SHORT, 0, count)
+        mesh.unbind(s)
+    }
+
     fun renderShadowPass(ctx: RenderContext, camera: Camera) {
         val ds = ctx.depthShader
-        for (i in 0 until stoneDrawList.size) {
-            val n = stoneDrawList[i]
-            if (!n.castShadow || !camera.frustum.boundsInFrustum(n.worldBounds)) continue
-            ds.setUniformMatrix("u_model", n.worldMatrix)
-            n.geo.mesh.render(ds, GL20.GL_TRIANGLES)
-        }
+        drawStones(camera, ds, depth = true)
         for (i in 0 until opaqueStdList.size) {
             val n = opaqueStdList[i]
-            if (!n.castShadow) continue
+            if (!n.castShadow || !n.inView(camera)) continue
             if (n.mat.doubleSided) Gdx.gl.glDisable(GL20.GL_CULL_FACE) else Gdx.gl.glEnable(GL20.GL_CULL_FACE)
-            ds.setUniformMatrix("u_model", n.worldMatrix)
+            ds.setUniformMatrix("u_models[0]", n.worldMatrix)
             n.mesh.render(ds, GL20.GL_TRIANGLES)
         }
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
@@ -2300,27 +2370,7 @@ class Structures : Disposable {
             s.setUniformf("u_noiseStrength", ctx.noiseStrength)
             s.setUniformf("u_edgeStrength", ctx.edgeStrength)
 
-            for (i in 0 until stoneDrawList.size) {
-                val n = stoneDrawList[i]
-                if (!camera.frustum.boundsInFrustum(n.worldBounds)) continue
-                s.setUniformMatrix("u_model", n.worldMatrix)
-                s.setUniformf("u_baseColor", n.baseColorLinear)
-                s.setUniformf("u_roughness", n.roughness)
-                s.setUniformf("u_metalness", n.metalness)
-                s.setUniform4fv("u_planes", n.planeData, 0, PolyhedronBuilder.MAX_SHADER_PLANES * 4)
-                s.setUniformi("u_planeCount", n.planeCount)
-                s.setUniformf("u_minY", n.geo.minY)
-                s.setUniformf("u_maxY", n.geo.maxY)
-                val jp = n.geo.jointPlane
-                if (jp != null) {
-                    s.setUniformf("u_hasJoint", 1f)
-                    s.setUniformf("u_jointPlane", jp.n.x, jp.n.y, jp.n.z, jp.d)
-                } else {
-                    s.setUniformf("u_hasJoint", 0f)
-                    s.setUniformf("u_jointPlane", 0f, 1f, 0f, 999f)
-                }
-                n.geo.mesh.render(s, GL20.GL_TRIANGLES)
-            }
+            drawStones(camera, s, depth = false)
         }
 
         // 2. Opaque Standard/Glow PBR pieces
@@ -2330,6 +2380,7 @@ class Structures : Disposable {
             ctx.bindCommonLighting(s, projView, camPos)
             for (i in 0 until opaqueStdList.size) {
                 val n = opaqueStdList[i]
+                if (!n.inView(camera)) continue
                 if (n.mat.doubleSided) Gdx.gl.glDisable(GL20.GL_CULL_FACE) else Gdx.gl.glEnable(GL20.GL_CULL_FACE)
                 s.setUniformMatrix("u_model", n.worldMatrix)
                 s.setUniformf("u_baseColor", n.mat.colorLinear)
@@ -2354,6 +2405,7 @@ class Structures : Disposable {
             s.setUniformf("u_exposure", ctx.exposure)
             for (i in 0 until opaqueBasicList.size) {
                 val n = opaqueBasicList[i]
+                if (!n.inView(camera)) continue
                 if (n.mat.doubleSided) Gdx.gl.glDisable(GL20.GL_CULL_FACE) else Gdx.gl.glEnable(GL20.GL_CULL_FACE)
                 val tex = n.mat.texture
                 if (tex != null) {
@@ -2384,6 +2436,7 @@ class Structures : Disposable {
             ctx.bindCommonLighting(s, projView, camPos)
             for (i in 0 until transStdList.size) {
                 val n = transStdList[i]
+                if (!n.inView(camera)) continue
                 if (n.mat.doubleSided) Gdx.gl.glDisable(GL20.GL_CULL_FACE) else Gdx.gl.glEnable(GL20.GL_CULL_FACE)
                 s.setUniformMatrix("u_model", n.worldMatrix)
                 s.setUniformf("u_baseColor", n.mat.colorLinear)
@@ -2407,6 +2460,7 @@ class Structures : Disposable {
             s.setUniformf("u_exposure", ctx.exposure)
             for (i in 0 until transBasicList.size) {
                 val n = transBasicList[i]
+                if (!n.inView(camera)) continue
                 val cnt = n.drawIndexCount
                 if (cnt == 0) continue
                 if (n.mat.doubleSided) Gdx.gl.glDisable(GL20.GL_CULL_FACE) else Gdx.gl.glEnable(GL20.GL_CULL_FACE)
