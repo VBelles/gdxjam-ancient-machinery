@@ -14,6 +14,7 @@ class FightFx : Disposable {
         var radius = 0f
         var alive = false
         var hitDone = false
+        var passCue = false
         var dustTimer = 0f
     }
 
@@ -62,7 +63,11 @@ class FightFx : Disposable {
     /** Soft billboards for every spark, wisp and dust puff; rendered by the app after the opaque scene. */
     val particles = SoftParticles()
 
-    private val orbLight = LightNode(Colors.hexToLinear(ORB_ENEMY), 3.2f, 16f)
+    private val orbLight = LightNode(Colors.hexToLinear(ORB_ENEMY), 3.2f, 22f)
+    private val orbCoreMat = glow(0xffd9a0, 6f)
+    private val orbCore = StandardNode(sphereFine, orbCoreMat)
+    private val orbRingMats = Array(2) { glow(ORB_ENEMY, 3f, 1f, doubleSided = true) }
+    private val orbRings = Array(2) { StandardNode(ringMesh, orbRingMats[it]) }
     private var orbShown = false
     private val orbPrev = Vector3()
     private var sparkTimer = 0f
@@ -124,6 +129,8 @@ class FightFx : Disposable {
         val all = ArrayList<SceneNode>()
         for (sh in shards) all.add(sh.node)
         all.add(orbLight)
+        all.add(orbCore)
+        all.addAll(orbRings)
         for (l in lanes) { all.add(l.frame); all.add(l.fill); all.add(l.tip) }
         all.add(shield)
         all.addAll(runeNodes); all.addAll(runeHalos)
@@ -175,19 +182,46 @@ class FightFx : Disposable {
      * The orb is a swirling plasma sprite that sheds glowing wisps: they trail behind it, drift off and
      * erode away, so the ball reads as energy coming apart rather than a solid sphere.
      */
-    fun showOrb(pos: Vector3, radius: Float, friendly: Boolean, dt: Float) {
+    fun showOrb(pos: Vector3, gameRadius: Float, friendly: Boolean, dt: Float, strike: Float = 0f) {
+        val radius = gameRadius * ORB_VISUAL_SCALE
         val hex = if (friendly) ORB_FRIENDLY else ORB_ENEMY
         val hot = if (friendly) 0xd8fbff else 0xffd9a0
         orbLight.colorLinear.set(Colors.hexToLinear(hex))
         orbLight.visible = true
         orbLight.position.set(pos)
-        orbLight.intensity = 3.2f + 0.6f * sin(clock * 23f)
+        orbLight.intensity = (4.5f + 0.8f * sin(clock * 23f)) * (1f + strike)
         if (!orbShown) orbPrev.set(pos)
         orbShown = true
         val flicker = 1f + 0.06f * sin(clock * 31f) + 0.04f * sin(clock * 17f + 1.3f)
-        particles.sprite(SoftParticles.GLOW_SPRITE, pos, radius * 2.3f, hex, 0.22f, 0f)
+        val beat = 0.5f + 0.5f * sin(clock * 18f)
+        particles.sprite(SoftParticles.GLOW_SPRITE, pos, radius * (2.3f + 0.8f * strike * beat), hex, 0.3f + 0.3f * strike, 0f)
         particles.sprite(SoftParticles.PLASMA, pos, radius * 1.55f * flicker, hex, 0.95f, 3f, 1.1f)
         particles.sprite(SoftParticles.PLASMA, pos, radius * 0.75f, hot, 0.7f, 11f, 1.15f)
+
+        setColor(orbCoreMat, hot)
+        orbCoreMat.emissiveIntensity = 6f + 6f * strike * beat
+        orbCore.visible = true
+        orbCore.position.set(pos)
+        val core = radius * 0.4f * (1f + 0.08f * sin(clock * 9f))
+        orbCore.scale.set(core, core, core)
+        for (i in 0..1) {
+            val ring = orbRings[i]
+            setColor(orbRingMats[i], if (strike > 0.5f && beat > 0.5f) 0xffffff else hex)
+            orbRingMats[i].emissiveIntensity = 2.5f + 5f * strike
+            ring.visible = true
+            ring.position.set(pos)
+            val rs = radius * (1.05f + 0.35f * strike * beat + 0.12f * i)
+            ring.scale.set(rs, rs, rs)
+            val dir = if (i == 0) 1f else -1.3f
+            ring.rotX = clock * 2.1f * dir + i * 1.2f
+            ring.rotY = clock * 1.3f * dir
+            ring.rotZ = clock * 0.7f + i * 0.8f
+        }
+        if (!friendly && MathUtils.randomBoolean((dt * 40f).coerceAtMost(1f))) {
+            randomDir(rnd)
+            tmp.set(pos).mulAdd(rnd, radius * 0.9f)
+            emit(SoftParticles.SMOKE, tmp, rnd.x * 0.8f, rnd.y * 0.8f + 0.4f, rnd.z * 0.8f, MathUtils.random(0.5f, 0.9f), radius * 0.5f, radius * 1.3f, ORB_SMOKE, 0.38f, -0.3f, 1.5f)
+        }
         val mvx = (pos.x - orbPrev.x) / dt.coerceAtLeast(1e-3f)
         val mvy = (pos.y - orbPrev.y) / dt.coerceAtLeast(1e-3f)
         val mvz = (pos.z - orbPrev.z) / dt.coerceAtLeast(1e-3f)
@@ -217,6 +251,8 @@ class FightFx : Disposable {
 
     fun hideOrb() {
         orbLight.visible = false
+        orbCore.visible = false
+        for (r in orbRings) r.visible = false
         orbShown = false
     }
 
@@ -346,18 +382,18 @@ class FightFx : Disposable {
         l.tipMat.opacity = alpha * (0.3f + 0.6f * fill)
     }
 
-    fun setChain(from: Vector3?, to: Vector3?, progress: Float, time: Float) {
-        if (from == null || to == null || progress <= 0.001f) {
+    fun setChain(from: Vector3?, to: Vector3?, progress: Float, time: Float, start: Float = 0f) {
+        if (from == null || to == null || progress <= 0.001f || start >= 0.999f) {
             for (b in chainBeads) b.visible = false
             chainTip.visible = false
             return
         }
-        val sag = 2.6f
+        val sag = ColossusFight.CHAIN_SAG
         val scroll = (time * 0.9f) % 1f
         for (i in 0 until CHAIN_BEADS) {
             val u = ((i + scroll) / CHAIN_BEADS)
             val n = chainBeads[i]
-            if (u > progress) {
+            if (u > progress || u < start) {
                 n.visible = false
                 continue
             }
@@ -395,6 +431,7 @@ class FightFx : Disposable {
         val w = waves.firstOrNull { !it.alive } ?: waves.first()
         w.alive = true
         w.hitDone = false
+        w.passCue = false
         w.radius = 4.2f
         w.center.set(center.x, 0f, center.z)
         w.dustTimer = 0f
@@ -551,6 +588,8 @@ class FightFx : Disposable {
 
     companion object {
         const val ORB_ENEMY = 0xff6a1a
+        const val ORB_SMOKE = 0x2a0c06
+        const val ORB_VISUAL_SCALE = 1.7f
         const val ORB_FRIENDLY = 0x6cf0ff
         const val WAVE_SPEED = 19f
         const val WAVE_MAX = 150f

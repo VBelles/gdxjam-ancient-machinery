@@ -78,6 +78,12 @@ class Colossus(seed: Long) {
     private val stride = rnd.range(0.20f, 0.25f)
     private var phase = 0f
     val gaitPhase: Float get() = phase
+
+    /** Speeds up the stride cycle; the ending's horde marches faster than the monumental fight gait. */
+    var gaitScale = 1f
+
+    /** Shifts the pose along the stride without touching the step clock, so posed copies walk out of step. */
+    var phaseOffset = 0f
     private var prevCos = 1f
     private var time = 0f
 
@@ -89,6 +95,9 @@ class Colossus(seed: Long) {
         private set
     var justStepped = false
         private set
+
+    /** Metres above (or below) the terrain; only the far-off menu and ending shots move it. */
+    var groundOffset = 0f
 
     val hitPos = Array(MAX_HITS) { Vector3() }
     val hitDir = Array(MAX_HITS) { Vector3(0f, 1f, 0f) }
@@ -481,6 +490,9 @@ class Colossus(seed: Long) {
         out.set(0f, 0f, 1f).rot(bones[head].world).nor()
 
     fun resetEncounter() {
+        groundOffset = 0f
+        gaitScale = 1f
+        phaseOffset = 0f
         hp = MAX_HP
         fightState = ColossusFightState.PATROL
         kneelAmount = 0f
@@ -586,9 +598,9 @@ class Colossus(seed: Long) {
         val walkWanted = walking && fightState == ColossusFightState.PATROL
         walkBlend = if (walkWanted) min(1f, walkBlend + dt * 1.2f) else max(0f, walkBlend - dt * 1.2f)
         val walkActive = walkBlend > 0f
-        if (walkActive) phase += dt * cadence * walkBlend
-        val s = sin(phase)
-        val c = cos(phase)
+        if (walkActive) phase += dt * cadence * walkBlend * gaitScale
+        val s = sin(phase + phaseOffset)
+        val c = cos(phase + phaseOffset)
         val step = walkBlend * (1f - kneelAmount)
         val k = kneelAmount
         val strain = if (fightState == ColossusFightState.KNEELING) {
@@ -671,7 +683,7 @@ class Colossus(seed: Long) {
             position.x += sin(heading) * speed * dt
             position.z += cos(heading) * speed * dt
         }
-        position.y = Terrain.height(position.x, position.z)
+        position.y = Terrain.height(position.x, position.z) + groundOffset
         root.setToTranslation(position).rotateRad(Vector3.Y, heading)
         skeleton.update(root)
         if (isAssembled) {

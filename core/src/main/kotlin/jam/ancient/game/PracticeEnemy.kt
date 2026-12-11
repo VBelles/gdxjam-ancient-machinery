@@ -124,6 +124,16 @@ class PracticeEnemy(
         wardFlash = 0f
     }
 
+    /** Cuts the wait before the next charge, e.g. when the player stands baiting it behind a sunbeam. */
+    fun provoke() {
+        if (state == State.WANDER) attackCooldown = min(attackCooldown, PROVOKED_WAIT)
+    }
+
+    fun kill() {
+        state = State.DEAD
+        deathTime = 0f
+    }
+
     /** Heights the player's blade must be within to connect. */
     fun testBladeHit(base: Vector3, tip: Vector3): Boolean {
         if (!alive) return false
@@ -205,6 +215,7 @@ class PracticeEnemy(
                     stateTime = 0f
                     justStartedCharge = true
                     lungeDir.set(toPlayer)
+                    Audio.playAt("sentinel_telegraph", dist, 30f, 0.8f)
                 }
             }
             State.TELEGRAPH -> {
@@ -214,6 +225,7 @@ class PracticeEnemy(
                     lungeDir.set(sin(yaw), 0f, cos(yaw))
                 }
                 if (stateTime >= telegraphTime) {
+                    Audio.playAt("sentinel_lunge", dist, 30f, 0.85f, jitter = 0.07f)
                     state = State.LUNGE
                     stateTime = 0f
                     lungeHitDone = false
@@ -366,6 +378,7 @@ class PracticeEnemy(
         const val RADIUS = 0.7f
         const val STUN_TIME = 1.7f
         const val WINDED_TIME = 1.3f
+        private const val PROVOKED_WAIT = 0.35f
         private const val AIM_PART = 0.7f
     }
 }

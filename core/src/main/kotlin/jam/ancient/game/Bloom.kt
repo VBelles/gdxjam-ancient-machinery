@@ -33,6 +33,11 @@ class Bloom : Disposable {
     private var w = 0
     private var h = 0
 
+    /** Fraction of the window resolution the 3D scene is rendered at; the composite scales it back up. */
+    var renderScale = 1f
+    val sceneWidth: Int get() = w
+    val sceneHeight: Int get() = h
+
     private fun fbo(width: Int, height: Int, depth: Boolean): FrameBuffer {
         val f = FrameBuffer(Pixmap.Format.RGBA8888, width, height, depth)
         f.colorBufferTexture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
@@ -41,8 +46,8 @@ class Bloom : Disposable {
     }
 
     private fun ensure() {
-        val bw = Gdx.graphics.backBufferWidth.coerceAtLeast(1)
-        val bh = Gdx.graphics.backBufferHeight.coerceAtLeast(1)
+        val bw = (Gdx.graphics.backBufferWidth * renderScale).toInt().coerceAtLeast(1)
+        val bh = (Gdx.graphics.backBufferHeight * renderScale).toInt().coerceAtLeast(1)
         if (scene != null && bw == w && bh == h) return
         disposeBuffers()
         w = bw

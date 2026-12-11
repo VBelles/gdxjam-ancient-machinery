@@ -109,13 +109,13 @@ class DecorField(
 
     companion object {
         val LARGE = listOf(
-            Kind("desert_props", 18, 0.46f),
-            Kind("ruin", 5, 0.14f),
-            Kind("wall", 5, 0.12f),
-            Kind("small", 5, 0.12f),
-            Kind("capital", 3, 0.09f),
-            Kind("arch", 2, 0.07f),
+            Kind("desert_props", 30, 0.46f),
+            Kind("ruin", 9, 0.14f),
+            Kind("wall", 8, 0.12f),
+            Kind("small", 8, 0.12f),
+            Kind("capital", 6, 0.09f),
+            Kind("arch", 5, 0.07f),
         )
-        val SMALL = listOf(Kind("rocks", 56, 0.74f), Kind("cactus", 18, 0.26f))
+        val SMALL = listOf(Kind("rocks", 84, 0.74f), Kind("cactus", 28, 0.26f))
     }
 }

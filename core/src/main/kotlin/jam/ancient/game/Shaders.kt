@@ -161,10 +161,10 @@ class RenderContext : Disposable {
     fun beginFarShadowPass() {
         farFbo.begin()
         Gdx.gl.glViewport(0, 0, farMapSize, farMapSize)
+        Gdx.gl.glDepthMask(true)
         Gdx.gl.glClearColor(1f, 1f, 1f, 1f)
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
-        Gdx.gl.glDepthMask(true)
         Gdx.gl.glDisable(GL20.GL_BLEND)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
         Gdx.gl.glCullFace(GL20.GL_BACK)
@@ -179,10 +179,10 @@ class RenderContext : Disposable {
     fun beginShadowPass() {
         shadowFbo.begin()
         Gdx.gl.glViewport(0, 0, shadowMapSize, shadowMapSize)
+        Gdx.gl.glDepthMask(true)
         Gdx.gl.glClearColor(1f, 1f, 1f, 1f)
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
-        Gdx.gl.glDepthMask(true)
         Gdx.gl.glDisable(GL20.GL_BLEND)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
         Gdx.gl.glCullFace(GL20.GL_BACK)
@@ -408,14 +408,20 @@ float cascadeLit(sampler2D tex, mat4 lpv, float texel, float texelW, float range
     if (edge <= 0.0 || proj.z > 0.999) { edge = 0.0; return 1.0; }
     float bias = texelW * (0.9 + 2.2 * (1.0 - ndl)) / range;
     float cur = proj.z - bias;
+    // 3x3 texel-centred taps weighted bilinearly: a 2x2 filtered PCF with smooth, step-free edges.
+    vec2 uv = proj.xy / texel - 0.5;
+    vec2 base = floor(uv);
+    vec2 f = uv - base;
+    vec3 wx = vec3(1.0 - f.x, 1.0, f.x);
+    vec3 wy = vec3(1.0 - f.y, 1.0, f.y);
     float lit = 0.0;
     for (int x = -1; x <= 1; x++) {
         for (int y = -1; y <= 1; y++) {
-            float d = unpackDepth24(texture(tex, proj.xy + vec2(float(x), float(y)) * texel * 1.15).rgb);
-            lit += step(cur, d);
+            float d = unpackDepth24(texture(tex, (base + vec2(float(x), float(y)) + 0.5) * texel).rgb);
+            lit += step(cur, d) * wx[x + 1] * wy[y + 1];
         }
     }
-    return lit / 9.0;
+    return lit / 4.0;
 }
 
 float sampleShadowPCF(vec3 worldPos, vec3 normal) {

@@ -3,6 +3,8 @@ package jam.ancient.web
 import com.github.xpenatan.gdx.teavm.backends.web.WebApplication
 import com.github.xpenatan.gdx.teavm.backends.web.WebApplicationConfiguration
 import jam.ancient.game.AncientMachinery
+import jam.ancient.game.Gamepad
+import jam.ancient.game.GamepadSource
 import org.teavm.jso.JSBody
 
 fun main() {
@@ -14,6 +16,11 @@ fun main() {
         // Mobile viewport meta switches the page to CSS pixels (~844x390 in landscape);
         // scale the WebGL backing buffer by devicePixelRatio so mobile renders at native resolution.
         usePhysicalPixels = mobile
+    }
+    Gamepad.source = GamepadSource { raw ->
+        if (!pollPad()) return@GamepadSource false
+        for (i in raw.indices) raw[i] = padValue(i)
+        true
     }
     WebApplication(AncientMachinery(), config)
 }
@@ -278,3 +285,29 @@ fun main() {
     """,
 )
 private external fun prepareMobilePage(): Boolean
+
+/** Snapshots the first pad with the browser's standard (Xbox) mapping into window.__amPad, in [Gamepad]'s order. */
+@JSBody(
+    script = """
+        var pads = navigator.getGamepads ? navigator.getGamepads() : null;
+        if (!pads) return false;
+        for (var i = 0; i < pads.length; i++) {
+            var p = pads[i];
+            if (!p || !p.connected || p.mapping !== 'standard') continue;
+            var o = window.__amPad || (window.__amPad = new Float32Array(20));
+            var b = p.buttons, a = p.axes;
+            function v(k) { return b[k] ? (b[k].value || (b[k].pressed ? 1 : 0)) : 0; }
+            for (var k = 0; k < 4; k++) o[k] = a[k] || 0;
+            o[4] = v(6);
+            o[5] = v(7);
+            var map = [0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15];
+            for (var j = 0; j < map.length; j++) o[6 + j] = v(map[j]);
+            return true;
+        }
+        return false;
+    """,
+)
+private external fun pollPad(): Boolean
+
+@JSBody(params = ["i"], script = "return window.__amPad[i];")
+private external fun padValue(i: Int): Float

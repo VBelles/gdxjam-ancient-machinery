@@ -74,10 +74,12 @@ class PlayerController(
 
     private var flightT = -1f
     private var flightDur = 1f
+    private var flightRise = false
     private var flightVy0 = 0f
     private val flightFrom = Vector3()
     private val flightTo = Vector3()
     private val pinPoint = Vector3()
+    private var hanging = false
 
     /** Facing direction on XZ. */
     private fun facing(out: Vector3): Vector3 = out.set(sin(rogue.root.rotY), 0f, cos(rogue.root.rotY))
@@ -97,24 +99,34 @@ class PlayerController(
 
     private var attackBuffer = 0f
 
-    fun place(x: Float, y: Float, z: Float, yaw: Float) {
+    /** Teleports the player; [settle] re-drapes the cape, off for scripted step-by-step moves. */
+    fun place(x: Float, y: Float, z: Float, yaw: Float, settle: Boolean = true) {
         flightT = -1f
         pinned = false
+        hanging = false
         scriptYaw = null
         body.pos.set(x, y, z)
         body.vy = 0f
         body.grounded = true
+        body.groundY = y
+        hVel.setZero()
+        knockVel.setZero()
+        dodgeTime = -1f
         rogue.root.position.set(body.pos)
         rogue.root.rotY = yaw
+        if (settle) rogue.settleCloth()
     }
 
-    fun launchToward(to: Vector3, duration: Float) {
+    /** Ballistic flight to [to] in [duration] s; [rise] holds the forward motion back early so the arc first climbs. */
+    fun launchToward(to: Vector3, duration: Float, rise: Boolean = false) {
+        flightRise = rise
         flightFrom.set(body.pos)
         flightTo.set(to)
         flightDur = duration
         flightVy0 = ((to.y - body.pos.y) + 0.5f * Units.GRAVITY * duration * duration) / duration
         flightT = 0f
         pinned = false
+        hanging = false
         body.grounded = false
         dodgeTime = -1f
         rogue.cancelAttack()
@@ -124,6 +136,17 @@ class PlayerController(
         pinPoint.set(p)
     }
 
+    /** Hangs from something moving (the harpoon chain): the owner drives [pinTo] every frame, the body stays airborne. */
+    fun hang(at: Vector3) {
+        flightT = -1f
+        pinned = true
+        hanging = true
+        pinPoint.set(at)
+        body.grounded = false
+        dodgeTime = -1f
+        rogue.cancelAttack()
+    }
+
     /** Takes a hit unless invulnerable: shoved [power] m/s along [dir] and popped up at [lift] m/s. */
     fun receiveHit(dir: Vector3, power: Float = 7.5f, lift: Float = 0f): Boolean {
         if (invulnTime > 0f || isFlying || pinned) return false
@@ -131,7 +154,16 @@ class PlayerController(
         return true
     }
 
+    /** Thrown back by a hazard (a sunbeam) every time it is touched, unlike [receiveHit] which grants invulnerability. */
+    fun repel(dir: Vector3, power: Float, lift: Float): Boolean {
+        if (hurtTime > 0f || isFlying || pinned) return false
+        hurt(dir, power, lift)
+        invulnTime = 0f
+        return true
+    }
+
     /** Sword bounced off something solid: a short shove back and the swing is cut, no damage. */
+
     fun recoil(dir: Vector3, power: Float) {
         if (isFlying || pinned) return
         knockVel.set(dir.x, 0f, dir.z).nor().scl(power)
@@ -150,15 +182,17 @@ class PlayerController(
             flightT += dt
             val u = (flightT / flightDur).coerceIn(0f, 1f)
             val tt = u * flightDur
+            val h = if (flightRise) u * u * (1.5f - 0.5f * u) else u
+            val dh = if (flightRise) u * (3f - 1.5f * u) else 1f
             body.pos.set(
-                MathUtils.lerp(flightFrom.x, flightTo.x, u),
+                MathUtils.lerp(flightFrom.x, flightTo.x, h),
                 flightFrom.y + flightVy0 * tt - 0.5f * Units.GRAVITY * tt * tt,
-                MathUtils.lerp(flightFrom.z, flightTo.z, u),
+                MathUtils.lerp(flightFrom.z, flightTo.z, h),
             )
             body.vy = flightVy0 - Units.GRAVITY * tt
             body.grounded = false
             body.groundY = 0f
-            hVel.set((flightTo.x - flightFrom.x) / flightDur, 0f, (flightTo.z - flightFrom.z) / flightDur)
+            hVel.set((flightTo.x - flightFrom.x) / flightDur, 0f, (flightTo.z - flightFrom.z) / flightDur).scl(dh)
             if (u >= 1f) {
                 flightT = -1f
                 pinned = true
@@ -171,9 +205,9 @@ class PlayerController(
             }
         } else {
             body.pos.set(pinPoint)
-            body.vy = 0f
-            body.grounded = true
-            body.groundY = pinPoint.y
+            body.vy = if (hanging) HANG_VY else 0f
+            body.grounded = !hanging
+            body.groundY = if (hanging) 0f else pinPoint.y
         }
         if (pinned && attackBuffer > 0f && hurtTime <= 0f) {
             if (rogue.triggerAttack()) attackBuffer = 0f
@@ -188,6 +222,10 @@ class PlayerController(
         rogue.root.position.set(body.pos)
         driveRogue(dt, t, false)
     }
+
+    /** Held Shift: a modest run boost, ignored while locked on or swinging. */
+    var sprinting = false
+    private var sprintBlend = 0f
 
     fun update(
         dt: Float,
@@ -261,8 +299,9 @@ class PlayerController(
         }
 
         // --- Horizontal velocity ---
-        val speed = if (tgt != null) 3.8f else 4.7f
         val attackScale = if (attacking) 0.4f else 1f
+        sprintBlend = MathUtils.clamp(sprintBlend + (if (sprinting && tgt == null && !attacking && body.grounded) dt else -dt) * 4f, 0f, 1f)
+        val speed = if (tgt != null) 3.8f else 4.7f * (1f + (SPRINT_BOOST - 1f) * sprintBlend)
         if (isDodging) {
             dodgeTime += dt
             val airPart = if (body.grounded && dodgeTime > 0.1f) 0.35f else 1f
@@ -358,7 +397,7 @@ class PlayerController(
         facing(tmp2)
         m.runSpeedFactor = if (hSpeed > 0.1f) {
             val along = (hVel.x * tmp2.x + hVel.z * tmp2.z) / hSpeed
-            MathUtils.clamp(hSpeed / 4.7f, 0.5f, 1.15f) * (if (along < -0.3f) -1f else 1f)
+            MathUtils.clamp(hSpeed / 4.7f, 0.5f, 1.4f) * (if (along < -0.3f) -1f else 1f)
         } else 1f
 
         rogue.update(dt, t, m)
@@ -415,8 +454,10 @@ class PlayerController(
 
     companion object {
         const val ATTACK_BUFFER = 0.22f
+        const val HANG_VY = 3f
         const val DODGE_HOP = 0.2f
         const val DODGE_SPEED = 8.5f
+        const val SPRINT_BOOST = 1.32f
         const val DODGE_DURATION = 0.36f
         const val DODGE_IFRAMES = 0.30f
     }

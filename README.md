@@ -1,6 +1,6 @@
-# Ancient Machinery
+# Colossus Awake
 
-Entry for the libGDX Game Jam, December 2026. Theme: *ancient machinery*.
+Entry for libGDX Jam #39, December 2026. Theme: *ancient machinery*.
 
 Written in Kotlin only. Desktop runs on LWJGL3. Web is compiled to JavaScript or WebAssembly by
 [gdx-teavm](https://github.com/xpenatan/gdx-teavm). TeaVM compiles JVM bytecode, so Kotlin works there,

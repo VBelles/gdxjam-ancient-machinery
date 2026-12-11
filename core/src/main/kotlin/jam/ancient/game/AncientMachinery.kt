@@ -10,13 +10,12 @@ import com.badlogic.gdx.graphics.OrthographicCamera
 import com.badlogic.gdx.graphics.PerspectiveCamera
 import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.PixmapIO
-import com.badlogic.gdx.graphics.g2d.BitmapFont
-import com.badlogic.gdx.graphics.g2d.GlyphLayout
 import com.badlogic.gdx.graphics.g2d.SpriteBatch
 import com.badlogic.gdx.graphics.glutils.ShaderProgram
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Vector3
+import com.badlogic.gdx.utils.Align
 import com.badlogic.gdx.utils.BufferUtils
 import com.badlogic.gdx.utils.ScreenUtils
 import jam.ancient.colossus.Colossus
@@ -28,6 +27,7 @@ import jam.ancient.render.ShadowMapper
 import jam.ancient.render.shader
 import jam.ancient.world.Terrain
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
@@ -43,13 +43,14 @@ import kotlin.math.sin
 class AncientMachinery(
     private val snapPath: String? = null,
     private val debugCam: FloatArray? = null,
-    private val startStage: Int = 1,
+    private val startStage: Int = 0,
     private val startPhase: String? = null,
+    private val startCommands: String? = null,
     private val startAt: FloatArray? = null,
     private val snapTime: Float = 0f,
 ) : ApplicationAdapter() {
 
-    private enum class Stage { PUZZLES, AWAKENING, FIGHT }
+    private enum class Stage { TITLE, PUZZLES, AWAKENING, FIGHT, ENDING }
 
     private lateinit var camera: PerspectiveCamera
     private lateinit var renderCtx: RenderContext
@@ -89,7 +90,6 @@ class AncientMachinery(
     private lateinit var sky: SkyRenderer
     private lateinit var mountains: DistantMountains
     private lateinit var particles: AtmosphereParticlesRenderer
-    private lateinit var pad: SceneNode
     private lateinit var harpoon: SceneNode
     private lateinit var rigs: List<SentinelRig>
     private var stage = Stage.PUZZLES
@@ -103,8 +103,9 @@ class AncientMachinery(
     private lateinit var batchShader: ShaderProgram
     private lateinit var shapes: ShapeRenderer
     private lateinit var batch: SpriteBatch
-    private lateinit var font: BitmapFont
-    private val glyphLayout = GlyphLayout()
+    private lateinit var ui: Ui
+    private lateinit var menu: Menu
+    private lateinit var console: DebugConsole
 
     private val camTarget = Vector3(0f, 1.25f, 0f)
     private var yaw = 0f
@@ -119,6 +120,7 @@ class AncientMachinery(
     private var shake = 0f
     private var flash = 0f
     private var time = 0f
+    private var realTime = 0f
     private var frames = 0
     private var snapped = false
     private var lastPhase = ColossusFight.Phase.INTRO
@@ -154,11 +156,14 @@ class AncientMachinery(
 
         puzzle = PuzzleWorld(structures)
         puzzle.onEvent = { puzzleBanner = it; puzzleBannerTime = 3.2f }
-        decor = DecorField(structures, ::decorReserved, cell = 30f, density = 0.62f)
-        decorSmall = DecorField(structures, ::decorReserved, DecorField.SMALL, cell = 11f, radius = 4, density = 0.72f, salt = 17)
+        puzzle.onShatter = { p ->
+            fx.shatter(p, 24, WARDEN_SHARDS, 7f, 0.3f)
+            fx.burst(p, 4f, 0.6f, 0xff7a30)
+            shake = max(shake, 0.3f)
+        }
+        decor = DecorField(structures, ::decorReserved, cell = 30f, radius = 4, density = 0.62f)
+        decorSmall = DecorField(structures, ::decorReserved, DecorField.SMALL, cell = 11f, radius = 5, density = 0.72f, salt = 17)
 
-        pad = structures.buildStructure("launch_pad") ?: error("launch_pad")
-        pad.visible = false
         harpoon = structures.buildStructure("solar_harpoon") ?: error("solar_harpoon")
         harpoon.visible = false
         rigs = List(SWARM_SIZE) { structures.buildSentinelRig().also { r -> r.root.visible = false } }
@@ -169,7 +174,6 @@ class AncientMachinery(
             add(decorSmall.root)
             add(harpoon)
             for (r in rigs) add(r.root)
-            add(pad)
             add(rogue.root)
             add(rogue.worldEffectsRoot)
         }
@@ -190,13 +194,16 @@ class AncientMachinery(
         colossusRenderer.rebuild()
         colossusShadow = ShadowMapper(2048, 256)
 
+        Settings.load()
+        if (snapPath == null) Audio.load()
         controller = PlayerController(rogue, world)
         world.useTerrain = true
         when (startStage) {
             4 -> { enterStage2(); beginAwakening() }
             3 -> enterStage3()
             2 -> enterStage2()
-            else -> enterStage1()
+            1 -> enterStage1()
+            else -> titleScene()
         }
         startAt?.let { controller.place(it[0], Terrain.height(it[0], it[1]) + (if (it.size > 2) it[2] else 0f), it[1], 0f) }
         startPhase?.let { if (stage == Stage.FIGHT) fight.debugSkip(it) }
@@ -211,43 +218,42 @@ class AncientMachinery(
         batchShader = shader(UI_BATCH_VERT, UI_BATCH_FRAG)
         shapes = ShapeRenderer(512, shapeShader)
         batch = SpriteBatch(256, batchShader)
-        font = BitmapFont().apply { data.setScale(0.92f) }
+        ui = Ui(shapes, batch)
+        menu = Menu(ui, menuHost)
+        if (stage == Stage.TITLE) menu.open(Menu.Screen.TITLE)
+        console = DebugConsole(ui).also(::registerCommands)
+        startCommands?.split(';')?.forEach { console.run(it) }
 
         Gdx.input.inputProcessor = object : InputAdapter() {
-            private var downX = 0
-            private var downY = 0
-            private var lastX = 0
-            private var lastY = 0
-            private var orbiting = false
-
-            override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
-                if (button == Input.Buttons.RIGHT) {
-                    lockHeld = true
-                    return true
-                }
-                downX = screenX; downY = screenY
-                lastX = screenX; lastY = screenY
-                orbiting = true
+            private fun look(): Boolean {
+                if (!Gdx.input.isCursorCatched || menu.active) return false
+                val speed = Settings.cameraSpeed
+                val flip = if (Settings.invertY) -1f else 1f
+                yaw -= Gdx.input.deltaX * MOUSE_YAW * speed
+                pitch = MathUtils.clamp(pitch + Gdx.input.deltaY * MOUSE_PITCH * speed * flip, if (stage == Stage.FIGHT) -0.6f else 0.04f, (PI * 0.48).toFloat())
                 return true
             }
 
-            override fun touchDragged(screenX: Int, screenY: Int, pointer: Int): Boolean {
-                if (!orbiting) return false
-                yaw -= (screenX - lastX) * 0.0065f
-                pitch = MathUtils.clamp(pitch + (screenY - lastY) * 0.0055f, if (stage == Stage.FIGHT) -0.6f else 0.04f, (PI * 0.48).toFloat())
-                lastX = screenX; lastY = screenY
+            override fun mouseMoved(screenX: Int, screenY: Int): Boolean = menu.pointerMoved(screenX, screenY) || look()
+
+            override fun touchDragged(screenX: Int, screenY: Int, pointer: Int): Boolean = look()
+
+            override fun touchDown(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
+                Audio.unlock()
+                if (menu.pointerDown(screenX, screenY)) return true
+                if (wantsCursorCaught() && !Gdx.input.isCursorCatched) {
+                    catchCursor(true)
+                    return true
+                }
+                when (button) {
+                    Input.Buttons.RIGHT -> lockHeld = true
+                    Input.Buttons.LEFT -> attack()
+                }
                 return true
             }
 
             override fun touchUp(screenX: Int, screenY: Int, pointer: Int, button: Int): Boolean {
-                if (button == Input.Buttons.RIGHT) {
-                    lockHeld = false
-                    return true
-                }
-                if (!orbiting) return false
-                orbiting = false
-                val d = hypot((screenX - downX).toDouble(), (screenY - downY).toDouble())
-                if (d <= 6.0 && button == Input.Buttons.LEFT) attack()
+                if (button == Input.Buttons.RIGHT) lockHeld = false
                 return true
             }
 
@@ -256,17 +262,19 @@ class AncientMachinery(
                 return true
             }
 
+            override fun keyTyped(character: Char): Boolean = console.keyTyped(character)
+
             override fun keyDown(keycode: Int): Boolean {
+                Audio.unlock()
+                if (console.keyDown(keycode)) return true
+                if (keycode == Input.Keys.M) { Audio.toggleMute(); return true }
+                if (menu.keyDown(keycode)) return true
                 when (keycode) {
-                    Input.Keys.SPACE -> if (!inputLocked()) controller.requestJump()
-                    Input.Keys.F -> attack()
+                    Input.Keys.ESCAPE, Input.Keys.P -> if (canPause()) menu.open(Menu.Screen.PAUSE)
+                    Input.Keys.SPACE -> if (puzzle.holding) puzzle.release() else if (!inputLocked()) controller.requestJump()
                     Input.Keys.E -> interact()
                     Input.Keys.Q, Input.Keys.TAB -> lockToggled = !lockToggled
                     Input.Keys.R -> if (stage == Stage.FIGHT) fight.restart()
-                    Input.Keys.NUM_1, Input.Keys.NUMPAD_1 -> enterStage1()
-                    Input.Keys.NUM_2, Input.Keys.NUMPAD_2 -> enterStage2()
-                    Input.Keys.NUM_3, Input.Keys.NUMPAD_3 -> enterStage3()
-                    Input.Keys.NUM_4, Input.Keys.NUMPAD_4 -> { enterStage2(); beginAwakening() }
                     else -> return false
                 }
                 return true
@@ -274,10 +282,158 @@ class AncientMachinery(
         }
     }
 
-    private fun inputLocked(): Boolean = when (stage) {
+    private var cursorWasCaught = false
+
+    private fun wantsCursorCaught(): Boolean = snapPath == null && !menu.active && (stage == Stage.PUZZLES || stage == Stage.FIGHT)
+
+    private fun catchCursor(on: Boolean) {
+        try { Gdx.input.setCursorCatched(on) } catch (_: Throwable) {}
+    }
+
+    /** Keeps the cursor captured during play and free in menus. A browser can drop the capture (Esc) on its own and
+     *  only grants it again on a click, so losing it there pauses the game. */
+    private fun updateCursor() {
+        val want = wantsCursorCaught()
+        val caught = Gdx.input.isCursorCatched
+        if (want && cursorWasCaught && !caught && Gdx.app.type == com.badlogic.gdx.Application.ApplicationType.WebGL) {
+            if (canPause()) menu.open(Menu.Screen.PAUSE)
+        } else if (want && !caught && Gdx.app.type != com.badlogic.gdx.Application.ApplicationType.WebGL) catchCursor(true)
+        else if (!want && caught) catchCursor(false)
+        cursorWasCaught = Gdx.input.isCursorCatched
+    }
+
+    /** The desert theme falls silent once the sword is unsealed, so the Colossus rises in a hush. */
+    private var altarOpen = false
+    private var padLock = false
+
+    private fun registerCommands(c: DebugConsole) {
+        fun toFight() { if (stage != Stage.FIGHT) enterStage3() }
+        c.command("title", "") { menu.close(); enterTitle(); "title screen" }
+        c.command("puzzles", "") { menu.close(); enterStage1(); "puzzles reset" }
+        c.command("sword", "") { menu.close(); enterStage2(); "puzzles solved, at the sword" }
+        c.command("awaken", "") { menu.close(); enterStage2(); beginAwakening(); "awakening" }
+        c.command("fight", "") { menu.close(); enterStage3(); "fight from the start" }
+        for (p in listOf("swarm", "harpoon", "kneel", "reel", "victory", "defeat")) {
+            c.command(p, "") { menu.close(); toFight(); fight.debugSkip(p); "fight: $p" }
+        }
+        c.command("ending", "") {
+            menu.close(); toFight()
+            colossus.assembly = 0f
+            beginEnding()
+            "ending"
+        }
+        c.command("solve", "") {
+            if (stage != Stage.PUZZLES) return@command "only in the puzzles"
+            puzzle.solveAll(); "all wings solved"
+        }
+        c.command("reset", "") {
+            if (stage != Stage.PUZZLES) return@command "only in the puzzles"
+            puzzle.resetAll(); "puzzles reset"
+        }
+        c.command("kill", "") {
+            when (stage) {
+                Stage.FIGHT -> "${fight.debugKillNear(controller.body.pos, KILL_RANGE)} sentinels shattered"
+                Stage.PUZZLES -> if (puzzle.debugKillWarden()) "warden shattered" else "no warden left"
+                else -> "nothing to kill here"
+            }
+        }
+        c.command("heal", "") { fight.debugHeal(); "crystals restored" }
+        c.command("tp", "<east|west|north|hub|altar>") { args ->
+            if (stage != Stage.PUZZLES) return@command "only in the puzzles"
+            val x = PuzzleWorld.HUB_X
+            val z = PuzzleWorld.SANCT_Z
+            val (tx, tz) = when (args.firstOrNull()) {
+                "east" -> x + 46f to z
+                "west" -> x - 46f to z
+                "north" -> x to z - 44f
+                "hub" -> x to z + 8f
+                "altar" -> puzzle.courtFront.x to puzzle.courtFront.z
+                else -> return@command "tp east | west | north | hub | altar"
+            }
+            controller.place(tx, Terrain.height(tx, tz), tz, controller.facingYaw)
+            "teleported"
+        }
+        c.command("mute", "") { Audio.toggleMute(); if (Audio.muted) "muted" else "sound on" }
+    }
+    private var stickX = 0
+    private var stickY = 0
+
+    /** Xbox layout: left stick moves, right stick looks, A jump / confirm, X attack, Y or B interact / grab (B backs out of
+     *  menus), LT holds lock-on, RB toggles it, RT or a stick click sprints, Start / View open the menu. */
+    private fun padInput(dt: Float) {
+        Gamepad.poll()
+        padLock = false
+        if (!Gamepad.connected) return
+        val keys = Gdx.input.inputProcessor ?: return
+        val inMenu = menu.active
+        fun tap(button: Int, key: Int) { if (Gamepad.pressed(button)) keys.keyDown(key) }
+        tap(Gamepad.A, if (inMenu) Input.Keys.ENTER else Input.Keys.SPACE)
+        tap(Gamepad.B, if (inMenu) Input.Keys.ESCAPE else Input.Keys.E)
+        tap(Gamepad.START, if (inMenu) Input.Keys.ESCAPE else Input.Keys.P)
+        tap(Gamepad.BACK, if (inMenu) Input.Keys.ESCAPE else Input.Keys.P)
+        if (inMenu) {
+            tap(Gamepad.UP, Input.Keys.UP)
+            tap(Gamepad.DOWN, Input.Keys.DOWN)
+            tap(Gamepad.LEFT, Input.Keys.LEFT)
+            tap(Gamepad.RIGHT, Input.Keys.RIGHT)
+            val sx = stickStep(Gamepad.raw[Gamepad.LX], stickX)
+            val sy = stickStep(Gamepad.raw[Gamepad.LY], stickY)
+            if (sx != stickX && sx != 0) keys.keyDown(if (sx < 0) Input.Keys.LEFT else Input.Keys.RIGHT)
+            if (sy != stickY && sy != 0) keys.keyDown(if (sy < 0) Input.Keys.UP else Input.Keys.DOWN)
+            stickX = sx
+            stickY = sy
+            return
+        }
+        tap(Gamepad.Y, Input.Keys.E)
+        tap(Gamepad.RB, Input.Keys.Q)
+        if (Gamepad.pressed(Gamepad.X)) attack()
+        padLock = Gamepad.trigger(Gamepad.LT)
+        if (debugCam == null && !inputLocked()) {
+            val speed = Settings.cameraSpeed
+            val flip = if (Settings.invertY) -1f else 1f
+            yaw -= Gamepad.axis(Gamepad.RX) * PAD_YAW * speed * dt
+            pitch = MathUtils.clamp(pitch + Gamepad.axis(Gamepad.RY) * PAD_PITCH * speed * flip * dt, if (stage == Stage.FIGHT) -0.6f else 0.04f, (PI * 0.48).toFloat())
+        }
+    }
+
+    /** -1 / 0 / 1 with hysteresis, so one flick of the stick moves the menu selection once. */
+    private fun stickStep(v: Float, last: Int): Int = when {
+        v < -0.6f -> -1
+        v > 0.6f -> 1
+        abs(v) < 0.35f -> 0
+        else -> last
+    }
+
+    private fun inputLocked(): Boolean = menu.active || console.open || when (stage) {
         Stage.FIGHT -> fight.inputLocked
-        Stage.AWAKENING -> true
+        Stage.AWAKENING, Stage.TITLE, Stage.ENDING -> true
         Stage.PUZZLES -> false
+    }
+
+    private fun canPause(): Boolean = stage == Stage.PUZZLES || stage == Stage.AWAKENING ||
+        (stage == Stage.FIGHT && fight.phase != ColossusFight.Phase.DEFEAT && fight.phase != ColossusFight.Phase.VICTORY)
+
+    private val menuHost = object : Menu.Host {
+        override val canContinue: Boolean get() = Settings.checkpoint >= 2
+        override val canQuit: Boolean get() = Gdx.app.type == com.badlogic.gdx.Application.ApplicationType.Desktop
+        override fun onContinue() {
+            menu.close()
+            if (Settings.checkpoint >= 3) enterStage3() else enterStage2()
+        }
+        override fun onNewGame() {
+            menu.close()
+            Settings.reachCheckpoint(0)
+            enterStage1()
+        }
+        override fun onResume() = Unit
+        override fun onRetry() {
+            fight.restart()
+            lastPhase = fight.phase
+            Audio.music(Audio.Track.COLOSSUS)
+        }
+        override fun onExitToMenu() = enterTitle()
+        override fun onQuit() = Gdx.app.exit()
+        override fun onSettingsChanged() = Unit
     }
 
     private fun attack() {
@@ -288,7 +444,7 @@ class AncientMachinery(
         when (stage) {
             Stage.FIGHT -> fight.interact()
             Stage.PUZZLES -> if (puzzle.interact(controller.body.pos)) beginAwakening()
-            Stage.AWAKENING -> Unit
+            else -> Unit
         }
     }
 
@@ -316,6 +472,7 @@ class AncientMachinery(
             }
             if (!bladeFreed && t >= BLADE_FREE) {
                 bladeFreed = true
+                Audio.play("sword_unsheathe", 0.95f, jitter = 0.02f)
                 puzzle.markSwordPulled()
                 hasSword = true
                 rogue.swordVisible = true
@@ -333,6 +490,7 @@ class AncientMachinery(
             }
             coreFrom.set(corePt)
         } else if (t < FLIGHT_END) {
+            if (t - dt < PULL_END) Audio.play("core_launch", 0.9f, jitter = 0.03f)
             if (t - PULL_END > 0.55f) rogue.pullPose = -1f
             colossus.weakPointWorldPos(coreTo)
             coreMid.set(coreFrom).lerp(coreTo, 0.46f).add(-6f, 24f, 0f)
@@ -353,10 +511,13 @@ class AncientMachinery(
             if (u > 0.78f) colossus.assembly = ((u - 0.78f) / 0.22f) * 0.05f
             if (u >= 1f && !arriveBurst) {
                 arriveBurst = true
+                Audio.play("altar_unseal", 0.8f, pitch = 0.72f, jitter = 0.03f)
+                Audio.play("colossus_step", 0.85f, pitch = 0.85f)
                 fx.burst(coreTo, 9f, 0.9f, 0xffa040)
                 shake = 0.6f
             }
         } else {
+            if (t - dt < FLIGHT_END) Audio.play("assembly_rumble", 0.88f, jitter = 0.02f)
             rogue.pullPose = -1f
             val u = ((t - FLIGHT_END) / ASSEMBLE).coerceIn(0f, 1f)
             val e = u * u * (3f - 2f * u)
@@ -373,6 +534,7 @@ class AncientMachinery(
                 colossus.eyeGlow = eye * eye * (3f - 2f * eye)
                 if (!eyeBurst) {
                     eyeBurst = true
+                    Audio.play("colossus_roar", 0.96f, jitter = 0.03f)
                     shake = 0.85f
                 }
             }
@@ -403,15 +565,18 @@ class AncientMachinery(
         hasSword = false
         rogue.swordVisible = false
         rogue.pullPose = 0f
+        Audio.music(null)
+        Audio.stopLoops()
+        Audio.play("sword_pull_strain", 0.88f, jitter = 0.02f)
     }
 
     private fun hidePlayerFx() {
         fx.reset()
-        pad.visible = false
         harpoon.visible = false
         for (r in rigs) r.root.visible = false
         rogue.root.visible = true
         rogue.worldEffectsRoot.visible = true
+        rogue.deathTime = -1f
     }
 
     private fun dormantColossus() {
@@ -458,11 +623,13 @@ class AncientMachinery(
         hasSword = false
         rogue.swordVisible = false
         lockToggled = false
-        controller.place(puzzle.spawn.x, puzzle.spawn.y, puzzle.spawn.z, 0f)
+        controller.place(puzzle.spawn.x, puzzle.spawn.y, puzzle.spawn.z, Math.PI.toFloat())
         yaw = 0f
         camTarget.set(puzzle.spawn).add(0f, 1.25f, 0f)
         puzzleBanner = ""
         puzzleBannerTime = 0f
+        Audio.music(Audio.Track.DESERT)
+        Audio.stopLoops()
     }
 
     private fun enterStage2() {
@@ -479,6 +646,9 @@ class AncientMachinery(
         controller.place(c.x, c.y, c.z, Math.PI.toFloat())
         yaw = Math.PI.toFloat()
         camTarget.set(c).add(0f, 1.25f, 0f)
+        altarOpen = true
+        Audio.music(null)
+        Audio.stopLoops()
     }
 
     private fun enterStage3() {
@@ -491,21 +661,249 @@ class AncientMachinery(
         rogue.swordVisible = true
         if (!::fight.isInitialized) {
             fight = ColossusFight(
-                colossus, controller, rogue, fx, pad, harpoon, world, rigs,
+                colossus, controller, rogue, fx, harpoon, world, rigs,
                 colossusStart = Vector3(colossusHome),
                 playerStart = Vector3(puzzle.altarPos.x, puzzle.altarPos.y + PuzzleWorld.ALTAR_DAIS_Y, puzzle.altarPos.z + STAND_OFFSET),
             )
         }
         stage = Stage.FIGHT
+        Settings.reachCheckpoint(3)
         farBakeCenter.set(1e9f, 0f, 1e9f)
         fight.restart()
         lastPhase = fight.phase
         lockToggled = false
+        Audio.music(Audio.Track.COLOSSUS)
         val p = controller.body.pos
         yaw = atan2(p.x - colossus.position.x, p.z - colossus.position.z)
         pitch = FIGHT_PITCH
         dist = FIGHT_DIST
         camTarget.set(p).add(0f, 1.25f, 0f)
+    }
+
+    private val horizonDir = Vector3()
+    private val horizonEye = Vector3()
+    private val endingCamPos = Vector3()
+
+    /** The menu backdrop: the hero on the altar dais, back to the camera, the Colossus far out on the horizon. */
+    private fun titleScene() {
+        stage = Stage.TITLE
+        stageTime = 0f
+        hidePlayerFx()
+        puzzle.resetAll()
+        puzzle.markSwordPulled()
+        puzzle.foldAway()
+        setFightDecor(true)
+        hasSword = true
+        rogue.swordVisible = true
+        rogue.pullPose = -1f
+        lockToggled = false
+        val al = puzzle.altarPos
+        val px = al.x
+        val pz = al.z + STAND_OFFSET
+        horizonDir.set(colossusHome.x - px, 0f, colossusHome.z - pz).nor().rotateRad(Vector3.Y, HORIZON_TURN)
+        placeOnHorizon(px, al.y + PuzzleWorld.ALTAR_DAIS_Y, pz, TITLE_DIST)
+        colossus.assembly = 1f
+        colossus.eyeGlow = 1f
+        colossus.update(0f)
+        Audio.music(Audio.Track.DESERT)
+        Audio.stopLoops()
+    }
+
+    /** How a Colossus [dist] m out along (dx, dz) would sit in view from (x, eye, z): the elevation slope of its feet,
+     *  plus a heavy penalty for every bit of sand in front that rises above them. Lower is better. */
+    private fun horizonScore(x: Float, eye: Float, z: Float, dx: Float, dz: Float, dist: Float): Float {
+        val cx = x + dx * dist
+        val cz = z + dz * dist
+        val h = Terrain.height(cx, cz)
+        var relief = 0f
+        var around = 0f
+        for (k in 0 until 8) {
+            val a = k * MathUtils.PI2 / 8f
+            val n = Terrain.height(cx + cos(a) * 16f, cz + sin(a) * 16f)
+            relief = max(relief, kotlin.math.abs(n - h))
+            around += n / 8f
+        }
+        val crest = max(0f, h - around)
+        val feet = (h - eye) / dist
+        var block = -1f
+        var r = 30f
+        while (r < dist - 25f) {
+            block = max(block, (Terrain.height(x + dx * r, z + dz * r) - eye) / r)
+            r += 4f
+        }
+        return feet + max(0f, block - feet + 0.004f) * 20f + (relief + crest * 3f) * 0.004f
+    }
+
+    /** Stands the Colossus on the sand [dist] metres out along [horizonDir] turned by [turn]. */
+    private fun standOnHorizon(dist: Float, turn: Float = 0f) {
+        val c = cos(turn)
+        val s = sin(turn)
+        val cx = horizonEye.x + (horizonDir.x * c + horizonDir.z * s) * dist
+        val cz = horizonEye.z + (-horizonDir.x * s + horizonDir.z * c) * dist
+        var y = Terrain.height(cx, cz)
+        for (k in 0 until 8) {
+            val a = k * MathUtils.PI2 / 8f
+            y = min(y, Terrain.height(cx + cos(a) * FOOT_SPREAD, cz + sin(a) * FOOT_SPREAD))
+        }
+        colossus.groundOffset = 0f
+        colossus.position.set(cx, y - FOOT_SINK, cz)
+    }
+
+    /** Puts the player at (x, y, z) looking out along [horizonDir], turned up to ~45 degrees toward where a Colossus
+     *  [dist] metres away stands low and unhidden, and stands it there facing back. */
+    private fun placeOnHorizon(x: Float, y: Float, z: Float, dist: Float) {
+        val eye = y + 2f
+        var best = 0f
+        var bestScore = Float.MAX_VALUE
+        for (i in -6..6) {
+            val a = i * 0.1f
+            val score = horizonScore(x, eye, z, horizonDir.x * cos(a) + horizonDir.z * sin(a), -horizonDir.x * sin(a) + horizonDir.z * cos(a), dist) +
+                kotlin.math.abs(a) * 0.01f
+            if (score < bestScore) { bestScore = score; best = a }
+        }
+        horizonDir.rotateRad(Vector3.Y, best)
+        controller.place(x, y, z, atan2(horizonDir.x, horizonDir.z))
+        standColossusFrom(x, eye, z, dist)
+    }
+
+    /** Stands the Colossus [dist] metres out along [horizonDir] from an eye at (x, eye, z). */
+    private fun standColossusFrom(x: Float, eye: Float, z: Float, dist: Float) {
+        horizonEye.set(x, eye, z)
+        colossus.resetEncounter()
+        colossus.walking = false
+        standOnHorizon(dist)
+        val cx = colossus.position.x
+        val cz = colossus.position.z
+        colossus.heading = atan2(x - cx, z - cz)
+        colossus.steerHeading = colossus.heading
+        colossus.corePos.set(cx, colossus.position.y + 46f, cz)
+        coreNode.visible = false
+    }
+
+    private fun enterTitle() {
+        titleScene()
+        menu.open(Menu.Screen.TITLE)
+    }
+
+    /** After the collapse the camera stays put: a whole horde of Colossi walks in from the haze it is already
+     *  looking at. Then the credits. */
+    private val fallenPos = Vector3()
+    private var fallenHeading = 0f
+    private var fallenAssembly = 0f
+
+    private fun beginEnding() {
+        fallenPos.set(colossus.position)
+        fallenHeading = colossus.heading
+        fallenAssembly = colossus.assembly
+        val eye = endingCamPos.set(camera.position)
+        horizonDir.set(camera.direction.x, 0f, camera.direction.z).nor()
+        stage = Stage.ENDING
+        stageTime = 0f
+        lockToggled = false
+        standColossusFrom(eye.x, eye.y, eye.z, ENDING_FAR)
+        colossus.assembly = 1f
+        colossus.eyeGlow = 0f
+        colossus.walking = true
+        colossus.gaitScale = ENDING_GAIT
+        colossus.steerHeading = colossus.heading
+        colossus.update(0f)
+        Audio.music(Audio.Track.HORDE, restart = true)
+    }
+
+    private fun updateEnding(dt: Float) {
+        stageTime += dt
+        val t = stageTime
+        fun crossed(at: Float) = t - dt < at && t >= at
+        val e = ((t - ENDING_EYES) / 1.2f).coerceIn(0f, 1f)
+        colossus.eyeGlow = e * e * (3f - 2f * e)
+        standOnHorizon(endingDistance())
+        if (colossus.justStepped) Audio.play("titan_step", 0.25f + 0.25f * endingEmerge(), pitch = 0.8f, jitter = 0.04f)
+        if (crossed(ENDING_EYES)) Audio.play("colossus_roar", 0.45f, pitch = 0.7f, jitter = 0f)
+        if (crossed(ENDING_EYES + 0.8f)) Audio.play("colossus_roar", 0.35f, pitch = 0.58f, jitter = 0f)
+        if (crossed(ENDING_ROLL)) menu.rollCredits {
+            Settings.reachCheckpoint(0)
+            enterTitle()
+        }
+        colossus.update(dt)
+    }
+
+    private fun endingDistance() =
+        MathUtils.lerp(ENDING_FAR, ENDING_DIST, ((stageTime - ENDING_EMERGE) / (ENDING_ROLL - ENDING_EMERGE)).coerceIn(0f, 1f))
+
+    /** The rubble of the Colossus just slain, still lying where it fell while the horde rises behind it. */
+    private fun renderFallen() = withFallen {
+        val haze = colossusRenderer.hazeMix
+        val fog = colossusRenderer.fogAmount
+        colossusRenderer.hazeMix = 0f
+        colossusRenderer.fogAmount = 1f
+        colossusRenderer.lowDetail = true
+        colossusRenderer.render(camera, time, 0f, 0f, colossusShadow)
+        colossusRenderer.hazeMix = haze
+        colossusRenderer.fogAmount = fog
+    }
+
+    /** Runs [block] with the Colossus posed as the rubble it left, then puts the walking horde leader back. */
+    private inline fun withFallen(block: () -> Unit) {
+        val heading = colossus.heading
+        val walking = colossus.walking
+        val pos = Vector3(colossus.position)
+        colossus.position.set(fallenPos)
+        colossus.heading = fallenHeading
+        colossus.assembly = fallenAssembly
+        colossus.walking = false
+        colossus.update(0f)
+        block()
+        colossus.assembly = 1f
+        colossus.walking = walking
+        colossus.heading = heading
+        colossus.position.set(pos)
+        colossus.update(0f)
+    }
+
+    /** 0 at the moment the Colossus falls, easing to 1 as the view settles into the far horizon haze. */
+    private fun horizonBlend(): Float = when (stage) {
+        Stage.TITLE -> 1f
+        Stage.ENDING -> smoothstep(0f, ENDING_BLEND, stageTime)
+        else -> 0f
+    }
+
+    /** The rest of the horde, posed like the lead (same stride) but spread along the skyline behind it. */
+    private fun renderHorde() {
+        val heading = colossus.heading
+        val lead = endingDistance()
+        for (i in 1 until HORDE.size / 2) {
+            standOnHorizon(lead + HORDE[i * 2 + 1], HORDE[i * 2])
+            colossus.heading = atan2(horizonEye.x - colossus.position.x, horizonEye.z - colossus.position.z)
+            colossus.phaseOffset = i * 2.39f
+            colossus.update(0f)
+            colossusRenderer.render(camera, time, 0f, 0f, colossusShadow)
+            colossusRenderer.renderEyeGlow(camera, time)
+        }
+        colossus.heading = heading
+        colossus.phaseOffset = 0f
+        standOnHorizon(lead)
+        colossus.update(0f)
+    }
+
+    /** 0 while the Colossus is still lost in the haze, 1 once it has walked out of it. */
+    private fun endingEmerge(): Float {
+        val u = ((stageTime - ENDING_EMERGE) / 6f).coerceIn(0f, 1f)
+        return u * u * (3f - 2f * u)
+    }
+
+    /** Low behind the hero, looking out to the Colossus on the horizon; drifts slowly so the backdrop is alive. */
+    private fun horizonCamera(p: Vector3) {
+        val t = stageTime
+        val d = horizonDir
+        val back = 9.5f
+        val side = 1.8f + 0.4f * sin(t * 0.13f)
+        tmpCamPos.set(p.x - d.x * back - d.z * side, p.y + 2.0f + 0.1f * sin(t * 0.21f), p.z - d.z * back + d.x * side)
+        cineLook.set(p.x + d.x * TITLE_DIST, p.y + TITLE_DIST * 0.06f, p.z + d.z * TITLE_DIST)
+        camera.fieldOfView = 36f
+        camera.position.set(tmpCamPos)
+        camera.lookAt(cineLook)
+        camera.up.set(Vector3.Y)
+        camera.update()
     }
 
     /**
@@ -539,53 +937,38 @@ class AncientMachinery(
             dt = rawDt * 0.08f
         }
         val fighting = stage == Stage.FIGHT
+        val bigColossus = fighting || stage == Stage.TITLE || stage == Stage.ENDING
         if (fighting) dt *= fight.timeScale
+        val frozen = menu.freezesGame
+        if (frozen) dt = 0f
         time += dt
+        realTime += rawDt
+        updateCursor()
         frames++
 
         tmpCamDir.set(camera.direction.x, 0f, camera.direction.z)
         if (tmpCamDir.len2() < 1e-5f) tmpCamDir.set(0f, 0f, -1f)
         tmpCamDir.nor()
 
+        padInput(rawDt)
         val locked = inputLocked()
-        val keyW = !locked && (Gdx.input.isKeyPressed(Input.Keys.W) || Gdx.input.isKeyPressed(Input.Keys.UP))
-        val keyS = !locked && (Gdx.input.isKeyPressed(Input.Keys.S) || Gdx.input.isKeyPressed(Input.Keys.DOWN))
-        val keyA = !locked && (Gdx.input.isKeyPressed(Input.Keys.A) || Gdx.input.isKeyPressed(Input.Keys.LEFT))
-        val keyD = !locked && (Gdx.input.isKeyPressed(Input.Keys.D) || Gdx.input.isKeyPressed(Input.Keys.RIGHT))
+        val lx = Gamepad.axis(Gamepad.LX)
+        val ly = Gamepad.axis(Gamepad.LY)
+        val keyW = !locked && (Gdx.input.isKeyPressed(Input.Keys.W) || Gdx.input.isKeyPressed(Input.Keys.UP) || ly < -PAD_MOVE)
+        val keyS = !locked && (Gdx.input.isKeyPressed(Input.Keys.S) || Gdx.input.isKeyPressed(Input.Keys.DOWN) || ly > PAD_MOVE)
+        val keyA = !locked && (Gdx.input.isKeyPressed(Input.Keys.A) || Gdx.input.isKeyPressed(Input.Keys.LEFT) || lx < -PAD_MOVE)
+        val keyD = !locked && (Gdx.input.isKeyPressed(Input.Keys.D) || Gdx.input.isKeyPressed(Input.Keys.RIGHT) || lx > PAD_MOVE)
 
-        structures.updateAnimations(dt, time, true)
-        controller.update(
-            dt, time, tmpCamDir, keyW, keyA, keyS, keyD,
-            lockToggled || lockHeld, null, false, enemyHitDir,
-            lockTarget = if (fighting) fight.lockTarget else null, lockRange = 160f,
-        )
-
-        when (stage) {
-            Stage.PUZZLES -> puzzle.update(dt, time, controller)
-            Stage.AWAKENING -> {
-                if (stageTime < FLIGHT_END) puzzle.update(dt, time, controller)
-                updateAwakening(dt)
-                fx.update(dt)
-            }
-            Stage.FIGHT -> {
-                fight.update(dt, time)
-                clampToArena()
-                hitStop = max(hitStop, fight.hitStop); fight.hitStop = 0f
-                shake = max(shake, fight.shake); fight.shake = 0f
-                flash = max(flash, fight.flash); fight.flash = 0f
-                lastPhase = fight.phase
-            }
+        Audio.muffled = menu.active && stage != Stage.TITLE
+        controller.sprinting = !locked && (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT) ||
+            Gamepad.trigger(Gamepad.RT) || Gamepad.held(Gamepad.LS))
+        if (!frozen) simulate(dt, rawDt, fighting, keyW, keyA, keyS, keyD)
+        else {
+            Audio.ambience = false
+            Audio.update(rawDt, 0f, 0f, 0f)
         }
-        updateResonance(dt)
-        puzzleBannerTime = max(0f, puzzleBannerTime - rawDt)
-        decor.update(controller.body.pos)
-        decorSmall.update(controller.body.pos)
-        updateCulling()
-
         updateCamera(rawDt)
-        shake = max(0f, shake - rawDt * 0.8f)
-        flash = max(0f, flash - rawDt * 1.4f)
-        if (shake > 0f) {
+        if (shake > 0f && !frozen) {
             camera.position.add(
                 MathUtils.random(-1f, 1f) * shake * 0.6f,
                 MathUtils.random(-1f, 1f) * shake * 0.6f,
@@ -593,7 +976,106 @@ class AncientMachinery(
             )
             camera.update()
         }
+        if (stage == Stage.ENDING && stageTime > ENDING_BLACK) ScreenUtils.clear(0f, 0f, 0f, 1f, true)
+        else renderScene(bigColossus)
+        renderHud()
+        menu.render(rawDt)
+        if (menu.screen == Menu.Screen.PAUSE) {
+            ui.begin()
+            drawControls(ui.k)
+            ui.end()
+        }
+        console.render(realTime)
 
+        if (snapPath != null && !snapped && frames >= 8 && realTime >= snapTime) {
+            snapped = true
+            println("FPS ${Gdx.graphics.framesPerSecond}")
+            captureScreenshot(snapPath)
+            Gdx.app.exit()
+        }
+    }
+
+    private var victoryHold = 0f
+
+    private fun simulate(dt: Float, rawDt: Float, fighting: Boolean, keyW: Boolean, keyA: Boolean, keyS: Boolean, keyD: Boolean) {
+        structures.updateAnimations(dt, time, true)
+        val dragging = stage == Stage.PUZZLES && puzzle.holding
+        if (dragging) {
+            val f = (if (keyW) 1f else 0f) - (if (keyS) 1f else 0f)
+            val r = (if (keyD) 1f else 0f) - (if (keyA) 1f else 0f)
+            puzzle.dragInput(tmpCamDir.x * f - tmpCamDir.z * r, tmpCamDir.z * f + tmpCamDir.x * r, controller.body.pos)
+        }
+        controller.update(
+            dt, time, tmpCamDir, keyW && !dragging, keyA && !dragging, keyS && !dragging, keyD && !dragging,
+            lockToggled || lockHeld || padLock, null, false, enemyHitDir,
+            lockTarget = if (fighting) fight.lockTarget else null, lockRange = 160f,
+        )
+
+        when (stage) {
+            Stage.TITLE -> {
+                stageTime += dt
+                colossus.update(dt)
+            }
+            Stage.ENDING -> {
+                updateEnding(dt)
+                fx.update(dt)
+            }
+            Stage.PUZZLES -> {
+                puzzle.update(dt, time, controller, world)
+                fx.update(dt)
+                if (puzzle.solved) Settings.reachCheckpoint(2)
+                if (puzzle.solved != altarOpen) {
+                    altarOpen = puzzle.solved
+                    if (altarOpen) Audio.music(null, fadeOut = ALTAR_FADE) else Audio.music(Audio.Track.DESERT)
+                }
+            }
+            Stage.AWAKENING -> {
+                if (stageTime < FLIGHT_END) puzzle.update(dt, time, controller, world)
+                updateAwakening(dt)
+                fx.update(dt)
+            }
+            Stage.FIGHT -> {
+                fight.update(dt, time)
+                fightSounds()
+                clampToArena()
+                hitStop = max(hitStop, fight.hitStop); fight.hitStop = 0f
+                shake = max(shake, fight.shake); fight.shake = 0f
+                flash = max(flash, fight.flash); fight.flash = 0f
+                lastPhase = fight.phase
+                if (fight.phase == ColossusFight.Phase.DEFEAT && fight.phaseTime > DEATH_MENU_DELAY && !menu.active) {
+                    rogue.pelvis.getWorldPosition(tmpV)
+                    camera.project(tmpV)
+                    menu.deathSpot.set(tmpV.x, tmpV.y)
+                    menu.open(Menu.Screen.DEAD)
+                    Audio.music(null)
+                }
+                if (fight.phase == ColossusFight.Phase.VICTORY && fight.collapseU >= 1f) {
+                    victoryHold += dt
+                    if (victoryHold > 1.6f) beginEnding()
+                } else victoryHold = 0f
+            }
+        }
+        updateResonance(dt)
+        playerSounds()
+        Audio.ambience = stage != Stage.ENDING && stage != Stage.AWAKENING
+        Audio.dread = (stage == Stage.PUZZLES && altarOpen) || stage == Stage.AWAKENING
+        Audio.update(
+            rawDt,
+            controller.body.pos.y - Terrain.height(controller.body.pos.x, controller.body.pos.z),
+            if (stage == Stage.FIGHT) 0f else puzzle.beamProximity(controller.body.pos),
+            resonance,
+        )
+        puzzleBannerTime = max(0f, puzzleBannerTime - rawDt)
+        decor.update(controller.body.pos)
+        decorSmall.update(controller.body.pos)
+        updateCulling()
+        shake = max(0f, shake - rawDt * 0.8f)
+        flash = max(0f, flash - rawDt * 1.4f)
+    }
+
+    private fun renderScene(bigColossus: Boolean) {
+        Gdx.gl.glDisable(GL20.GL_BLEND)
+        Gdx.gl.glDepthMask(true)
         tmpShadowCenter.set(rogue.root.position)
         renderCtx.updateShadowCenter(tmpShadowCenter, sunOffset, halfExtent = 28.0f)
         structures.prepareDrawLists(sceneRoot, renderCtx)
@@ -611,29 +1093,50 @@ class AncientMachinery(
             renderCtx.endFarShadowPass()
         }
 
-        if (fighting) {
+        colossusRenderer.lowDetail = Settings.quality == 0 || colossus.assembly < 0.05f || camera.position.dst(colossus.position) > LOW_DETAIL_DIST
+        if (stage == Stage.ENDING) withFallen {
+            tmpShadowCenter.set(colossus.position.x, 24f, colossus.position.z)
+            colossusShadow.begin(tmpShadowCenter, 56f)
+            colossusRenderer.renderShadow(colossusShadow)
+            colossusShadow.end()
+        } else if (bigColossus) {
             tmpShadowCenter.set(colossus.position.x, 24f, colossus.position.z)
             colossusShadow.begin(tmpShadowCenter, 56f)
             colossusRenderer.renderShadow(colossusShadow)
             colossusShadow.end()
         }
 
+        bloom.renderScale = RENDER_SCALE[Settings.quality]
         bloom.begin()
-        Gdx.gl.glViewport(0, 0, Gdx.graphics.width, Gdx.graphics.height)
+        Gdx.gl.glViewport(0, 0, bloom.sceneWidth, bloom.sceneHeight)
         val bg = renderCtx.clearColorSRGB()
         ScreenUtils.clear(bg.r, bg.g, bg.b, 1f, true)
 
         sky.render(camera, time)
         mountains.render(camera)
         fx.waveRipples(ground.ripples)
+        val hb = horizonBlend()
+        ground.stretch = HORIZON_STRETCH * hb
+        ground.fogScale = MathUtils.lerp(1f, HORIZON_GROUND_FOG, hb)
         ground.render(renderCtx, camera.combined, camera.position)
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glDepthMask(true)
         Gdx.gl.glDisable(GL20.GL_BLEND)
-        if (fighting) colossusRenderer.render(camera, time, 0f, 0f, colossusShadow)
+        colossusRenderer.fogAmount = when (stage) {
+            Stage.TITLE -> HORIZON_FOG
+            Stage.ENDING -> MathUtils.lerp(ENDING_FOG, ENDING_CLEAR_FOG, endingEmerge())
+            else -> 1f
+        }
+        colossusRenderer.hazeMix = if (stage == Stage.TITLE || stage == Stage.ENDING) 1f else 0f
+        colossusRenderer.baseMist = if (stage == Stage.TITLE) BASE_MIST else 0f
+        if (bigColossus) colossusRenderer.render(camera, time, 0f, 0f, colossusShadow)
         else colossusRenderer.render(camera, time, PuzzleWorld.HUB_X, PuzzleWorld.SANCT_Z, null)
+        if (stage == Stage.ENDING) {
+            renderHorde()
+            renderFallen()
+        }
         structures.renderColorPass(renderCtx, camera.combined, camera.position, false)
-        if (fighting || colossus.eyeGlow > 0.01f) colossusRenderer.renderEyeGlow(camera, time)
+        if (bigColossus || colossus.eyeGlow > 0.01f) colossusRenderer.renderEyeGlow(camera, time)
         fx.particles.render(camera, renderCtx.fogColorLinear, renderCtx.fogDensity)
         particles.render(camera, time)
         bloom.rayScale = if (stage == Stage.AWAKENING && stageTime < FLIGHT_END + ASSEMBLE * 0.6f) {
@@ -642,17 +1145,10 @@ class AncientMachinery(
             1f - dim * (1f - u) * 0.85f
         } else if (stage == Stage.FIGHT && fight.phase == ColossusFight.Phase.VICTORY) {
             0.3f + 0.7f * colossus.assembly
+        } else if (stage == Stage.ENDING) {
+            0.3f + 0.7f * endingEmerge()
         } else 1f
         bloom.end(camera)
-
-        renderHud()
-
-        if (snapPath != null && !snapped && frames >= 8 && time >= snapTime) {
-            snapped = true
-            println("FPS ${Gdx.graphics.framesPerSecond}")
-            captureScreenshot(snapPath)
-            Gdx.app.exit()
-        }
     }
 
     private fun awakeningCamera(p: Vector3) {
@@ -753,6 +1249,61 @@ class AncientMachinery(
         }
     }
 
+    private var lastSwing = 0
+    private var lastLock = false
+
+    private fun playerSounds() {
+        val b = controller.body
+        val stone = b.groundY > Terrain.height(b.pos.x, b.pos.z) + 0.01f
+        if (b.justLeftGround && !controller.isFlying) Audio.play("player_jump", 0.4f, jitter = 0.1f)
+        if (b.justLanded && b.landSpeed > 2f) {
+            val k = ((b.landSpeed - 2f) / 10f).coerceIn(0.25f, 1f)
+            Audio.play("player_land", 0.28f + 0.44f * k, pitch = if (stone) 1.08f else 0.88f, jitter = 0.08f)
+        }
+        if (rogue.swingId != lastSwing) {
+            lastSwing = rogue.swingId
+            if (lastSwing % 2 == 0) Audio.play("sword_slash", 0.7f, pitch = 1.06f, jitter = 0.07f)
+            else Audio.play("sword_slash", 0.68f, pitch = 0.94f, jitter = 0.07f)
+        }
+        val lock = stage == Stage.FIGHT && (lockToggled || lockHeld || padLock)
+        if (lock != lastLock) {
+            lastLock = lock
+            if (lock) Audio.play("target_lock", 0.56f, jitter = 0.03f) else Audio.play("target_unlock", 0.46f, jitter = 0.03f)
+        }
+    }
+
+    private fun fightSounds() {
+        if (colossus.justStepped && fight.phase != ColossusFight.Phase.VICTORY) {
+            val d = hypot(colossus.stepOrigin.x - controller.body.pos.x, colossus.stepOrigin.z - controller.body.pos.z)
+            val near = (1f - d / 260f).coerceIn(0f, 1f)
+            Audio.play("titan_step", 0.6f + 0.4f * near, jitter = 0.05f)
+        }
+        val phase = fight.phase
+        if (phase == lastPhase) return
+        when (phase) {
+            ColossusFight.Phase.INTRO -> {
+                Audio.music(Audio.Track.COLOSSUS)
+                Audio.play("colossus_roar", 0.9f, jitter = 0.03f)
+            }
+            ColossusFight.Phase.STAGGER -> Audio.play("chain_tighten", 0.95f, jitter = 0.03f)
+            ColossusFight.Phase.KNEEL -> {
+                Audio.play("stomp_boom", 0.95f, pitch = 0.85f, jitter = 0.03f)
+                Audio.play("slab_rise", 0.8f, pitch = 0.9f, jitter = 0.03f)
+            }
+            ColossusFight.Phase.RECOVER -> Audio.play("chain_break", 0.9f, jitter = 0.03f)
+            ColossusFight.Phase.LAUNCH -> Audio.play("chain_tighten", 0.9f, pitch = 0.85f, jitter = 0.03f)
+            ColossusFight.Phase.VICTORY -> {
+                Audio.play("weakpoint_hit", 0.96f, jitter = 0.03f)
+                Audio.play("sword_cleave", 0.85f, pitch = 0.9f, jitter = 0.03f)
+                Audio.music(null)
+            }
+            ColossusFight.Phase.DEFEAT -> {
+                Audio.music(null)
+            }
+            else -> Unit
+        }
+    }
+
     private fun smoothstep(a: Float, b: Float, x: Float): Float {
         val t = ((x - a) / (b - a)).coerceIn(0f, 1f)
         return t * t * (3f - 2f * t)
@@ -784,6 +1335,17 @@ class AncientMachinery(
         val p = controller.body.pos
         if (stage == Stage.AWAKENING) {
             awakeningCamera(p)
+            return
+        }
+        val horizon = stage == Stage.TITLE || stage == Stage.ENDING
+        camera.far = if (horizon) HORIZON_FAR else 420f
+        if (stage == Stage.ENDING) {
+            camera.position.set(endingCamPos)
+            camera.update()
+            return
+        }
+        if (horizon) {
+            horizonCamera(p)
             return
         }
         if (stage != Stage.FIGHT) {
@@ -941,77 +1503,159 @@ class AncientMachinery(
         )
     }
 
+    private var shownHearts = ColossusFight.MAX_HEARTS
+    private val heartLostT = FloatArray(ColossusFight.MAX_HEARTS)
+
     private fun renderHud() {
-        val w = Gdx.graphics.width.toFloat()
-        val h = Gdx.graphics.height.toFloat()
-        uiCam.setToOrtho(false, w, h)
-        uiCam.update()
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glDepthMask(false)
         Gdx.gl.glDisable(GL20.GL_CULL_FACE)
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
-
-        shapes.projectionMatrix = uiCam.combined
-        collectBadges(w, h)
-        shapes.begin(ShapeRenderer.ShapeType.Filled)
+        ui.begin()
+        val w = ui.w
+        val h = ui.h
+        val k = ui.k
         val fighting = stage == Stage.FIGHT
+        val playing = (stage == Stage.PUZZLES || fighting) && !menu.active
+        if (playing) {
+            drawBadges(w, h)
+            if (fighting) drawHearts(k, h)
+            val tgt = controller.target
+            if (fighting && tgt != null && !fight.inputLocked) {
+                tmpV.set(tgt.pos.x, tgt.pos.y + 1.6f + sin(time * 5f) * 0.06f, tgt.pos.z)
+                camera.project(tmpV)
+                if (tmpV.z in 0f..1f) {
+                    val sh = ui.shapes()
+                    sh.color = Color(1f, 0.85f, 0.25f, 1f)
+                    sh.triangle(tmpV.x - 13f * k, tmpV.y + 16f * k, tmpV.x + 13f * k, tmpV.y + 16f * k, tmpV.x, tmpV.y)
+                }
+            }
+            if (fighting) { ui.shapes(); drawStatusBars(w, h) }
+            if (fighting && fight.bannerTime > 0f) drawBanner(fight.banner, (fight.bannerTime * 2.5f).coerceAtMost(1f), k, h)
+        }
+        if (flash > 0.01f) {
+            val white = !fighting || fight.phase == ColossusFight.Phase.VICTORY
+            ui.rect(0f, 0f, w, h, if (white) Color(1f, 0.96f, 0.85f, flash * 0.6f) else Color(0.9f, 0.1f, 0.05f, flash * 0.35f))
+        }
+        if (stage == Stage.ENDING) drawEnding(k, w, h)
+        ui.end()
+    }
+
+    private fun drawHearts(k: Float, h: Float) {
+        val hearts = fight.hearts
+        if (hearts < shownHearts) for (i in hearts until shownHearts) heartLostT[i] = HEART_BREAK
+        if (hearts > shownHearts) heartLostT.fill(0f)
+        shownHearts = hearts
+        val size = 52f * k
+        for (i in 0 until ColossusFight.MAX_HEARTS) {
+            heartLostT[i] = max(0f, heartLostT[i] - Gdx.graphics.deltaTime)
+            val x = 36f * k + i * 40f * k
+            val y = h - 36f * k
+            val beat = if (hearts == 1 && i == 0) 1f + 0.09f * max(0f, sin(time * 7f)) else 1f
+            ui.heart(x, y, size * beat, i < hearts)
+            val q = heartLostT[i] / HEART_BREAK
+            if (q > 0f) ui.heart(x, y + (1f - q) * 10f * k, size * (1f + 0.7f * (1f - q)), true, q, Color(0.85f, 1f, 1f, 1f))
+        }
+    }
+
+    private fun drawBanner(text: String, a: Float, k: Float, h: Float) {
+        if (text.isEmpty()) return
+        val y = h * 0.8f
+        val px = 30f * k
+        val tw = ui.measure(ui.heading, text, px)
+        val cx = ui.w * 0.5f
+        ui.rect(cx - tw * 0.5f - 70f * k, y - 0.75f * k, 46f * k, 1.5f * k, Ui.GOLD, 0.8f * a)
+        ui.rect(cx + tw * 0.5f + 24f * k, y - 0.75f * k, 46f * k, 1.5f * k, Ui.GOLD, 0.8f * a)
+        ui.text(ui.heading, text, cx, y, px, Ui.CREAM, Align.center, a)
+    }
+
+    private fun drawControls(k: Float) {
+        if (Gamepad.connected) return drawPadControls(k)
+        val a = 0.85f
+        val ks = 21f * k
+        val g = 3f * k
+        val gap = 24f * k
+        val y0 = 18f * k
+        val mid = y0 + ks + g * 0.5f
+        var x = 22f * k
+        ui.keycap(x + ks + g, y0 + ks + g, ks, ks, "W", a)
+        ui.keycap(x, y0, ks, ks, "A", a)
+        ui.keycap(x + ks + g, y0, ks, ks, "S", a)
+        ui.keycap(x + (ks + g) * 2f, y0, ks, ks, "D", a)
+        x += (ks + g) * 3f + 6f * k
+        ui.keycap(x, y0, ks * 2.9f, ks, "SPACE", a)
+        x += ks * 2.9f + 8f * k
+        x += ui.hintLabel("Movement", x, mid, a) + gap
+        ui.keycap(x, y0 + (ks + g) * 0.5f, ks * 2.2f, ks, "SHIFT", a)
+        x += ks * 2.2f + 8f * k
+        x += ui.hintLabel("Sprint", x, mid, a) + gap
+        if (hasSword) {
+            val mh = ks * 1.3f
+            ui.mouseIcon(x, mid - mh * 0.5f, mh, a)
+            x += mh * 0.68f + 8f * k
+            x += ui.hintLabel("Attack", x, mid, a) + gap
+        }
+        fun key(key: String, label: String) {
+            ui.keycap(x, y0 + (ks + g) * 0.5f, ks, ks, key, a)
+            x += ks + 8f * k
+            x += ui.hintLabel(label, x, mid, a) + gap
+        }
+        if (stage == Stage.FIGHT) key("Q", "Lock On")
+        key("E", if (stage == Stage.FIGHT) "Interact" else "Interact / Grab")
+        key("P", "Menu")
+        key("M", "Mute")
+    }
+
+    private fun drawPadControls(k: Float) {
+        val a = 0.85f
+        val ks = 21f * k
+        val gap = 24f * k
+        val y0 = 18f * k + ks * 0.5f
+        val mid = y0 + ks * 0.5f
+        var x = 22f * k
+        fun key(caps: String, label: String) {
+            for (cap in caps.split(' ')) {
+                val w = ks * max(1f, cap.length * 0.62f)
+                ui.keycap(x, y0, w, ks, cap, a)
+                x += w + 4f * k
+            }
+            x += 4f * k
+            x += ui.hintLabel(label, x, mid, a) + gap
+        }
+        key("LS", "Move")
+        key("RS", "Camera")
+        key("A", "Jump")
+        key("RT", "Sprint")
+        if (hasSword) key("X", "Attack")
+        if (stage == Stage.FIGHT) key("LT RB", "Lock On")
+        key("Y", if (stage == Stage.FIGHT) "Interact" else "Interact / Grab")
+        key("START", "Menu")
+    }
+
+    private fun drawEnding(k: Float, w: Float, h: Float) {
+        val t = stageTime
+        fun window(a: Float, b: Float, f: Float = 0.9f) = (min((t - a) / f, (b - t) / f)).coerceIn(0f, 1f)
+        val black = ((t - (ENDING_BLACK - 1.4f)) / 1.4f).coerceIn(0f, 1f)
+        if (black > 0f) ui.rect(0f, 0f, w, h, Ui.INK, black)
+        ui.text(ui.title, "TO BE CONTINUED", w * 0.5f, h * 0.5f, 46f * k, Ui.CREAM, Align.center, window(13.8f, ENDING_ROLL - 0.2f, 1.1f))
+    }
+
+    private fun drawBadges(w: Float, h: Float) {
+        collectBadges(w, h)
         val pulse = 0.85f + 0.15f * sin(time * 5.2f)
         for (i in 0 until badgeCount) {
             val bx = badges[i * BADGE_STRIDE]
             val by = badges[i * BADGE_STRIDE + 1]
             val on = badges[i * BADGE_STRIDE + 2] > 0.5f
+            val locked = badges[i * BADGE_STRIDE + 3] > 0.5f
             val sz = if (on) 34f else 24f
             val a = if (on) 0.98f else 0.6f
-            shapes.color = Color(1f, 0.72f * pulse, 0.25f, a)
-            shapes.rect(bx - sz * 0.5f, by, sz, sz)
-            shapes.color = Color(0.16f, 0.09f, 0.05f, 0.94f * a)
-            shapes.rect(bx - sz * 0.5f + 2.5f, by + 2.5f, sz - 5f, sz - 5f)
-            if (badges[i * BADGE_STRIDE + 3] > 0.5f) drawPadlock(bx, by + sz * 0.5f, sz, Color(1f, 0.72f * pulse, 0.25f, a))
+            val edge = Color(1f, 0.72f * pulse, 0.25f, 1f)
+            ui.panel(bx - sz * 0.5f, by, sz, sz, 5f, Color(0.16f, 0.09f, 0.05f, 0.94f), edge, a)
+            if (locked) { ui.shapes(); drawPadlock(bx, by + sz * 0.5f, sz, Color(1f, 0.72f * pulse, 0.25f, a)) }
+            else ui.text(ui.heading, if (Gamepad.connected) "Y" else "E", bx, by + sz * 0.5f, if (on) 22f else 16f, Color(1f, 0.93f, 0.78f, 1f), Align.center, a, shadow = false)
         }
-        if (fighting) {
-            for (i in 0 until ColossusFight.MAX_HEARTS) {
-                drawHeart(24f + i * 38f + 12f, h - 34f, 13f, i < fight.hearts)
-            }
-        }
-
-        val tgt = controller.target
-        if (fighting && tgt != null && !fight.inputLocked) {
-            tmpV.set(tgt.pos.x, tgt.pos.y + 1.6f + sin(time * 5f) * 0.06f, tgt.pos.z)
-            camera.project(tmpV)
-            if (tmpV.z in 0f..1f) {
-                shapes.color = Color(1f, 0.85f, 0.25f, 1f)
-                shapes.triangle(tmpV.x - 13f, tmpV.y + 16f, tmpV.x + 13f, tmpV.y + 16f, tmpV.x, tmpV.y)
-            }
-        }
-
-        if (fighting) drawStatusBars(w, h)
-
-        if (flash > 0.01f) {
-            val white = !fighting || fight.phase == ColossusFight.Phase.VICTORY
-            shapes.color = if (white) Color(1f, 0.96f, 0.85f, flash * 0.6f) else Color(0.9f, 0.1f, 0.05f, flash * 0.35f)
-            shapes.rect(0f, 0f, w, h)
-        }
-        if (fighting && fight.phase == ColossusFight.Phase.DEFEAT) {
-            shapes.color = Color(0.04f, 0.02f, 0.02f, (fight.phaseTime / 1.6f).coerceIn(0f, 0.85f))
-            shapes.rect(0f, 0f, w, h)
-        }
-        shapes.end()
-
-        batch.projectionMatrix = uiCam.combined
-        batch.begin()
-        font.color = Color(0.95f, 0.90f, 0.80f, 1f)
-        font.data.setScale(0.92f)
-        for (i in 0 until badgeCount) {
-            if (badges[i * BADGE_STRIDE + 3] > 0.5f) continue
-            val on = badges[i * BADGE_STRIDE + 2] > 0.5f
-            font.data.setScale(if (on) 1.5f else 1.05f)
-            font.color = Color(1f, 0.93f, 0.78f, if (on) 1f else 0.7f)
-            glyphLayout.setText(font, "E")
-            val sz = if (on) 34f else 24f
-            font.draw(batch, "E", badges[i * BADGE_STRIDE] - glyphLayout.width * 0.5f, badges[i * BADGE_STRIDE + 1] + sz * 0.5f + glyphLayout.height * 0.5f)
-        }
-        batch.end()
     }
 
     private val badges = FloatArray(16 * BADGE_STRIDE)
@@ -1046,7 +1690,7 @@ class AncientMachinery(
         when (stage) {
             Stage.PUZZLES -> puzzle.forEachPrompt(controller.body.pos) { pos, on, locked -> addBadge(pos, on, w, h, locked) }
             Stage.FIGHT -> fight.harpoonPrompt()?.let { addBadge(it, fight.canActivate, w, h) }
-            Stage.AWAKENING -> Unit
+            else -> Unit
         }
     }
 
@@ -1102,17 +1746,20 @@ class AncientMachinery(
         colossusShadow.dispose()
         shapes.dispose()
         batch.dispose()
-        font.dispose()
+        ui.dispose()
         shapeShader.dispose()
         batchShader.dispose()
+        Audio.dispose()
     }
 
     companion object {
+        private val WARDEN_SHARDS = intArrayOf(FightFx.SHARD_STONE, FightFx.SHARD_DARK, FightFx.SHARD_GOLD, FightFx.SHARD_EMBER)
+        const val DEATH_MENU_DELAY = 1.7f
         const val SWARM_SIZE = 5
         const val FIGHT_CLEAR_ALTAR = 12f
         const val FIGHT_CLEAR_PATH = 18f
         const val BADGE_STRIDE = 4
-        const val CULL_DISTANCE = 118f
+        const val CULL_DISTANCE = 165f
         const val INTRO_TIME = 5f
         const val HEAVE_START = 0.9f
         const val BLADE_FREE = 2.02f
@@ -1123,6 +1770,42 @@ class AncientMachinery(
         const val FIGHT_PITCH = -0.35f
         const val FIGHT_DIST = 12f
         const val ARENA_LIMIT = 150f
+        const val HEART_BREAK = 0.7f
+        const val BASE_MIST = 5.5f
+        const val FOOT_SPREAD = 30f
+        const val FOOT_SINK = 3f
+        const val ENDING_BLEND = 3.5f
+        private val RENDER_SCALE = floatArrayOf(0.5f, 0.75f, 1f)
+        const val TITLE_DIST = 380f
+        const val HORIZON_TURN = 0.95f
+        const val HORIZON_FOG = 0.34f
+        const val GROUND_EDGE = 205f
+        const val HORIZON_STRETCH = 3f
+        const val HORIZON_GROUND_FOG = 0.45f
+        const val ENDING_DIST = 245f
+        const val ENDING_FAR = 400f
+        const val ENDING_GAIT = 3f
+        const val ENDING_FOG = 1.15f
+        const val HORIZON_FAR = 950f
+        const val MOUSE_YAW = 0.0032f
+        const val PAD_YAW = 3.2f
+        const val KILL_RANGE = 40f
+        const val ALTAR_FADE = 0.22f
+        const val PAD_PITCH = 2.2f
+        const val PAD_MOVE = 0.35f
+        const val MOUSE_PITCH = 0.0027f
+        const val ENDING_BLACK = 13.8f
+        const val LOW_DETAIL_DIST = 140f
+        const val ENDING_CLEAR_FOG = 0.24f
+
+        /** The ending horde as (turn from the lead's bearing in radians, metres behind the lead) pairs; the lead first. */
+        val HORDE = floatArrayOf(
+            0f, 0f, -0.13f, 90f, 0.15f, 60f, -0.27f, 200f, 0.29f, 170f, -0.05f, 320f,
+            0.08f, 420f, -0.40f, 380f, 0.42f, 300f, -0.18f, 480f, 0.24f, 520f,
+        )
+        const val ENDING_EMERGE = 1f
+        const val ENDING_EYES = 8.6f
+        const val ENDING_ROLL = 16.5f
 
         private const val UI_SHAPE_VERT = """
 in vec4 a_position;

@@ -101,10 +101,10 @@ class ShadowMapper(
     private fun beginPass(target: FrameBuffer, res: Int) {
         target.begin()
         Gdx.gl.glViewport(0, 0, res, res)
+        Gdx.gl.glDepthMask(true)
         Gdx.gl.glClearColor(1f, 1f, 1f, 1f)
         Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
-        Gdx.gl.glDepthMask(true)
         Gdx.gl.glDisable(GL20.GL_BLEND)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
         Gdx.gl.glCullFace(GL20.GL_FRONT)

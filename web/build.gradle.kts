@@ -13,7 +13,7 @@ gdxTeaVM {
 
     webDefaults {
         mainClass.set("jam.ancient.web.WebLauncherKt")
-        htmlTitle.set("Ancient Machinery")
+        htmlTitle.set("Colossus Awake")
         obfuscated.set(false)
     }
 

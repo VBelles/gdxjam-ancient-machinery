@@ -149,7 +149,8 @@ fun quadMesh(): Mesh = Mesh(true, 4, 6, VertexAttribute.Position()).apply {
  * Angular crag mesh (icosahedron subdivided once, 80 tris) with fractured planar ridges, so
  * neighbouring voxels interlock into rock plates rather than round pebbles.
  */
-fun jaggedBasaltMesh(): Mesh {
+/** [subdivide] false gives the 20-triangle version for a far-off Colossus. */
+fun jaggedBasaltMesh(subdivide: Boolean = true): Mesh {
     val t = (1f + kotlin.math.sqrt(5f)) * 0.5f
     val vertsList = mutableListOf(
         Vector3(-1f, t, 0f), Vector3(1f, t, 0f), Vector3(-1f, -t, 0f), Vector3(1f, -t, 0f),
@@ -176,9 +177,10 @@ fun jaggedBasaltMesh(): Mesh {
         }
     }
 
-    val subFaces = IntArray(baseFaces.size * 4)
+    val subFaces = IntArray(if (subdivide) baseFaces.size * 4 else baseFaces.size)
     var fi = 0
-    for (f in 0 until baseFaces.size / 3) {
+    if (!subdivide) baseFaces.copyInto(subFaces)
+    else for (f in 0 until baseFaces.size / 3) {
         val v0 = baseFaces[f * 3]
         val v1 = baseFaces[f * 3 + 1]
         val v2 = baseFaces[f * 3 + 2]

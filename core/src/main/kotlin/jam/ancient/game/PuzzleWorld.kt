@@ -12,6 +12,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * The sanctuary puzzles, laid out on one shared lattice of [CELL] m cells with heights in whole metres.
@@ -25,6 +26,7 @@ import kotlin.math.sin
  *  - Gear machine: its conduit carries power while the three rings are aligned (levers turn two rings each).
  *  - Powered conduits open shutter gates, wake lifts and unlock relays / the altar. Unpowered pieces stay dark.
  *  - A powered lift rises while the player or a crate stands on it; crates ride it up and are pulled off at the top.
+ *  - Warden sentinel: guards its court; lured into charging across a beam it shatters, and its conduit carries power.
  *  - Light flies [BEAM_H] above the floor it starts on and stops at walls two levels higher, crates and closed gates.
  *  - Each wing's last beam leaves through its exit and crosses the causeway into the hub's core cradle.
  */
@@ -92,6 +94,11 @@ class PuzzleWorld(private val structures: Structures) {
 
     private class Block(gx: Int, gz: Int, level: Int, val top: Float, val radius: Float) : Piece(gx, gz, level)
 
+    /** The warden sentinel: guards its court and only a sunbeam crossed mid-lunge breaks it. Dead, it powers its conduit. */
+    private class Warden(val enemy: PracticeEnemy, val home: Vector3, val minX: Float, val maxX: Float, val minZ: Float, val maxZ: Float) : Source {
+        override val powerOut: Boolean get() = !enemy.alive
+    }
+
     private class Link(val source: Source, val run: Structures.ConduitRun, val path: List<Vector3>, val length: Float) {
         val on: Boolean get() = source.powerOut
         val beads = ArrayList<SceneNode>()
@@ -104,7 +111,6 @@ class PuzzleWorld(private val structures: Structures) {
         var fromGx = startGx
         var fromGz = startGz
         var t = 1f
-        var push = 0f
         val moving: Boolean get() = t < 1f
     }
 
@@ -130,6 +136,7 @@ class PuzzleWorld(private val structures: Structures) {
 
     val root = SceneNode()
     var onEvent: (String) -> Unit = {}
+    var onShatter: (Vector3) -> Unit = {}
 
     val spawn = Vector3()
     val altarPos = Vector3()
@@ -156,6 +163,8 @@ class PuzzleWorld(private val structures: Structures) {
     private val crates = ArrayList<Crate>()
     private val foldRecs = ArrayList<FoldRec>()
     private lateinit var cradle: Cradle
+    private var warden: Warden? = null
+    private val hitDir = Vector3()
     private lateinit var altar: Altar
     private lateinit var swordNode: SceneNode
 
@@ -178,6 +187,7 @@ class PuzzleWorld(private val structures: Structures) {
 
     private val tmpA = Vector3()
     private val tmpB = Vector3()
+    private val lastOn = HashMap<Any, Boolean>()
     private val tmpP = Vector3()
 
     init {
@@ -190,7 +200,7 @@ class PuzzleWorld(private val structures: Structures) {
         buildNorth()
         for (a in areas) buildLedges(a)
         buildMarkers()
-        spawn.set(HUB_X, Terrain.height(HUB_X, SANCT_Z + 23f), SANCT_Z + 23f)
+        spawn.set(HUB_X, Terrain.height(HUB_X, SANCT_Z + SPAWN_BACK), SANCT_Z + SPAWN_BACK)
         altarPos.set(wx(altar.gx), baseY, wz(altar.gz))
         courtFront.set(altarPos.x, baseY, altarPos.z + 5f)
         resetAll()
@@ -219,75 +229,71 @@ class PuzzleWorld(private val structures: Structures) {
     }
 
     /*
-     * East wing, "Sun Court": the crate blocks the obelisk's light; the obelisk wakes the lift that carries the crate
-     * up to the terrace plate, and the plate opens the gate on the way home.
+     * East wing, "Sun Court": the sun's beam splits the court in two. A crate pushed into it casts a shadow to cross;
+     * the second crate goes through that shadow into the niche plate, which opens the gate and frees the relay. The
+     * shield crate then has to come out of the beam so the light reaches the relay again.
      *
      *     0 1 2 3 4 5 6 7 8 9 A B C
-     *  1  . . 2 P 2 2 = = = O . . .      P  plate (conduit -> gate G), O obelisk (conduit -> lift L)
-     *  2  . . 2 2 2 2 L . . | . . .      L  lift (0 -> 2), 2 terrace
-     *  3  . . 2 2 2 2 . . . C . . .      C  crate, in the obelisk's light
-     *  4  . . . ^ 2 . . . . | . . .      ^  stairs climbing north
-     *  6  < . . . G - - - - X . . .      G  gate, X splitter, < exit towards the hub
-     * 10  . . S - - - - - - R . . .      S  sun (east), R relay
+     *  1  2 . . . . . . . . | 2 P 2      P  plate (conduits -> gate G and relay R), 2 wall / niche
+     *  6  < . . . G . . . . R . . 2      R  relay (locked by P), G gate, < exit towards the hub
+     *  9  2 . . A . . . . . | . . 2      A, B  crates: one shields, the other rides the shadow to the plate
+     * 11  2 B . . . . . . . S . . 2      S  sun (north)
      */
     private fun buildEast() {
         val a = area(30, 0, arrayOf(
-            ".............",
-            "..2222.......",
-            "..2222.......",
-            "..2222.......",
-            "....2........",
-            "....2........",
-            ".............",
-            "....2........",
-            "....2........",
-            ".............",
-            ".............",
-            ".............",
-            ".............",
+            "2222222222222",
+            "2.........2.2",
+            "2.........2.2",
+            "2.........2.2",
+            "2...........2",
+            "............2",
+            "............2",
+            "............2",
+            "2...........2",
+            "2...........2",
+            "2...........2",
+            "2...........2",
+            "2222222222222",
         ), Triple(0, 6, Dir.W))
-        sun(a, 2, 10, Dir.E)
-        relay(a, 9, 10, Dir.S, Dir.N)
-        relay(a, 9, 6, Dir.E, Dir.N, splitter = true)
-        val o = obelisk(a, 9, 1)
-        val l = lift(a, 6, 2, 2)
-        val p = plate(a, 3, 1)
+        sun(a, 9, 11, Dir.N)
+        val r = relay(a, 9, 6, Dir.N, Dir.W)
+        val p = plate(a, 11, 1)
         val g = shutter(a, 4, 6, alongX = false)
-        stairs(a, 3, 5, 0, Dir.N)
-        stairs(a, 3, 4, 1, Dir.N)
-        crate(a, 9, 3, 3, 1)
-        link(o, l, cells(a, 9 to 1, 6 to 1, 6 to 2), 1.75f, 1.0f)
-        link(p, g, cells(a, 3 to 1, 1 to 1, 1 to 6, 4 to 6), 1.0f, 0.5f)
-        for ((c, r) in listOf(12 to 0, 0 to 12, 12 to 12)) decor("small", a.gx(c), a.gz(r), 0)
+        crate(a, 3, 9, 11, 1)
+        crate(a, 1, 11, 10, 10)
+        link(p, r, cells(a, 11 to 1, 11 to 6, 9 to 6), 1.0f, 0.9f)
+        link(p, g, cells(a, 11 to 1, 11 to 4, 4 to 4, 4 to 6), 1.0f, 0.5f)
+        for ((c, rr) in listOf(12 to 0, 0 to 12, 12 to 12)) decor("small", a.gx(c), a.gz(rr), 2)
     }
 
     /*
-     * West wing, "Foundry": a crate on the plate powers the lift up to the gear terrace, but the plate sits in the sun's
-     * path, so the crate has to come off again once the gears are aligned.
+     * West wing, "Foundry": one crate on the plate wakes the lift that carries the other crate up to the terrace plate,
+     * but the first crate sits in the sun's path, so it must come off again once the second is safely on the terrace.
      *
      *     0 1 2 3 4 5 6 7 8 9 A B C
-     *  1  . 2 2 2 2 2 V 2 = 2 2 2 .      V  gear machine (levers face south), terrace at 2 m
-     *  3  . 2 2 2 2 2 2 2 = 2 2 2 .
-     *  4  . . . . L = . . = . . . .      L  lift (0 -> 2), powered by the plate
-     *  6  . . . . . | . . R2- - - >      R2 relay locked by the gears, > exit towards the hub
-     *  7  . . . C . | . . | . . . .      C  crate
-     * 10  . S - - - P - - R1. . . .      S  sun (east), P plate, R1 relay
+     *  1  2 2 2 2 # # V # # 2 2 2 2      V  gear machine (conduit -> relay R2), terrace at 2 m
+     *  2  2 2 2 2 2 2 2 2 = 2 Q 2 2      Q  terrace plate (conduit -> gate G)
+     *  4  2 . . . L . . . = . ^ . 2      L  lift (0 -> 2) powered by plate P, ^ stairs
+     *  6  2 . . . . . . . R2- G - >      R2 relay locked by the gears, G gate, > exit towards the hub
+     *  7  2 . . . . . C . | . . . .      C  crates
+     *  8  2 . . C . . . . | . . . 2
+     * 10  2 S - - - P - - R1. . . 2      S  sun (east), P plate, R1 relay
      */
     private fun buildWest() {
         val a = area(-30, 0, arrayOf(
-            ".22222222222.",
-            ".22222222222.",
-            ".22222222222.",
-            ".22222222222.",
-            ".............",
-            ".............",
-            ".............",
-            ".............",
-            ".............",
-            ".............",
-            ".............",
-            ".............",
-            ".............",
+            "2222222222222",
+            "2222222222222",
+            "2222222222222",
+            "2222222222222",
+            "2...........2",
+            "2............",
+            "2............",
+            "2............",
+            "2...........2",
+            "2...........2",
+            "2...........2",
+            "2...........2",
+            "2222222222222",
         ), Triple(12, 6, Dir.E))
         sun(a, 1, 10, Dir.E)
         relay(a, 8, 10, Dir.E, Dir.N)
@@ -295,59 +301,73 @@ class PuzzleWorld(private val structures: Structures) {
         val g = gearMachine(a, 6, 1, 2)
         val l = lift(a, 4, 4, 2)
         val p = plate(a, 5, 10)
-        crate(a, 3, 7, 5, 8)
+        val q = plate(a, 10, 2)
+        val gate = shutter(a, 11, 6, alongX = false)
+        stairs(a, 10, 5, 0, Dir.N)
+        stairs(a, 10, 4, 1, Dir.N)
+        crate(a, 3, 8, 5, 9)
+        crate(a, 6, 7, 10, 2)
         link(g, r2, cells(a, 8 to 1, 8 to 3, 8 to 4, 8 to 6), 0f, 0.8f)
         link(p, l, cells(a, 5 to 10, 5 to 4, 4 to 4), 1.0f, 1.0f)
-        for ((c, r) in listOf(0 to 12, 12 to 12)) decor("small", a.gx(c), a.gz(r), 0)
+        link(q, gate, cells(a, 10 to 2, 11 to 2, 11 to 6), 1.0f, 0.5f)
+        for ((c, r) in listOf(0 to 12, 12 to 12, 0 to 0)) decor("small", a.gx(c), a.gz(r), 2)
     }
 
     /*
-     * North wing, "Observatory": one crate holds the gate to the obelisk open, the obelisk wakes the lift, the lift
-     * carries the second crate to the terrace plate, and the plate opens the last gate. The lift stands in the final
-     * beam's path, so it must end empty and lowered.
+     * North wing, "Warden's Court": the sun's relay is locked by a plate across the gallery; once it turns, light runs
+     * down to the court, where the warden sentinel guards the splitter. Lure it into the beam: its lunge shatters it and
+     * frees the splitter, whose west nozzle lights the obelisk that wakes the lift to the terrace, and the terrace plate
+     * opens the last gate.
      *
      *     0 1 2 3 4 5 6 7 8 9 A B C
-     *  3  S - - - - - X - - H - O .      X  splitter, H gate (conduit from Q), O obelisk (conduit -> lift L)
-     *  4  . D . . . . | . . . . . .      D  crate for Q
-     *  5  . . . Q . . | 2 2 2 2 2 .      Q  plate on the sand, 2 terrace
-     *  6  . . . . . . L 2 2 2 2 2 .      L  lift (0 -> 2), standing in the beam's path
-     *  8  . . . . . 2 G 2 2 2 2 2 .      G  gate (conduit from P)
-     *  9  . . . C . . | 2 2 P 2 2 .      P  terrace plate, C crate for P
-     * 11  . . . . . . | ^ . . . . .      ^  stairs climbing north
-     * 12  . . . . . . v ^ . . . . .      v  exit towards the hub
+     *  1  2 S - - - - - - - - R1. 2      R1 relay (locked by plate A)
+     *  2  2 . . A . . . . . . | . 2      A  plate for crate C
+     *  3  4 . . . . . . > > 2 | . 4      > <  stairs up to the gallery terraces, so no corner of the court traps you
+     *  4  4 2 2 2 2 2 . 2 2 2 C . 4      C  crate in the gap, 4 outer wall
+     *  5  4 2 < < . . . . . . . . 4
+     *  7  2 O - - - - X - - - R2. 2      X  splitter (locked by the warden), O obelisk (conduit -> lift L)
+     *  8  2 . . . K . | . 2 2 2 Q 2      K  warden's court (cols 1-7, rows 5-11), Q terrace plate (conduit -> gate G)
+     *  9  2 . . . . . | L 2 2 2 2 2      L  lift (0 -> 2)
+     * 10  2 . . . . . G . 2 D 2 2 2      G  gate, D crate for Q
+     * 12  2 2 2 2 2 . v . 2 2 2 2 2      v  exit towards the hub
      */
     private fun buildNorth() {
         val a = area(0, -29, arrayOf(
-            ".............",
-            ".............",
-            ".............",
-            ".............",
-            ".............",
-            ".......22222.",
-            ".......22222.",
-            ".......22222.",
-            ".....2.22222.",
-            ".......22222.",
-            ".......22222.",
-            ".............",
-            ".............",
+            "4444444444444",
+            "4...........4",
+            "4...........4",
+            "4........2..4",
+            "422222.222..4",
+            "42..........4",
+            "4...........4",
+            "4...........4",
+            "4.......22224",
+            "4.......22224",
+            "4.......22224",
+            "4.......22224",
+            "44444...44444",
         ), Triple(6, 12, Dir.S))
-        sun(a, 0, 3, Dir.E)
-        relay(a, 6, 3, Dir.N, Dir.S, splitter = true)
-        val h = shutter(a, 9, 3, alongX = false)
-        val o = obelisk(a, 11, 3)
-        val l = lift(a, 6, 6, 2)
-        val g = shutter(a, 6, 8, alongX = true)
-        val q = plate(a, 3, 5)
-        val p = plate(a, 9, 9)
-        stairs(a, 7, 12, 0, Dir.N)
-        stairs(a, 7, 11, 1, Dir.N)
-        crate(a, 1, 4, 3, 5)
-        crate(a, 3, 9, 9, 9)
-        link(q, h, cells(a, 3 to 5, 3 to 2, 9 to 2, 9 to 3), 1.0f, 0.5f)
-        link(o, l, cells(a, 11 to 3, 11 to 4, 6 to 4, 6 to 6), 1.75f, 1.0f)
-        link(p, g, cells(a, 9 to 9, 8 to 9, 8 to 8, 6 to 8), 1.0f, 0.5f)
-        for ((c, r) in listOf(0 to 0, 12 to 0, 0 to 12)) decor("small", a.gx(c), a.gz(r), 0)
+        sun(a, 1, 1, Dir.E)
+        val r1 = relay(a, 10, 1, Dir.E, Dir.S)
+        relay(a, 10, 7, Dir.S, Dir.W)
+        val x = relay(a, 6, 7, Dir.N, Dir.W, splitter = true)
+        val o = obelisk(a, 1, 7)
+        val l = lift(a, 7, 9, 2)
+        val g = shutter(a, 6, 10, alongX = true)
+        val pa = plate(a, 3, 2)
+        val q = plate(a, 11, 8)
+        stairs(a, 3, 5, 0, Dir.W)
+        stairs(a, 2, 5, 1, Dir.W)
+        stairs(a, 7, 3, 0, Dir.E)
+        stairs(a, 8, 3, 1, Dir.E)
+        crate(a, 10, 4, 3, 2)
+        crate(a, 9, 10, 11, 8)
+        val w = warden(a, 4, 8, 1, 5, 7, 11)
+        link(pa, r1, cells(a, 3 to 2, 9 to 2, 9 to 1), 1.0f, 0.9f)
+        link(w, x, cells(a, 4 to 8, 4 to 6, 6 to 6, 6 to 7), 0.6f, 0.9f)
+        link(o, l, cells(a, 1 to 7, 1 to 8, 7 to 8, 7 to 9), 1.75f, 1.0f)
+        link(q, g, cells(a, 11 to 8, 11 to 11, 8 to 11, 6 to 11, 6 to 10), 1.0f, 0.5f)
+        for ((c, r) in listOf(0 to 0, 12 to 0, 0 to 12)) decor("small", a.gx(c), a.gz(r), 4)
     }
 
     // ------------------------------------------------------------------ builders
@@ -362,6 +382,8 @@ class PuzzleWorld(private val structures: Structures) {
     }
 
     private fun wx(gx: Int): Float = HUB_X + gx * CELL
+    private fun gridX(x: Float): Int = ((x - HUB_X) / CELL).roundToInt()
+    private fun gridZ(z: Float): Int = ((z - SANCT_Z) / CELL).roundToInt()
     private fun wz(gz: Int): Float = SANCT_Z + gz * CELL
 
     private fun areaOf(gx: Int, gz: Int): Area? = areas.firstOrNull { it.contains(gx, gz) }
@@ -443,6 +465,17 @@ class PuzzleWorld(private val structures: Structures) {
         for (dc in -2..2) if (dc != 0) put(Block(gx + dc, gz, level, level + 6f, 0.6f))
         put(g)
         return g
+    }
+
+    /** The warden hovers at (c, r) and is leashed to the cells (c0, r0)..(c1, r1). */
+    private fun warden(a: Area, c: Int, r: Int, c0: Int, r0: Int, c1: Int, r1: Int): Warden {
+        val rig = structures.buildSentinelRig()
+        rig.root.setCollidableSubtree(false)
+        root.add(rig.root)
+        val home = Vector3(wx(a.gx(c)), baseY, wz(a.gz(r)))
+        val e = PracticeEnemy(rig, Vector3(home), maxHp = 1, respawns = false, fierce = true)
+        val h = CELL * 0.5f
+        return Warden(e, home, wx(a.gx(c0)) - h, wx(a.gx(c1)) + h, wz(a.gz(r0)) - h, wz(a.gz(r1)) + h).also { warden = it }
     }
 
     private fun stairs(a: Area, c: Int, r: Int, from: Int, up: Dir) {
@@ -656,7 +689,7 @@ class PuzzleWorld(private val structures: Structures) {
 
     fun resetAll() {
         for (r in relays) { r.dir = r.startDir; snapRelay(r) }
-        for (c in crates) { c.gx = c.startGx; c.gz = c.startGz; c.level = c.startLevel; c.fromGx = c.gx; c.fromGz = c.gz; c.t = 1f; c.push = 0f }
+        for (c in crates) { c.gx = c.startGx; c.gz = c.startGz; c.level = c.startLevel; c.fromGx = c.gx; c.fromGz = c.gz; c.t = 1f }
         for (g in gears) scramble(g.gp)
         unfold()
         swordPulled = false
@@ -664,6 +697,8 @@ class PuzzleWorld(private val structures: Structures) {
         swordNode.visible = true
         swordNode.position.y = SWORD_BASE_Y
         pullT = 1f
+        held = null
+        warden?.let { it.enemy.spawnAt(it.home, 2.5f); it.enemy.root.visible = true; it.enemy.root.setCollidableSubtree(false) }
         settle()
     }
 
@@ -677,6 +712,7 @@ class PuzzleWorld(private val structures: Structures) {
                 g.gp.curAngles[i] = 0f
             }
         }
+        warden?.let { it.enemy.kill(); it.enemy.root.visible = false }
         settle()
     }
 
@@ -703,6 +739,7 @@ class PuzzleWorld(private val structures: Structures) {
         repeat(60) { step(0.1f, time, tmpP, null) }
         for (s in shutters) s.open = if (s.powered) 1f else 0f
         sync(10f, time)
+        soundEdges(false)
     }
 
     // ------------------------------------------------------------------ interaction
@@ -728,7 +765,7 @@ class PuzzleWorld(private val structures: Structures) {
         targets.clear()
         for (r in relays) targets.add(Target.Turn(r, Vector3(wx(r.gx), baseY + r.level + 2.3f, wz(r.gz))))
         for (g in gears) for ((i, lv) in g.levers.withIndex()) targets.add(Target.Lever(g, i, Vector3(lv).add(0f, 1.9f, 0f)))
-        for (c in crates) if (!c.moving && pullDest(c, p) != null) targets.add(Target.Pull(c, Vector3(c.node.position).add(0f, 2.0f, 0f)))
+        for (c in crates) if (held == null && !c.moving && !riding(c) && sideOf(c, p) != null) targets.add(Target.Pull(c, Vector3(c.node.position).add(0f, 2.0f, 0f)))
         if (!swordPulled) targets.add(Target.Sword(Vector3(altarPos.x, baseY + 3.4f, altarPos.z)))
         nearest = null
         var best = Float.MAX_VALUE
@@ -753,14 +790,29 @@ class PuzzleWorld(private val structures: Structures) {
         }
     }
 
+    val solved: Boolean get() = altar.powered
+
     /** Returns true when the sword has just been taken. */
     fun interact(p: Vector3): Boolean {
+        if (held != null) {
+            held = null
+            return false
+        }
         val t = nearest ?: return false
-        if (locked(t)) return false
+        if (locked(t)) {
+            Audio.play("crank_locked", 0.78f)
+            return false
+        }
         when (t) {
-            is Target.Turn -> t.relay.dir = t.relay.dir.cw
-            is Target.Lever -> structures.applyGearLever(t.gears.gp, t.index)
-            is Target.Pull -> startPull(t.crate, p)
+            is Target.Turn -> {
+                t.relay.dir = t.relay.dir.cw
+                Audio.play("pylon_turn", 0.78f, jitter = 0.07f)
+            }
+            is Target.Lever -> {
+                structures.applyGearLever(t.gears.gp, t.index)
+                Audio.play("gear_crank", 0.85f, jitter = 0.05f)
+            }
+            is Target.Pull -> grab(t.crate, p)
             is Target.Sword -> {
                 if (swordPulled) return false
                 swordPulled = true
@@ -813,21 +865,68 @@ class PuzzleWorld(private val structures: Structures) {
         }
     }
 
-    private fun pullDest(c: Crate, p: Vector3): Dir? {
-        if (pullT < 1f || riding(c)) return null
-        val side = sideOf(c, p) ?: return null
-        if (!walkable(c.gx + side.dx, c.gz + side.dz, c.level)) return null
-        if (!walkable(c.gx + side.dx * 2, c.gz + side.dz * 2, c.level)) return null
-        return side
+    private var held: Crate? = null
+    private var heldSide = Dir.N
+
+    /** True while the player holds a crate: movement input then drags it instead of walking. */
+    val holding: Boolean get() = held != null
+
+    private fun grab(c: Crate, p: Vector3) {
+        val side = sideOf(c, p) ?: return
+        held = c
+        heldSide = side
+        stepPlayer(p, c)
     }
 
-    private fun startPull(c: Crate, p: Vector3) {
-        val side = pullDest(c, p) ?: return
-        moveCrate(c, side)
-        pullFrom.set(p)
-        pullTo.set(wx(c.gx + side.dx), baseY + c.level, wz(c.gz + side.dz))
-        pullYaw = atan2(-side.dx.toFloat(), -side.dz.toFloat())
+    private fun stepPlayer(from: Vector3, c: Crate) {
+        pullFrom.set(from)
+        pullTo.set(wx(c.gx) + heldSide.dx * HOLD_GAP, baseY + c.level, wz(c.gz) + heldSide.dz * HOLD_GAP)
+        pullYaw = atan2(-heldSide.dx.toFloat(), -heldSide.dz.toFloat())
         pullT = 0f
+    }
+
+    /** World-space movement input while holding a crate: pressing away from or towards it pushes or pulls it one cell,
+     *  the player stepping along with it. Sideways input does nothing, so every move along the other axis costs a regrip. */
+    fun dragInput(ix: Float, iz: Float, p: Vector3) {
+        val c = held ?: return
+        if (pullT < 1f || c.moving || hypot(ix, iz) < 0.5f) return
+        val along = ix * heldSide.dx + iz * heldSide.dz
+        if (abs(along) < 0.5f) return
+        val d = if (along > 0f) heldSide else Dir.entries[(heldSide.ordinal + 2) % 4]
+        val px = c.gx + heldSide.dx + d.dx
+        val pz = c.gz + heldSide.dz + d.dz
+        val pushing = px == c.gx && pz == c.gz
+        val crateFree = (c.gx + d.dx == c.gx + heldSide.dx && c.gz + d.dz == c.gz + heldSide.dz) || walkable(c.gx + d.dx, c.gz + d.dz, c.level)
+        if (!crateFree || (!pushing && !walkable(px, pz, c.level)) || exposes(c, d)) {
+            Audio.play("crank_locked", 0.35f, pitch = 0.8f)
+            return
+        }
+        moveCrate(c, d)
+        stepPlayer(p, c)
+    }
+
+    /** True when moving [c] one cell along [d] would leave the player's cell crossed by a sunbeam (beams stay walls even mid-drag). */
+    private fun exposes(c: Crate, d: Dir): Boolean {
+        c.gx += d.dx
+        c.gz += d.dz
+        trace()
+        val x = wx(c.gx + heldSide.dx)
+        val y = baseY + c.level
+        val z = wz(c.gz + heldSide.dz)
+        var hit = false
+        for (i in 0 until segCount) {
+            val s = segs[i]
+            if (y > max(s.start.y, s.end.y) + 0.3f || y + 1.8f < min(s.start.y, s.end.y) - 0.3f) continue
+            val dx = s.end.x - s.start.x
+            val dz = s.end.z - s.start.z
+            val len2 = dx * dx + dz * dz
+            val u = if (len2 < 1e-6f) 0f else (((x - s.start.x) * dx + (z - s.start.z) * dz) / len2).coerceIn(0f, 1f)
+            if (hypot(x - (s.start.x + dx * u), z - (s.start.z + dz * u)) < CELL * 0.5f) { hit = true; break }
+        }
+        c.gx -= d.dx
+        c.gz -= d.dz
+        trace()
+        return hit
     }
 
     private fun moveCrate(c: Crate, d: Dir) {
@@ -836,32 +935,26 @@ class PuzzleWorld(private val structures: Structures) {
         c.gx += d.dx
         c.gz += d.dz
         c.t = 0f
-        c.push = 0f
+        Audio.play("block_drag", 0.6f, jitter = 0.09f)
     }
 
     private fun updateCrates(dt: Float, ctrl: PlayerController?) {
         for (c in crates) {
             if (c.moving) {
                 c.t = min(1f, c.t + dt / CRATE_MOVE)
+                if (!c.moving) Audio.play("block_drop", 0.7f, pitch = 1.1f)
                 continue
             }
             liftAt(c.gx, c.gz)?.let { l -> liftLevel(l)?.let { c.level = it } }
-            if (ctrl == null || !ctrl.motion.moving || riding(c)) { c.push = 0f; continue }
-            val p = ctrl.body.pos
-            val side = sideOf(c, p)
-            val v = ctrl.motion.moveVel
-            val sp = hypot(v.x, v.z)
-            if (side == null || sp < 0.5f || -(v.x * side.dx + v.z * side.dz) / sp < 0.85f) { c.push = 0f; continue }
-            c.push += dt
-            if (c.push < PUSH_DELAY) continue
-            val tx = c.gx - side.dx
-            val tz = c.gz - side.dz
-            if (walkable(tx, tz, c.level)) moveCrate(c, Dir.entries.first { it.dx == -side.dx && it.dz == -side.dz }) else c.push = 0f
+        }
+        held?.let { c ->
+            val p = ctrl?.body?.pos
+            if (riding(c) || p == null || (pullT >= 1f && sideOf(c, p) != heldSide)) held = null
         }
         if (pullT < 1f && ctrl != null) {
             pullT = min(1f, pullT + dt / CRATE_MOVE)
             tmpA.set(pullFrom).lerp(pullTo, smooth(pullT))
-            ctrl.place(tmpA.x, tmpA.y, tmpA.z, pullYaw)
+            ctrl.place(tmpA.x, tmpA.y, tmpA.z, pullYaw, settle = false)
         }
         for (c in crates) {
             val e = smooth(c.t)
@@ -877,11 +970,138 @@ class PuzzleWorld(private val structures: Structures) {
 
     // ------------------------------------------------------------------ simulation
 
-    fun update(dt: Float, t: Float, ctrl: PlayerController) {
+    fun update(dt: Float, t: Float, ctrl: PlayerController, world: CollisionWorld) {
         time = t
         collectTargets(ctrl.body.pos)
         step(dt, t, ctrl.body.pos, ctrl)
+        repelFromBeams(ctrl)
+        if (foldRecs.isEmpty()) updateWarden(dt, t, ctrl, world)
         sync(dt, t)
+        soundEdges(true)
+    }
+
+    /** Plays a cue whenever a plate, gate, lift, obelisk, gear set, cradle or the altar switches; [audible] false only records. */
+    private fun soundEdges(audible: Boolean) {
+        fun edge(key: Any, on: Boolean, cue: (Boolean) -> Unit) {
+            val was = lastOn.put(key, on)
+            if (audible && was != null && was != on) cue(on)
+        }
+        for (pl in plates) edge(pl, pl.pressed) { Audio.play("plate_click", if (it) 0.82f else 0.5f, pitch = if (it) 1f else 0.78f, jitter = 0.04f) }
+        for (sh in shutters) edge(sh, sh.powered) { Audio.play("slab_rise", 0.72f, pitch = if (it) 1f else 0.85f, jitter = 0.05f) }
+        for (l in lifts) edge(l, l.mech.powered) { if (it) Audio.play("slab_rise", 0.55f, pitch = 1.15f, jitter = 0.05f) }
+        for (o in obelisks) edge(o, o.lit) { if (it) Audio.play("gear_aligned", 0.8f, pitch = 1.2f, jitter = 0.02f) }
+        for (d in Dir.entries) edge(d, d in cradle.inputs) { if (it) Audio.play("puzzle_solved", 0.9f, jitter = 0f) }
+        for (g in gears) edge(g, g.powerOut) { if (it) Audio.play("gear_aligned", 0.9f, jitter = 0.02f) }
+        edge(cradle, cradle.full) { if (it) Audio.play("puzzle_solved", 0.9f, pitch = 0.75f, jitter = 0f) }
+        edge(altar, altar.powered) { if (it) Audio.play("altar_unseal", 0.92f, jitter = 0.02f) }
+    }
+
+    /** Debug console: shatters the warden if it is alive. */
+    fun debugKillWarden(): Boolean {
+        val e = warden?.enemy ?: return false
+        if (!e.alive) return false
+        e.kill()
+        e.root.visible = false
+        onShatter(tmpA.set(e.body.pos).add(0f, 1.1f, 0f))
+        Audio.play("sentinel_shatter", 0.9f, jitter = 0.08f)
+        return true
+    }
+
+    /** Chases and lunges at the player inside its court; a beam shoves it while it drifts and shatters it mid-lunge. */
+    private fun updateWarden(dt: Float, t: Float, ctrl: PlayerController, world: CollisionWorld) {
+        val w = warden ?: return
+        val e = w.enemy
+        if (!e.alive) return
+        val p = ctrl.body.pos
+        val inside = p.x in w.minX..w.maxX && p.z in w.minZ..w.maxZ && abs(p.y - baseY) < 1f
+        e.mayAttack = inside
+        if (inside && beamBetween(e.body.pos, p)) e.provoke()
+        if (e.update(dt, t, world, if (inside) p else w.home, Units.PLAYER_RADIUS, true, hitDir) && inside) {
+            if (ctrl.receiveHit(hitDir, 9f, 4f)) Audio.play("player_hurt", 0.75f)
+        }
+        val m = PracticeEnemy.RADIUS
+        e.body.pos.x = e.body.pos.x.coerceIn(w.minX + m, w.maxX - m)
+        e.body.pos.z = e.body.pos.z.coerceIn(w.minZ + m, w.maxZ - m)
+        val ep = e.body.pos
+        for (i in 0 until segCount) {
+            val s = segs[i]
+            if (abs(s.start.y - (baseY + BEAM_H)) > 0.5f) continue
+            val dx = s.end.x - s.start.x
+            val dz = s.end.z - s.start.z
+            val len2 = dx * dx + dz * dz
+            val u = if (len2 < 1e-6f) 0f else (((ep.x - s.start.x) * dx + (ep.z - s.start.z) * dz) / len2).coerceIn(0f, 1f)
+            tmpB.set(ep.x - (s.start.x + dx * u), 0f, ep.z - (s.start.z + dz * u))
+            val d = tmpB.len()
+            if (e.state == PracticeEnemy.State.LUNGE && d < WARDEN_BURN) {
+                e.kill()
+                e.root.visible = false
+                tmpA.set(ep).add(0f, 1.1f, 0f)
+                onShatter(tmpA)
+                Audio.play("sentinel_shatter", 0.9f, jitter = 0.08f)
+                return
+            }
+            if (d < WARDEN_SHOVE && e.state != PracticeEnemy.State.LUNGE) {
+                if (d < 1e-3f) tmpB.set(-dz, 0f, dx)
+                tmpB.nor().scl(WARDEN_SHOVE - d)
+                ep.add(tmpB)
+            }
+        }
+        e.root.position.set(ep)
+    }
+
+    /** True when a ground-level beam crosses the straight line from [a] to [b]. */
+    private fun beamBetween(a: Vector3, b: Vector3): Boolean {
+        for (i in 0 until segCount) {
+            val s = segs[i]
+            if (abs(s.start.y - (baseY + BEAM_H)) > 0.5f) continue
+            val sx = s.end.x - s.start.x
+            val sz = s.end.z - s.start.z
+            val ca = sx * (a.z - s.start.z) - sz * (a.x - s.start.x)
+            val cb = sx * (b.z - s.start.z) - sz * (b.x - s.start.x)
+            val c0 = (b.x - a.x) * (s.start.z - a.z) - (b.z - a.z) * (s.start.x - a.x)
+            val c1 = (b.x - a.x) * (s.end.z - a.z) - (b.z - a.z) * (s.end.x - a.x)
+            if (ca * cb < 0f && c0 * c1 < 0f) return true
+        }
+        return false
+    }
+
+    fun release() {
+        held = null
+    }
+
+    private fun repelFromBeams(ctrl: PlayerController) {
+        if (held != null || pullT < 1f) return
+        val p = ctrl.body.pos
+        for (i in 0 until segCount) {
+            val s = segs[i]
+            if (p.y > max(s.start.y, s.end.y) + 0.3f || p.y + 1.8f < min(s.start.y, s.end.y) - 0.3f) continue
+            val dx = s.end.x - s.start.x
+            val dz = s.end.z - s.start.z
+            val len2 = dx * dx + dz * dz
+            val u = if (len2 < 1e-6f) 0f else (((p.x - s.start.x) * dx + (p.z - s.start.z) * dz) / len2).coerceIn(0f, 1f)
+            tmpB.set(p.x - (s.start.x + dx * u), 0f, p.z - (s.start.z + dz * u))
+            if (tmpB.len2() > BEAM_REPEL * BEAM_REPEL) continue
+            if (s.grand && areaOf(gridX(p.x), gridZ(p.z)).let { it == null || it === areas[0] }) continue
+            if (tmpB.len2() < 1e-4f) tmpB.set(-ctrl.motion.moveVel.x, 0f, -ctrl.motion.moveVel.z)
+            if (tmpB.len2() < 1e-4f) tmpB.set(-dz, 0f, dx)
+            if (ctrl.repel(tmpB, 8f, 4f)) Audio.play("beam_spark", 0.8f, jitter = 0.08f)
+            return
+        }
+    }
+
+    /** 1 right beside a sunbeam, fading to 0 eight metres away. */
+    fun beamProximity(p: Vector3): Float {
+        var best = Float.MAX_VALUE
+        for (i in 0 until segCount) {
+            val s = segs[i]
+            val dx = s.end.x - s.start.x
+            val dy = s.end.y - s.start.y
+            val dz = s.end.z - s.start.z
+            val len2 = dx * dx + dy * dy + dz * dz
+            val u = if (len2 < 1e-6f) 0f else (((p.x - s.start.x) * dx + (p.y - s.start.y) * dy + (p.z - s.start.z) * dz) / len2).coerceIn(0f, 1f)
+            best = min(best, tmpA.set(s.start).mulAdd(tmpB.set(dx, dy, dz), u).dst2(p))
+        }
+        return (1f - sqrt(best) / 8f).coerceIn(0f, 1f)
     }
 
     private fun step(dt: Float, t: Float, p: Vector3, ctrl: PlayerController?) {
@@ -1121,6 +1341,10 @@ class PuzzleWorld(private val structures: Structures) {
     }
 
     companion object {
+        const val BEAM_REPEL = 0.55f
+        const val WARDEN_BURN = 0.8f
+        const val WARDEN_SHOVE = 1.4f
+        const val HOLD_GAP = 1.3f
         const val CELL = 2f
         const val BEAM_H = 1.5f
         const val PLINTH = 0.55f
@@ -1132,7 +1356,6 @@ class PuzzleWorld(private val structures: Structures) {
         const val LIFT_REST = 0.3f
         const val CRATE_SCALE = 1.4f
         const val CRATE_MOVE = 0.35f
-        const val PUSH_DELAY = 0.3f
         const val OPEN_FADE = 6f
         const val MAX_STEPS = 48
         const val MAX_OUTSIDE = 20
@@ -1144,6 +1367,7 @@ class PuzzleWorld(private val structures: Structures) {
         const val CRADLE_CORE_Y = 2.32f
         const val ALTAR_DAIS_Y = 1.10f
         const val SANCT_Z = 92f
+        const val SPAWN_BACK = 38f
         val HUB_X: Float = Terrain.valleyCenterX(SANCT_Z) + 6f
         val EAST_X: Float = HUB_X + 60f
         val WEST_X: Float = HUB_X - 60f

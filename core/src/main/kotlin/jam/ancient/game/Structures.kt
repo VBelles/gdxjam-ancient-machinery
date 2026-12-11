@@ -281,7 +281,6 @@ class Structures : Disposable {
         "splitter" -> buildLaserSplitter()
         "seal_obelisk" -> buildSealObelisk()
         "shutter_gate" -> buildShutterGate()
-        "launch_pad" -> buildLaunchPad()
         "sword_altar" -> buildSwordAltar()
         "core_cradle" -> buildCoreCradle()
         "solar_harpoon" -> buildSolarHarpoon()
@@ -699,70 +698,6 @@ class Structures : Disposable {
             doorGrp.scale.y = MathUtils.lerp(1f, 0.06f, max(0f, (openProgress - 0.72f) / 0.28f))
             doorGrp.visible = openProgress < 0.995f
             gateGlowMat.emissiveIntensity = if (mechActive) 2.0f * pulse else 0.25f
-        }
-        return group
-    }
-
-    private fun buildLaunchPad(): SceneNode {
-        val group = SceneNode()
-
-        val outerGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 1.48f, h = 0.22f, taper = -0.18f, bevelTop = 0.04f, bevelBot = 0.015f))
-        addStonePiece(group, outerGeo, pos = Vector3(0f, 0.11f, 0f), toneShift = -0.03f, explode = Vector3(0f, -0.15f, 0f))
-
-        val rimGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 1.04f, h = 0.12f, bevelTop = 0.025f, bevelBot = 0.015f))
-        addStonePiece(group, rimGeo, pos = Vector3(0f, 0.22f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.18f, 0f))
-
-        val finGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.24f, d = 0.44f, h = 0.22f, taperX = -0.2f, bevelV = 0.03f, bevelTop = 0.03f, bevelBot = 0.02f))
-        for (i in 0 until 4) {
-            val ang = i * (PI * 0.5).toFloat() + (PI * 0.25).toFloat()
-            addStonePiece(
-                group, finGeo,
-                pos = Vector3(cos(ang) * 1.05f, 0.28f, sin(ang) * 1.05f),
-                rotY = -ang + (PI * 0.5).toFloat(),
-                toneShift = 0.02f,
-                explode = Vector3(cos(ang) * 0.45f, 0.35f, sin(ang) * 0.45f),
-            )
-        }
-
-        val padGlowMat = createGlowMat(0x36efff, 2.0f)
-        val coreWellMesh = track(PolyhedronBuilder.createCylinderMesh(0.76f, 0.64f, 0.05f, 8))
-        group.add(
-            StandardNode(coreWellMesh, padGlowMat).apply {
-                position.set(0f, 0.26f, 0f)
-                rotY = (PI / 8.0).toFloat()
-            },
-        )
-
-        data class LaunchRing(val node: BasicNode, val mat: BasicMaterial, val offset: Float)
-        val rings = ArrayList<LaunchRing>(3)
-        val ringMesh = track(PolyhedronBuilder.createRingMesh(0.46f, 0.62f, 8))
-        val ringColor = Colors.hexToLinear(0x5ef4ff)
-        for (i in 0 until 3) {
-            val rMat = BasicMaterial(Vector3(ringColor), 0.65f)
-            val rNode = BasicNode(ringMesh, rMat).apply {
-                rotX = -(PI * 0.5).toFloat()
-                position.y = 0.35f + i * 0.65f
-            }
-            group.add(rNode)
-            rings.add(LaunchRing(rNode, rMat, i / 3f))
-        }
-
-        val padLight = LightNode(Colors.hexToLinear(0x36efff), 2.2f, 6.5f).apply {
-            position.set(0f, 0.8f, 0f)
-        }
-        group.add(padLight)
-
-        animUpdaters.add { _, t, pulse, mechActive ->
-            padGlowMat.emissiveIntensity = if (mechActive) 2.0f * pulse else 0.2f
-            padLight.intensity = if (mechActive) 2.2f * pulse else 0.1f
-            for (r in rings) {
-                r.node.visible = mechActive
-                val cyc = (t * 0.9f + r.offset) % 1f
-                r.node.position.y = 0.30f + cyc * 1.95f
-                val s = 0.72f + cyc * 0.42f
-                r.node.scale.set(s, s, 1f)
-                r.mat.opacity = sin(cyc * PI.toFloat()) * 0.78f
-            }
         }
         return group
     }
@@ -2025,15 +1960,6 @@ class Structures : Disposable {
             rotY = -0.35f
         }
         group.add(smallPillar)
-
-        val plat = buildLiftPlatform().apply { position.set(0f, 0f, 0.35f) }
-        group.add(plat)
-
-        val plate = buildPressurePlate().apply { position.set(-2.5f, 0f, 2.35f) }
-        group.add(plate)
-
-        val laser = buildLaserRelay().apply { position.set(2.45f, 0f, 2.25f) }
-        group.add(laser)
 
         return group
     }

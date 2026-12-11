@@ -18,6 +18,12 @@ class InfiniteGround : Disposable {
     /** Shockwave ripples: (x, z, radius, amplitude) for up to [FightFx.MAX_WAVES] waves. */
     val ripples = FloatArray(FightFx.MAX_WAVES * 4)
 
+    /** Pushes the outer grid out quadratically (0 = flat grid) so far-off shapes have ground to stand on. */
+    var stretch = 0f
+
+    /** Scales the distance used for fog, so the far sand can match a Colossus drawn with thinner haze. */
+    var fogScale = 1f
+
     fun render(ctx: RenderContext, projView: com.badlogic.gdx.math.Matrix4, camPos: Vector3) {
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glDepthMask(true)
@@ -29,6 +35,9 @@ class InfiniteGround : Disposable {
         ctx.sandTexture.bind(0)
         program.setUniformi("u_sandTex", 0)
         program.setUniformf("u_origin", floor(camPos.x / STEP) * STEP, floor(camPos.z / STEP) * STEP)
+        program.setUniformf("u_stretch", stretch)
+        program.setUniformf("u_hazeEnd", 205f * (1f + stretch * 1.6f))
+        program.setUniformf("u_fogScale", fogScale)
         program.setUniform4fv("u_waves", ripples, 0, ripples.size)
         program.setUniformf("u_hzLight", jam.ancient.render.Atmosphere.lightDir)
         val f = jam.ancient.render.Atmosphere.fog
@@ -76,6 +85,7 @@ in vec3 a_position;
 uniform mat4 u_projView;
 uniform vec2 u_origin;
 uniform vec4 u_waves[4];
+uniform float u_stretch;
 out vec3 v_worldPos;
 out vec3 v_worldNormal;
 out float v_ripple;
@@ -97,7 +107,8 @@ float ripple(vec2 xz) {
 float groundHeight(vec2 xz) { return terrainHeight(xz) + ripple(xz); }
 
 void main() {
-    vec2 xz = a_position.xz + u_origin;
+    float r = length(a_position.xz) / ${CELLS * STEP * 0.5f};
+    vec2 xz = a_position.xz * (1.0 + u_stretch * r * r) + u_origin;
     float e = 0.8;
     float hl = groundHeight(xz - vec2(e, 0.0));
     float hr = groundHeight(xz + vec2(e, 0.0));
@@ -119,6 +130,8 @@ out vec4 fragColor;
 uniform sampler2D u_sandTex;
 uniform vec3 u_hzLight;
 uniform vec3 u_hzFog;
+uniform float u_hazeEnd;
+uniform float u_fogScale;
 
 ${Shaders.GLSL_THREE_PBR_COMMON}
 ${jam.ancient.render.ColossusRenderer.DISPLAY_GLSL}
@@ -134,12 +147,12 @@ void main() {
     float slope = smoothstep(0.16, 0.45, 1.0 - N.y);
     vec3 albedo = mix(sand, cliff, slope) * (1.0 + clamp(v_ripple, 0.0, 1.0) * 0.14 - clamp(-v_ripple, 0.0, 1.0) * 0.45);
     vec3 lit = evalThreeStandardLighting(v_worldPos, N, albedo, 0.94, 0.0, vec3(0.0), 1.0);
-    lit = applyFogExp2(lit, v_worldPos);
+    lit = applyFogExp2(lit, u_camPos + (v_worldPos - u_camPos) * u_fogScale);
     lit = ACESFilmicToneMapping(lit);
     vec3 outCol = linearToSRGB(lit);
     // The far edge of the grid melts into the sky's horizon haze, in front of the distant ranges.
     vec3 toP = v_worldPos - u_camPos;
-    float edge = smoothstep(80.0, 205.0, length(toP.xz));
+    float edge = smoothstep(u_hazeEnd * 0.39, u_hazeEnd, length(toP.xz));
     outCol = mix(outCol, displayEncode(horizonHaze(normalize(vec3(toP.x, 0.0, toP.z)), u_hzLight, u_hzFog)), edge);
     fragColor = vec4(outCol, 1.0);
 }

@@ -3,7 +3,9 @@ package jam.ancient.render
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.Camera
 import com.badlogic.gdx.graphics.GL20
+import com.badlogic.gdx.graphics.Mesh
 import com.badlogic.gdx.graphics.VertexAttribute
+import com.badlogic.gdx.graphics.glutils.ShaderProgram
 import com.badlogic.gdx.graphics.VertexAttributes.Usage
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
@@ -21,7 +23,20 @@ import kotlin.math.sqrt
  * 4. Piercing slanted demonic hellfire eye glare burning through the valley mist
  */
 class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = false) : Disposable {
-    private val rockMesh = jaggedBasaltMesh()
+    /** Scales the distance haze; below 1 keeps a far-off Colossus readable as a silhouette. */
+    var fogAmount = 1f
+
+    /** 0: fog to the scene fog colour; 1: fog to the sky's horizon haze, so far shapes vanish into the skyline. */
+    var hazeMix = 0f
+
+    /** Extra haze thickening toward the feet, so a far Colossus stands in the dust instead of hovering over it. */
+    var baseMist = 0f
+    private val rockMeshFull = jaggedBasaltMesh()
+    private val rockMeshFar = jaggedBasaltMesh(subdivide = false)
+    private val rockMesh get() = if (lowDetail) rockMeshFar else rockMeshFull
+
+    /** Draws the rocks with the coarse mesh; for a Colossus far enough away that the facets can't be seen. */
+    var lowDetail = false
     private val ledgeMesh = weatheredStoneMesh()
     private val shader = shader(VERTEX, withDisplayOutput(FRAGMENT, displayOutput))
     private val depthShader = shader(DEPTH_VERTEX, ShadowMapper.DEPTH_FRAGMENT)
@@ -54,7 +69,7 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
 
     init {
         check(colossus.skeleton.bones.size <= MAX_BONES) { "too many bones: ${colossus.skeleton.bones.size}" }
-        rockMesh.enableInstancedRendering(
+        for (m in arrayOf(rockMeshFull, rockMeshFar)) m.enableInstancedRendering(
             true, maxCells,
             VertexAttribute(Usage.Generic, 4, "a_inst0"), // localX, localY, localZ, bone
             VertexAttribute(Usage.Generic, 4, "a_inst1"), // material, seed, voxelAO, rockMode
@@ -170,8 +185,23 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
         }
         rockCount = ro / FLOATS
         ledgeCount = lo / FLOATS
-        if (rockCount > 0) rockMesh.setInstanceData(rockData, 0, ro)
+        if (rockCount > 0) for (m in arrayOf(rockMeshFull, rockMeshFar)) m.setInstanceData(rockData, 0, ro)
         if (ledgeCount > 0) ledgeMesh.setInstanceData(ledgeData, 0, lo)
+    }
+
+    /** Draws an instanced [mesh]. Its vertex array keeps the divisors of whichever shader drew it last, and the depth and
+     *  colour shaders put per-vertex and per-instance attributes on different slots; WebGL then reads normals once per
+     *  instance and rejects the draw. So reset the per-vertex slots after binding. */
+    private fun draw(mesh: Mesh, s: ShaderProgram) {
+        mesh.bind(s)
+        Gdx.gl30?.let { gl ->
+            for (name in PER_VERTEX) {
+                val loc = s.getAttributeLocation(name)
+                if (loc >= 0) gl.glVertexAttribDivisor(loc, 0)
+            }
+        }
+        mesh.render(s, GL20.GL_TRIANGLES, 0, mesh.numIndices, false)
+        mesh.unbind(s)
     }
 
     fun renderShadow(shadow: ShadowMapper) {
@@ -182,8 +212,8 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
         depthShader.setUniformMatrix("u_lightProjView", shadow.lightProjView)
         depthShader.setUniformMatrix4fv("u_bones[0]", boneMatrices, 0, bones.size * 16)
         depthShader.setUniformf("u_cell", colossus.cell)
-        if (rockCount > 0) rockMesh.render(depthShader, GL20.GL_TRIANGLES)
-        if (ledgeCount > 0) ledgeMesh.render(depthShader, GL20.GL_TRIANGLES)
+        if (rockCount > 0) draw(rockMesh, depthShader)
+        if (ledgeCount > 0) draw(ledgeMesh, depthShader)
     }
 
     fun render(camera: Camera, time: Float, sanctuaryX: Float = 0f, sanctuaryZ: Float = 92f, shadow: ShadowMapper? = null) {
@@ -231,12 +261,16 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
         shader.setUniformf("u_camPos", camera.position)
         shader.setUniformf("u_lightDir", Atmosphere.lightDir)
         shader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
+        shader.setUniformf("u_fogAmount", fogAmount)
+        shader.setUniformf("u_hazeMix", hazeMix)
+        shader.setUniformf("u_baseMist", baseMist, colossus.position.y)
+        shader.setUniformf("u_hazeLight", Atmosphere.lightDir)
         shader.setUniformf("u_eyeMid", eyeMid)
         shader.setUniformf("u_chestCore", chestCore)
         shader.setUniformf("u_jawCore", jawCore)
         shadow?.bindToShader(shader)
-        if (rockCount > 0) rockMesh.render(shader, GL20.GL_TRIANGLES)
-        if (ledgeCount > 0) ledgeMesh.render(shader, GL20.GL_TRIANGLES)
+        if (rockCount > 0) draw(rockMesh, shader)
+        if (ledgeCount > 0) draw(ledgeMesh, shader)
 
         // 2. Recessed blackened-iron infernal clockwork gears inside ribcage & joints
         if (gearCount > 0 && colossus.assembly > 0.60f) {
@@ -252,7 +286,11 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
             gearShader.setUniformf("u_camPos", camera.position)
             gearShader.setUniformf("u_lightDir", Atmosphere.lightDir)
             gearShader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
-            gearMesh.render(gearShader, GL20.GL_TRIANGLES)
+            gearShader.setUniformf("u_fogAmount", fogAmount)
+            gearShader.setUniformf("u_hazeMix", hazeMix)
+            gearShader.setUniformf("u_baseMist", baseMist, colossus.position.y)
+            gearShader.setUniformf("u_hazeLight", Atmosphere.lightDir)
+            draw(gearMesh, gearShader)
         }
     }
 
@@ -300,7 +338,8 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     }
 
     override fun dispose() {
-        rockMesh.dispose()
+        rockMeshFull.dispose()
+        rockMeshFar.dispose()
         ledgeMesh.dispose()
         shader.dispose()
         depthShader.dispose()
@@ -331,12 +370,28 @@ vec3 sceneFog(vec3 color, vec3 worldPos, vec3 camPos, vec3 fogCol, float fogScal
 }
 """
 
+        private val PER_VERTEX = arrayOf("a_position", "a_normal")
+
+        private const val HORIZON_FOG_GLSL = """
+uniform float u_fogAmount;
+uniform float u_hazeMix;
+uniform vec3 u_hazeLight;
+uniform vec2 u_baseMist;
+float mistAmount(vec3 p) {
+    return u_fogAmount * (1.0 + u_baseMist.x * exp(-max(p.y - u_baseMist.y, 0.0) / 15.0));
+}
+vec3 horizonFog(vec3 worldPos, vec3 camPos, vec3 fog) {
+    vec3 t = worldPos - camPos;
+    return mix(fog, displayEncode(horizonHaze(normalize(vec3(t.x, 0.0, t.z)), u_hazeLight, fog)), u_hazeMix);
+}
+"""
+
         fun withDisplayOutput(src: String, enabled: Boolean): String {
             if (!enabled) return src
             return src
-                .replace("void main()", DISPLAY_GLSL + "\nvoid main()")
-                .replace("color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, fogScale);", "color = sceneFog(displayEncode(color), v_world, u_camPos, u_fog, fogScale);")
-                .replace("color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);", "color = sceneFog(displayEncode(color), v_world, u_camPos, u_fog, 1.0);")
+                .replace("void main()", DISPLAY_GLSL + jam.ancient.game.DistantMountains.HAZE_GLSL + HORIZON_FOG_GLSL + "\nvoid main()")
+                .replace("color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, fogScale);", "color = sceneFog(displayEncode(color), v_world, u_camPos, horizonFog(v_world, u_camPos, u_fog), fogScale * mistAmount(v_world));")
+                .replace("color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);", "color = sceneFog(displayEncode(color), v_world, u_camPos, horizonFog(v_world, u_camPos, u_fog), mistAmount(v_world));")
         }
 
         val DEPTH_VERTEX = """

@@ -9,6 +9,7 @@ import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Quaternion
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
+import jam.ancient.world.Terrain
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.acos
@@ -126,6 +127,10 @@ class RogueCharacter : Disposable {
      */
     var pullPose = -1f
     val pullGrip = Vector3()
+
+    /** Seconds since the hero was struck down and started collapsing backwards, -1 while alive. */
+    var deathTime = -1f
+    private var deathLanded = false
 
     var windStrength = 0.45f
     private var blinkTimer = 2.6f
@@ -399,6 +404,15 @@ class RogueCharacter : Disposable {
     private var landDur = 0.14f
 
     /** Long, deep three-point landing used after leaping off the Colossus. */
+    private var clothResetPending = false
+    private var clothCalm = 0f
+
+    /** After a teleport: on the next update the cape and hood tail are laid back in their rest drape on the new pose,
+     *  pre-settled, and held calm for a moment while the body blends into it. */
+    fun settleCloth() {
+        clothResetPending = true
+    }
+
     fun heroLanding() {
         landTimer = HERO_LAND
         landDur = HERO_LAND
@@ -451,10 +465,27 @@ class RogueCharacter : Disposable {
             if (m.landImpact > 3f && landTimer < 0.14f) { landTimer = 0.14f; landDur = 0.14f }
         }
         if (landTimer > 0f) landTimer = max(0f, landTimer - dt)
+        val stride = (runPhase / PI).toInt()
         runPhase += dt * 10.2f * m.runSpeedFactor
+        if (m.moving && (runPhase / PI).toInt() != stride) {
+            val stone = m.groundY > Terrain.height(root.position.x, root.position.z) + 0.01f
+            Audio.play(if (stone) "footstep_stone" else "footstep_sand", 0.24f, jitter = 0.1f)
+        }
 
         val landing = landTimer > 0f && !m.airborne && !m.dodging
+        if (deathTime >= 0f) {
+            deathTime += dt
+            if (!deathLanded && deathTime > DEATH_FALL) {
+                deathLanded = true
+                dragDust.burst(root.position, 9, 1.2f)
+                Audio.play("player_land", 0.9f, pitch = 0.8f, jitter = 0.04f)
+            }
+        } else if (deathLanded) {
+            deathLanded = false
+            pelvis.position.set(0f, 0.96f, 0f)
+        }
         val lowerState = when {
+            deathTime >= 0f -> "dead"
             pullPose >= 0f -> "pose"
             m.dodging -> "dodge"
             m.airborne -> "jump"
@@ -463,6 +494,7 @@ class RogueCharacter : Disposable {
             else -> "idle"
         }
         val upperState = when {
+            deathTime >= 0f -> "dead"
             pullPose >= 0f -> "pose"
             attackTimer > 0f -> "attack"
             m.dodging -> "dodge"
@@ -480,6 +512,22 @@ class RogueCharacter : Disposable {
         // --- LAYER 1: LOWER BODY ---
         var pelvisYawOffset = 0f
         when (lowerState) {
+            "dead" -> {
+                val f = (deathTime / DEATH_FALL).coerceAtMost(1f)
+                val after = max(0f, deathTime - DEATH_FALL)
+                val bounce = exp(-after * 7f) * sin(after * 15f) * 0.16f
+                val tip = 1.42f * f * f - bounce
+                val buckle = smoothstep(0f, 0.45f, deathTime)
+                val reach = 0.96f - 0.32f * buckle
+                pelvis.position.set(0f, max(0.16f, reach * cos(tip)), -reach * sin(tip))
+                pelvis.rotX = -tip
+                pelvis.rotY = dampVal(pelvis.rotY, 0.18f, 6f, dt)
+                pelvis.rotZ = dampVal(pelvis.rotZ, 0.12f, 6f, dt)
+                dampRot(leftLeg.hip, -0.55f * buckle + 0.35f * f, 0f, -0.22f, 9f, dt)
+                dampRot(leftLeg.knee, 0.95f * buckle - 0.55f * f, 0f, 0f, 9f, dt)
+                dampRot(rightLeg.hip, -0.25f * buckle + 0.15f * f, 0f, 0.30f, 9f, dt)
+                dampRot(rightLeg.knee, 0.70f * buckle - 0.30f * f, 0f, 0f, 9f, dt)
+            }
             "pose" -> {
                 val heave = smoothstep(0.30f, PULL_FREE, pullPose) * (1f - smoothstep(PULL_FREE, 0.9f, pullPose))
                 pelvis.position.y = MathUtils.lerp(pelvis.position.y, 0.96f - heave * 0.14f, 1f - exp(-10f * dt))
@@ -556,11 +604,21 @@ class RogueCharacter : Disposable {
 
         // --- LAYER 2: UPPER BODY + TWO-HANDED GREATSWORD ---
         var ikSideHint = comboSide
+        floorBlend = if (upperState == "attack") 0f else min(1f, floorBlend + dt / FLOOR_EASE)
         if (upperState != "pose") {
             idleHandL.position.set(-0.36f, -0.24f, 0.07f)
             idleHandR.position.set(0.36f, -0.24f, 0.07f)
         }
         when (upperState) {
+            "dead" -> {
+                val limp = smoothstep(0f, DEATH_FALL, deathTime)
+                dampRot(torso, -0.10f * limp, 0.20f * limp, 0f, 8f, dt)
+                dampRot(head, -0.35f * limp, 0.55f * limp, 0.15f * limp, 7f, dt)
+                dampPos(swordRig, 0.30f, 0.05f, 0.30f, 6f, dt)
+                dampRot(swordRig, 0f, 0f, 0.5f * limp, 6f, dt)
+                swordYawGrp.rotY = dampVal(swordYawGrp.rotY, 1.9f, 6f, dt)
+                swordPitchGrp.rotX = dampVal(swordPitchGrp.rotX, 1.2f, 6f, dt)
+            }
             "pose" -> {
                 ikSideHint = 0f
                 if (pullPose < PULL_FREE) {
@@ -595,6 +653,7 @@ class RogueCharacter : Disposable {
                 dampRot(swordRig, 0f, 0f, s * 0.16f, 10f, dt)
                 swordYawGrp.rotY = dampVal(swordYawGrp.rotY, s * 1.62f, 10f, dt)
                 swordPitchGrp.rotX = dampVal(swordPitchGrp.rotX, 0.28f + breath * 0.025f, 10f, dt)
+                if (lowerState == "idle" || lowerState == "run") dragTipOnFloor(floorY + 0.02f)
             }
             "run" -> {
                 val w = runPhase
@@ -728,13 +787,23 @@ class RogueCharacter : Disposable {
             eyesGrp.scale.y = MathUtils.lerp(eyesGrp.scale.y, 1.0f, 1f - exp(-22f * dt))
         }
 
-        cape.update(dt, t, windStrength, airFlow)
+        if (clothResetPending) {
+            clothResetPending = false
+            clothCalm = CLOTH_CALM
+            cape.reset()
+            hoodInitialized = false
+            repeat(30) { cape.update(1f / 60f, 0f, 0f, Vector3.Zero, 0.6f) }
+        }
+        clothCalm = max(0f, clothCalm - dt)
+        val calm = clothCalm / CLOTH_CALM
+        cape.update(dt, t, windStrength * (1f - calm), airFlow, 1f - 0.5f * calm)
         dragDust.update(dt, upperState == "run" || (m.moving && !m.airborne && !m.dodging), airFlow, armed)
         swordTrail.update(dt, trailEmitting)
         swordArc.update(dt, trailEmitting)
     }
 
     private val CAPE_FRONT_MARGIN = 0.05f
+    private val CLOTH_CALM = 0.5f
     private val HOOD_SAMPLES = floatArrayOf(0.35f, 0.6f, 0.8f, 1f)
 
     private val bladeA = Vector3()
@@ -750,12 +819,17 @@ class RogueCharacter : Disposable {
         }
     }
 
+    /** 0 right after a swing, easing to 1 so the blade lowers onto the floor instead of snapping there. */
+    private var floorBlend = 1f
+
     private fun dragTipOnFloor(tipY: Float) {
+        val held = swordPitchGrp.rotX
         repeat(3) {
             root.updateWorldMatrices(null)
             weaponTip.getWorldPosition(bladeB)
             swordPitchGrp.rotX = (swordPitchGrp.rotX + (bladeB.y - tipY) / 1.9f).coerceIn(0.2f, 1.45f)
         }
+        swordPitchGrp.rotX = MathUtils.lerp(held, swordPitchGrp.rotX, smoothstep(0f, 1f, floorBlend))
     }
 
     private fun updateTwoHandedArmIK(sideSign: Float) {
@@ -931,7 +1005,30 @@ class RogueCharacter : Disposable {
             worldEffectsRoot.add(StandardNode(mesh, cloakMat, castShadow = true))
         }
 
-        fun update(dt: Float, t: Float, windStr: Float, airFlow: Vector3) {
+        private val rootInv = Matrix4()
+
+        fun reset() {
+            root.updateWorldMatrices(null)
+            rootInv.set(root.worldMatrix).inv()
+            for (r in 0 until rows) {
+                val rowT = r.toFloat() / (rows - 1)
+                for (c in 0 until cols) {
+                    val colU = (c.toFloat() / (cols - 1)) * 2f - 1f
+                    capeAnchors[c].getWorldPosition(tmpAnchorPos).mul(rootInv)
+                    val p = particles[r * cols + c]
+                    p.pos.set(
+                        tmpAnchorPos.x * (1f + rowT * 0.90f),
+                        tmpAnchorPos.y - r * segY - abs(colU) * 0.12f * rowT,
+                        tmpAnchorPos.z - rowT * 0.44f,
+                    ).mul(root.worldMatrix)
+                    p.prev.set(p.pos)
+                }
+            }
+            lastRootPos.set(root.position)
+            rootPosKnown = true
+        }
+
+        fun update(dt: Float, t: Float, windStr: Float, airFlow: Vector3, damp: Float = 1f) {
             val subSteps = 2
             val h = min(dt, 0.033f) / subSteps
             val h2 = h * h
@@ -973,7 +1070,7 @@ class RogueCharacter : Disposable {
                             p.prev.set(p.pos)
                             continue
                         }
-                        tmpVel.set(p.pos).sub(p.prev).scl(0.972f)
+                        tmpVel.set(p.pos).sub(p.prev).scl(0.972f * damp)
                         p.prev.set(p.pos)
 
                         val colN = c.toFloat() / (cols - 1)
@@ -1579,6 +1676,8 @@ class RogueCharacter : Disposable {
     }
 
     companion object {
+        const val DEATH_FALL = 0.62f
+        const val FLOOR_EASE = 0.45f
         const val HERO_LAND = 1.1f
         private fun dampVal(cur: Float, target: Float, speed: Float, dt: Float): Float =
             MathUtils.lerp(cur, target, 1f - exp(-speed * dt))
