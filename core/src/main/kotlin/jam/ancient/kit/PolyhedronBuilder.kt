@@ -55,7 +55,7 @@ class CarvedGeometry(
 }
 
 /**
- * Exact 1:1 port of the Three.js half-space polyhedron carving math and primitive geometry builders.
+ * Half-space polyhedron carving and the flat-shaded primitives used by the kit.
  */
 object PolyhedronBuilder {
     const val MAX_SHADER_PLANES = 28
@@ -193,7 +193,7 @@ object PolyhedronBuilder {
                 appendVertex(triVerts, v1, n)
                 appendVertex(triVerts, v2, n)
 
-                // Wireframe triangle edges (matches Three.js wireframe: true on ConvexGeometry)
+                // Wireframe triangle edges
                 appendLine(wireVerts, v0, v1)
                 appendLine(wireVerts, v1, v2)
                 appendLine(wireVerts, v2, v0)
@@ -422,10 +422,6 @@ object PolyhedronBuilder {
         return createPolyhedronFromPlanes(planes, minYOverride = -hh, maxYOverride = hh)
     }
 
-    // -------------------------------------------------------------------------
-    // Standard Three.js-compatible flat-shaded primitives
-    // -------------------------------------------------------------------------
-
     fun createBoxMesh(w: Float, h: Float, d: Float): Mesh {
         val hx = w * 0.5f; val hy = h * 0.5f; val hz = d * 0.5f
         val verts = ArrayList<Float>(36 * 6)
@@ -459,8 +455,7 @@ object PolyhedronBuilder {
     }
 
     /**
-     * Matches Three.js `CylinderGeometry(radiusTop, radiusBottom, height, radialSegments)` with flat shading.
-     * Note: Three.js CylinderGeometry starts theta=0 at +Z (`x = r * sin(theta), z = r * cos(theta)`).
+     * Flat-shaded cylinder; theta=0 starts at +Z (`x = r * sin(theta), z = r * cos(theta)`).
      */
     fun createCylinderMesh(rTop: Float, rBot: Float, h: Float, segments: Int = 8): Mesh {
         val hy = h * 0.5f
@@ -509,11 +504,9 @@ object PolyhedronBuilder {
         return buildNonIndexedMesh(verts)
     }
 
-    /** Matches Three.js `ConeGeometry(radius, height, radialSegments)`. */
     fun createConeMesh(radius: Float, height: Float, segments: Int = 4): Mesh =
         createCylinderMesh(0f, radius, height, segments)
 
-    /** Matches Three.js `OctahedronGeometry(radius, 0)` with flat shading. */
     fun createOctahedronMesh(radius: Float): Mesh {
         val top = Vector3(0f, radius, 0f)
         val bot = Vector3(0f, -radius, 0f)
@@ -538,7 +531,6 @@ object PolyhedronBuilder {
         return buildNonIndexedMesh(verts)
     }
 
-    /** Matches Three.js `IcosahedronGeometry(radius, detail)` with flat shading. */
     fun createIcosahedronMesh(radius: Float, detail: Int = 1): Mesh {
         val t = (1f + kotlin.math.sqrt(5f)) * 0.5f
         val baseVerts = listOf(
@@ -591,7 +583,6 @@ object PolyhedronBuilder {
         return buildNonIndexedMesh(verts)
     }
 
-    /** Matches Three.js `DodecahedronGeometry(radius, 0)` with flat shading. */
     fun createDodecahedronMesh(radius: Float): Mesh {
         val t = (1f + kotlin.math.sqrt(5f)) * 0.5f
         val r = 1f / t
@@ -632,7 +623,7 @@ object PolyhedronBuilder {
         return buildNonIndexedMesh(verts)
     }
 
-    /** Double-sided flat ring in XY plane matching Three.js `RingGeometry(innerR, outerR, segments)`. */
+    /** Double-sided flat ring in the XY plane. */
     fun createRingMesh(innerRadius: Float, outerRadius: Float, segments: Int = 8): Mesh {
         val verts = ArrayList<Float>(segments * 12 * 6)
         val nFront = Vector3(0f, 0f, 1f)
@@ -656,25 +647,7 @@ object PolyhedronBuilder {
         return buildNonIndexedMesh(verts)
     }
 
-    fun createBandMesh(radius: Float, height: Float, segments: Int = 48): Mesh {
-        val verts = ArrayList<Float>(segments * 6 * 6)
-        val step = MathUtils.PI2 / segments
-        for (i in 0 until segments) {
-            val a0 = i * step
-            val a1 = (i + 1) * step
-            val n0 = Vector3(cos(a0), 0f, sin(a0))
-            val n1 = Vector3(cos(a1), 0f, sin(a1))
-            val b0 = Vector3(n0).scl(radius)
-            val b1 = Vector3(n1).scl(radius)
-            val t0 = Vector3(b0.x, height, b0.z)
-            val t1 = Vector3(b1.x, height, b1.z)
-            appendVertex(verts, b0, n0); appendVertex(verts, t1, n1); appendVertex(verts, b1, n1)
-            appendVertex(verts, b0, n0); appendVertex(verts, t0, n0); appendVertex(verts, t1, n1)
-        }
-        return buildNonIndexedMesh(verts)
-    }
-
-    /** Flat-shaded torus in XY plane matching Three.js `TorusGeometry(radius, tube, radialSegs, tubularSegs)`. */
+    /** Flat-shaded torus in the XY plane. */
     fun createTorusMesh(
         radius: Float,
         tube: Float,
@@ -705,7 +678,6 @@ object PolyhedronBuilder {
         return buildNonIndexedMesh(verts)
     }
 
-    /** Fluted cylinder matching Three.js `makeFlutedCylinder(rTop, rBot, h, ribs)`. */
     fun createFlutedCylinderMesh(
         rTop: Float,
         rBot: Float,
@@ -739,7 +711,6 @@ object PolyhedronBuilder {
         return buildNonIndexedMesh(verts)
     }
 
-    /** Fluted hemisphere cap matching Three.js `makeFlutedCap(radius, ribs)`. */
     fun createFlutedCapMesh(
         radius: Float,
         ribs: Int = 8,
@@ -771,7 +742,7 @@ object PolyhedronBuilder {
         return buildNonIndexedMesh(verts)
     }
 
-    /** Seamless fluted saguaro arm matching Three.js `makeFlutedArm`. */
+    /** Seamless fluted saguaro arm. */
     fun createFlutedArmMesh(
         side: Float,
         straightLen: Float,
@@ -845,7 +816,6 @@ object PolyhedronBuilder {
         return buildNonIndexedMesh(verts)
     }
 
-    /** Fluted barrel cactus matching Three.js `makeBarrelCactusGeo`. */
     fun createBarrelCactusMesh(radius: Float, ribs: Int = 9): Mesh {
         val radialSegs = ribs * 2
         val heightSegs = 8
@@ -883,46 +853,6 @@ object PolyhedronBuilder {
         appendVertex(out, a, n)
         appendVertex(out, b, n)
         appendVertex(out, c, n)
-    }
-
-    /** Matches Three.js `CircleGeometry(radius, segments).rotateX(-PI/2)` with UVs tiled by [uvRepeat]. */
-    fun createCircleGroundMesh(radius: Float = 65f, segments: Int = 48, uvRepeat: Float = 16f): Mesh {
-        val verts = FloatArray((segments + 1) * 8)
-        val idx = ShortArray(segments * 3)
-        // Center vertex
-        verts[0] = 0f; verts[1] = 0f; verts[2] = 0f
-        verts[3] = 0f; verts[4] = 1f; verts[5] = 0f
-        verts[6] = 0.5f * uvRepeat; verts[7] = 0.5f * uvRepeat
-
-        for (i in 0 until segments) {
-            val a = i * (MathUtils.PI2 / segments)
-            val ca = cos(a)
-            val sa = sin(a)
-            val off = (i + 1) * 8
-            verts[off] = ca * radius
-            verts[off + 1] = 0f
-            verts[off + 2] = -sa * radius
-            verts[off + 3] = 0f; verts[off + 4] = 1f; verts[off + 5] = 0f
-            verts[off + 6] = (ca * 0.5f + 0.5f) * uvRepeat
-            verts[off + 7] = (sa * 0.5f + 0.5f) * uvRepeat
-
-            val next = if (i + 1 < segments) i + 2 else 1
-            idx[i * 3] = 0
-            idx[i * 3 + 1] = (i + 1).toShort()
-            idx[i * 3 + 2] = next.toShort()
-        }
-
-        return Mesh(
-            true,
-            segments + 1,
-            segments * 3,
-            VertexAttribute.Position(),
-            VertexAttribute.Normal(),
-            VertexAttribute.TexCoords(0),
-        ).apply {
-            setVertices(verts)
-            setIndices(idx)
-        }
     }
 
     private fun buildNonIndexedMesh(verts: ArrayList<Float>): Mesh {

@@ -52,8 +52,6 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     private val camUp = Vector3()
     private val toCam = Vector3()
 
-    val instances: Int get() = rockCount + ledgeCount
-
     init {
         check(colossus.skeleton.bones.size <= MAX_BONES) { "too many bones: ${colossus.skeleton.bones.size}" }
         rockMesh.enableInstancedRendering(
@@ -291,7 +289,7 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
             val size = 3.2f + (dist * 0.032f).coerceIn(0f, 4.8f)
             eyeShader.setUniformf("u_center", pos.x + headFwd.x * 1.15f, pos.y + headFwd.y * 1.15f, pos.z + headFwd.z * 1.15f)
             eyeShader.setUniformf("u_size", size)
-            // Left eye tilts down-right, right eye tilts down-left -> furious demonic V-scowl!
+            // Eyes tilt inward into a V-shaped scowl.
             eyeShader.setUniformf("u_eyeSide", if (i == 0) -1f else 1f)
             eyeQuad.render(eyeShader, GL20.GL_TRIANGLES)
         }
@@ -410,8 +408,7 @@ void main() {
     float h2 = fract(seed * 29.13);
     float h3 = fract(seed * 47.37);
 
-    // Coherent 3D anatomical strata field so adjacent basalt crags interlock into sweeping rocky sinew
-    // and obsidian carapace instead of looking like uncorrelated gravel marbles!
+    // Shared strata field so neighbouring crags line up instead of looking like loose gravel.
     vec3 bp = a_inst0.xyz;
     float flowA = sin(bp.x * 0.44 + bp.y * 0.28 + bp.z * 0.36);
     float flowB = cos(bp.z * 0.48 - bp.y * 0.32 + bp.x * 0.24);
@@ -447,7 +444,7 @@ void main() {
     float tumble = 0.0;
 
     // 2. Magnificent, heavy, slow tectonic footstep quake rising from the planted foot up to the horns:
-    // zero red glow, zero sudden snap — massive stone clusters slowly heave, drop, grind & settle.
+    // no red glow, no sudden snap: the stone clusters slowly heave, drop and settle.
     float stepAge = u_stepInfo.w;
     if (stepAge < 6.8 && u_stepStrength > 0.001) {
         float dStep = length(worldCenter - u_stepInfo.xyz);
@@ -499,7 +496,7 @@ void main() {
     vec3 worldFacetN = normalize(boneRot * (rot * a_normal));
     float buriedFactor = 0.0;
 
-    // 4. Scattered-in-desert -> levitating gravitational assembly around the glowing Weak-Point Core!
+    // 4. Scattered in the desert -> flying in to assemble around the core.
     if (u_assembly < 0.999) {
         float boneId = a_inst0.w;
         float h4 = fract(sin(seed * 91.7 + boneId * 17.3 + bp.x * 1.13 + bp.z * 0.77) * 43758.5453);
@@ -507,7 +504,7 @@ void main() {
         float h6 = fract(sin(seed * 251.9 + bp.x * 2.1 - bp.y * 1.3 + bp.z * 1.7) * 19371.431);
         float h7 = fract(sin(seed * 389.1 + boneId * 43.1 + bp.x * 0.61 - bp.z * 1.29) * 31415.926);
 
-        // Spread pieces naturally across the ENTIRE ~360m desert valley (uniform area density, subtle & organic!)
+        // Spread the pieces across the valley.
         float scAng = h4 * 6.2831853;
         float scDist = 30.0 + sqrt(h5) * 230.0;
         vec2 scXZ = u_colossusOrigin.xz + vec2(cos(scAng) * scDist * 1.05, sin(scAng) * scDist + 32.0);
@@ -536,7 +533,7 @@ void main() {
             }
         }
 
-        // Most pieces rest half-buried or submerged under the desert sand so the desert looks serene until awakening!
+        // Most pieces stay buried until the awakening.
         // Seat each stone on the lowest sand around it so no edge hangs over a slope, just sunk in a little.
         float buryDepth = -0.2 - h6 * 0.4;
         float hLow = min(
@@ -546,7 +543,7 @@ void main() {
         float scY = min(terrainHeight(scXZ), hLow) + buryDepth;
         vec3 scatterCenter = vec3(scXZ.x, scY, scXZ.y);
 
-        // Bottom-to-top + randomized stagger so pieces erupt out of the dunes in a massive tectonic wave!
+        // Bottom-to-top with a random stagger so pieces rise in a wave.
         float heightNorm = clamp((worldCenter.y - u_colossusOrigin.y) / 66.0, 0.0, 1.0);
         float stagger = clamp(heightNorm * 0.24 + h6 * 0.36, 0.0, 0.56);
         float localT = clamp((u_assembly - stagger * 0.68) / (1.0 - stagger * 0.68), 0.0, 1.0);
@@ -565,7 +562,7 @@ void main() {
         curCenter += tangent * (mid * swirlSign * (8.0 + 18.0 * h5));
         curCenter.y += mid * (12.0 + 24.0 * h6);
 
-        // Smaller weathered stones while buried in sand -> full titanic basalt slabs as they rip upward!
+        // Smaller while buried, full size once they rise.
         float restAmt = 1.0 - ease;
         float restShown = fract(h4 * 53.0 + h6 * 17.0) < (stray ? 0.1 : 0.3) ? (0.45 + 0.45 * h6) : 0.0;
         // Far resting stones would only read as specks in the haze.
@@ -586,8 +583,7 @@ void main() {
         world.xyz += disp;
     }
 
-    // Blend chiseled basalt facet normal with smooth 3D anatomical macro normal so the entire
-    // hunched torso, ribs, skull, and curved horns catch light as ONE cohesive terrifying titan!
+    // Blend the facet normal with the smooth body normal so the whole figure is lit as one shape.
     v_normal = normalize(mix(worldFacetN, worldMacroN, isRock ? 0.58 : 0.14));
     v_macroN = worldMacroN;
     v_world = world.xyz;
@@ -652,13 +648,13 @@ void main() {
     float seed = v_mat.y;
     float voxelAO = v_mat.z;
 
-    // Coherent bone-space volcanic basalt strata + fine fractured grain (eliminates voxel checkerboarding!)
+    // Bone-space strata plus fine grain, so the voxels do not checkerboard.
     float strata = snoise(v_bonePos.xy * 0.34 + vec2(0.0, v_bonePos.z * 0.22)) * 0.62 +
                    snoise(v_bonePos.zy * 0.72 + vec2(3.1, -1.7)) * 0.38;
     float grain = 0.5 * (snoise(v_bonePos.xy * 2.1 + v_local.xy * 1.4) + snoise(v_bonePos.zy * 2.1 + v_local.zy * 1.4));
     float fineMod = mix(1.0, 0.80 + 0.38 * grain, detailFade);
 
-    // Monumental sun-baked dark bronze-basalt & warm weathered sandstone titan (strong silhouette against blue sky!)
+    // Dark bronze-basalt body with warm sandstone, reads well against the sky.
     vec3 obsidianDark = vec3(0.18, 0.16, 0.15);
     vec3 obsidianWarm = vec3(0.36, 0.30, 0.24);
     vec3 stone = mix(obsidianDark, obsidianWarm, smoothstep(0.24, 0.78, strata)) * (0.90 + 0.16 * hash(seed)) * fineMod;
@@ -667,7 +663,7 @@ void main() {
     stone = mix(stone, vec3(0.68, 0.56, 0.40), ashDust * 0.36);
     stone = mix(stone, vec3(0.14, 0.12, 0.12), smoothstep(0.58, 0.90, v_ridge) * 0.40);
 
-    // Antique gold-bronze & turquoise-verdigris patina climbing terraces!
+    // Gold-bronze and verdigris patina on the terraces.
     float patinaMask = smoothstep(0.32, 0.80, strata * 0.55 + grain * 0.45);
     vec3 bronze = mix(vec3(0.64, 0.46, 0.22), vec3(0.22, 0.54, 0.50), patinaMask) * fineMod;
     bool isBronze = material >= ${Material.BRONZE - 0.5f} && material < ${Material.CORE - 0.5f};
@@ -690,7 +686,7 @@ void main() {
     color += vec3(0.14, 0.155, 0.19) * rim * (0.35 + 0.65 * sky) * (0.45 + 0.55 * voxelAO);
 
     // Focused hellfire bounce light strictly near the eyes, fanged jaw maw, and inner chest ribs
-    // (keeps the vast obsidian body dark & high-contrast instead of washing it red!)
+    // (keeps the body dark instead of washing it red)
     float glowAmt = clamp(u_eyeGlow, 0.0, 1.0);
     vec3 toEye = u_eyeMid - v_world;
     float eyeDist = length(toEye);
@@ -720,7 +716,7 @@ void main() {
     vec3 magmaCol = mix(vec3(0.95, 0.07, 0.015), vec3(2.1, 0.40, 0.04), veinMask);
     color += magmaCol * deepCrevice * veinMask * 0.62 * breathPulse * max(glowAmt, clamp(v_energy, 0.0, 1.0));
 
-    // Molten ember flare in tectonic seams when the colossus assembles, stomps, or deflects sword slashes!
+    // Ember flare in the seams when the colossus assembles, stomps or deflects a slash.
     if (v_energy > 0.01) {
         float seamMask = 0.20 + 0.65 * rim * rim + 0.55 * (1.0 - voxelAO);
         color += vec3(1.35, 0.28, 0.05) * v_energy * seamMask * 0.72;
@@ -728,7 +724,7 @@ void main() {
 
     float fogScale = 1.0;
     if (material > ${Material.EMBER - 0.5f}) {
-        // Blazing hellfire chest furnace & demonic jaw maw!
+        // Chest furnace and jaw.
         float swirl = snoise(v_bonePos.xy * 0.85 + vec2(u_time * 0.35, -u_time * 0.55));
         float flare = (0.78 + 0.32 * sin(u_time * 2.6 + swirl * 5.0)) * (0.75 + 0.25 * corePulse);
         vec3 litEmber = mix(vec3(1.35, 0.08, 0.015), vec3(3.1, 0.56, 0.08), smoothstep(0.22, 0.82, swirl)) * flare;
@@ -740,7 +736,7 @@ void main() {
         color = mix(color, vec3(3.4, 0.22, 0.04) * pulse, glowAmt);
         fogScale = mix(1.0, 0.04, glowAmt);
     } else if (material > ${Material.CORE - 0.5f}) {
-        // Glowing head sanctum weak-point sigil: dim/armored while standing -> blazing solar-crimson when tethered & kneeling!
+        // Head weak point: dim while standing, bright crimson when tethered and kneeling.
         float pulse = 0.85 + 0.35 * sin(u_time * (2.4 + u_crownExposed * 4.5) + seed * 6.28);
         vec3 dimSeal = vec3(0.42, 0.12, 0.06);
         vec3 blazingCore = vec3(3.1, 0.68, 0.14) * pulse;
@@ -817,7 +813,7 @@ ${Atmosphere.GLSL_FOG}
 void main() {
     vec3 n = normalize(v_normal);
     vec3 viewDir = normalize(u_camPos - v_world);
-    // Dark scorched blackened-iron & tarnished bronze clockwork with smoldering inner furnace axle!
+    // Blackened iron and bronze clockwork around a glowing axle.
     vec3 ironBronze = mix(vec3(0.11, 0.095, 0.09), vec3(0.19, 0.13, 0.09), 0.35 + 0.25 * sin(v_world.y * 1.4 + v_phase));
     float diff = max(dot(n, u_lightDir), 0.0);
     float sky = 0.5 + 0.5 * n.y;
@@ -861,7 +857,7 @@ void main() {
     float r = length(v_uv);
     if (r > 1.0) discard;
 
-    // Tilt each eye inward by ~18 deg into a fierce, angry demonic V-scowl!
+    // Tilt each eye inward by ~18 deg.
     float ang = u_eyeSide * 0.31;
     float ca = cos(ang), sa = sin(ang);
     vec2 p = vec2(v_uv.x * ca - v_uv.y * sa, v_uv.x * sa + v_uv.y * ca);

@@ -227,20 +227,6 @@ class ColossusFight(
     fun harpoonPrompt(): Vector3? =
         if (phase == Phase.HARPOON && harpoonLanded) promptPos.set(harpoon.position.x, harpoon.position.y + 2.6f, harpoon.position.z) else null
 
-    fun objective(): String = when (phase) {
-        Phase.INTRO -> ""
-        Phase.ORBS -> "Devuelve la esfera con la espada"
-        Phase.SWARM -> if (waveTwo) "Derrota al que lleva el arpon" else "Salta las ondas y derrota a los centinelas"
-        Phase.HARPOON -> ""
-        Phase.STAGGER -> "El arpon lo encadena..."
-        Phase.KNEEL -> "Sube a la plataforma de impulso"
-        Phase.RECOVER -> "Se ha liberado"
-        Phase.LAUNCH -> ""
-        Phase.STRIKE -> "Ataca el nucleo de la corona"
-        Phase.VICTORY -> if (phaseTime > 8f) "R: reiniciar el combate" else ""
-        Phase.DEFEAT -> ""
-    }
-
     private fun planted(side: Int): Boolean = !(colossus.stompSide == side && colossus.stompLift > 0.15f)
 
     fun update(dt: Float, time: Float) {

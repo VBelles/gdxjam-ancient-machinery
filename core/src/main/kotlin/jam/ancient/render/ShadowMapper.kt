@@ -57,35 +57,6 @@ class ShadowMapper(
     private val right = Vector3()
     private val up = Vector3()
     private val snappedFocus = Vector3()
-    private val staticCenter = Vector3(Float.MAX_VALUE, 0f, Float.MAX_VALUE)
-    private var staticDirty = true
-
-    fun invalidateStatic() {
-        staticDirty = true
-    }
-
-    /** Returns true when the wide baked static shadow map should be re-baked for [focus]. */
-    fun needsStaticBake(focus: Vector3): Boolean {
-        if (staticDirty) return true
-        val dx = focus.x - staticCenter.x
-        val dz = focus.z - staticCenter.z
-        return dx * dx + dz * dz > STATIC_REBAKE_DIST * STATIC_REBAKE_DIST
-    }
-
-    /** Begins baking the wide 250m x 250m static shadow map around [focus]. */
-    fun beginStaticBake(focus: Vector3, halfExtent: Float = STATIC_HALF_EXTENT) {
-        staticDirty = false
-        staticCenter.set(focus)
-        configureCamera(staticCam, focus, halfExtent, staticMapSize, pullBack = 160f)
-        lightProjView = staticCam.combined
-        beginPass(staticFbo, staticMapSize)
-    }
-
-    fun endStaticBake() {
-        Gdx.gl.glCullFace(GL20.GL_BACK)
-        staticFbo.end()
-        lightProjView = dynamicCam.combined
-    }
 
     /** Begins the per-frame near dynamic shadow pass centered around [focus]. */
     fun begin(focus: Vector3, halfExtent: Float = 48f) {
@@ -163,8 +134,6 @@ class ShadowMapper(
     companion object {
         const val SHADOW_TEX_UNIT = 3
         const val STATIC_SHADOW_TEX_UNIT = 4
-        const val STATIC_HALF_EXTENT = 125f
-        private const val STATIC_REBAKE_DIST = 42f
 
         const val MODEL_DEPTH_VERTEX = """
 in vec3 a_position;
@@ -176,7 +145,7 @@ void main() {
 }
 """
 
-        /** 24-bit RGB depth packing (exact, portable across all Desktop GL30 & WebGL2 GPUs). */
+        /** 24-bit RGB depth packing, works on both desktop GL30 and WebGL2. */
         const val DEPTH_FRAGMENT = """
 out vec4 fragColor;
 
@@ -194,7 +163,7 @@ void main() {
         /**
          * Dual-cascade GLSL shadow receiver:
          * - Inside the near cascade (< 72%): samples crisp dynamic shadow map only (4 rotated Poisson taps)
-         * - Outside the near cascade (> 96%): samples wide 250m baked static shadow map only (zero popping!)
+         * - Outside the near cascade (> 96%): samples wide 250m baked static shadow map only
          * - Between 72%..96%: blends smoothly from dynamic into baked static
          */
         const val GLSL_SHADOW_SAMPLE = """

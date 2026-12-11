@@ -120,13 +120,6 @@ class KitPlayerController(
         rogue.cancelAttack()
     }
 
-    fun release() {
-        hVel.set(0f, 0f, 0f)
-        pinned = false
-        flightT = -1f
-        hurtTime = 0f
-    }
-
     fun pinTo(p: Vector3) {
         pinPoint.set(p)
     }

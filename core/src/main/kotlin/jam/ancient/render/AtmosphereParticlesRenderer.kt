@@ -66,7 +66,7 @@ class AtmosphereParticlesRenderer : Disposable {
         }
         ashMesh.setInstanceData(ashData, 0, ashData.size)
 
-        // 3. Distant circling desert birds gliding high in the warm golden sky!
+        // 3. Distant birds circling high up
         birdMesh.enableInstancedRendering(
             true, BIRD_COUNT,
             VertexAttribute(Usage.Generic, 4, "a_inst0"), // orbitRadius, altitude, speed, phase
@@ -259,7 +259,7 @@ void main() {
     float r = length(v_uv);
     if (r > 1.0 || v_alpha < 0.002) discard;
 
-    // Soft-particle feathering against the desert floor so mist never hard-clips into the sand!
+    // Feather the mist against the ground so it never clips hard into the sand.
     float groundClear = v_world.y - terrainHeight(v_world.xz);
     float groundSoft = smoothstep(-0.25, 4.2, groundClear);
     if (groundSoft < 0.004) discard;

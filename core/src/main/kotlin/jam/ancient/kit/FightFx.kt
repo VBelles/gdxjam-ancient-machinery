@@ -8,7 +8,6 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 class FightFx : Disposable {
-    enum class RuneState { HIDDEN, DORMANT, ACTIVE, BROKEN }
 
     class Wave {
         val center = Vector3()
@@ -301,47 +300,6 @@ class FightFx : Disposable {
         shield.scale.set(radius, radius, radius)
         shieldMat.opacity = (baseAlpha + shieldFlash * 0.45f).coerceAtMost(0.8f)
         shieldMat.emissiveIntensity = 1.1f + shieldFlash * 2.5f
-    }
-
-    fun setRune(side: Int, pos: Vector3, state: RuneState, time: Float) {
-        val core = runeNodes[side]
-        val halo = runeHalos[side]
-        val mat = runeMats[side]
-        if (state == RuneState.HIDDEN) {
-            core.visible = false
-            halo.visible = false
-            return
-        }
-        core.visible = true
-        core.position.set(pos)
-        core.rotY = time * 1.6f + side
-        when (state) {
-            RuneState.DORMANT -> {
-                setColor(mat, 0xa8482a)
-                mat.emissiveIntensity = 0.7f
-                val s = 0.55f
-                core.scale.set(s, s * 1.5f, s)
-                halo.visible = false
-            }
-            RuneState.ACTIVE -> {
-                setColor(mat, 0xffd24a)
-                mat.emissiveIntensity = 3.6f + sin(time * 9f)
-                val s = 0.95f + 0.12f * sin(time * 7f)
-                core.scale.set(s, s * 1.5f, s)
-                halo.visible = true
-                halo.position.set(pos)
-                val hs = 2.4f + 0.3f * sin(time * 7f)
-                halo.scale.set(hs, hs, hs)
-                runeHaloMats[side].opacity = 0.26f + 0.08f * sin(time * 7f)
-            }
-            RuneState.BROKEN -> {
-                setColor(mat, 0x2a2420)
-                mat.emissiveIntensity = 0f
-                core.scale.set(0.4f, 0.4f, 0.4f)
-                halo.visible = false
-            }
-            RuneState.HIDDEN -> Unit
-        }
     }
 
     fun setTelegraph(index: Int, center: Vector3?, radius: Float, alpha: Float) {

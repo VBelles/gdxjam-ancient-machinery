@@ -6,7 +6,6 @@ import com.badlogic.gdx.Input
 import com.badlogic.gdx.InputAdapter
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.GL20
-import com.badlogic.gdx.graphics.Mesh
 import com.badlogic.gdx.graphics.OrthographicCamera
 import com.badlogic.gdx.graphics.PerspectiveCamera
 import com.badlogic.gdx.graphics.Pixmap
@@ -17,7 +16,6 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch
 import com.badlogic.gdx.graphics.glutils.ShaderProgram
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.MathUtils
-import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.BufferUtils
 import com.badlogic.gdx.utils.ScreenUtils
@@ -131,7 +129,6 @@ class KitGameApp(
     private val tmpV = Vector3()
     private var lookUp = 0f
     private val farBakeCenter = Vector3(1e9f, 0f, 1e9f)
-    private val farAway = Vector3(0f, -1000f, 0f)
     private val lookPoint = Vector3()
     private val sunOffset = Vector3(0f, 0.42f, -0.9f).nor().scl(70f)
 
@@ -1125,7 +1122,6 @@ class KitGameApp(
         const val STAND_OFFSET = 0.62f
         const val FIGHT_PITCH = -0.35f
         const val FIGHT_DIST = 12f
-        const val CORE_HEIGHT = 44f
         const val ARENA_LIMIT = 150f
 
         private const val UI_SHAPE_VERT = """

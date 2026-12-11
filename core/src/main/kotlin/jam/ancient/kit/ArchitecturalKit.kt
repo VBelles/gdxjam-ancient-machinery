@@ -4,13 +4,11 @@ import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.Mesh
 import com.badlogic.gdx.graphics.Texture
-import com.badlogic.gdx.math.Intersector
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Quaternion
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.math.collision.BoundingBox
-import com.badlogic.gdx.math.collision.Ray
 import com.badlogic.gdx.utils.Disposable
 import kotlin.math.PI
 import kotlin.math.abs
@@ -41,7 +39,7 @@ class KitBasicMat(
     var texture: Texture? = null,
 )
 
-/** Lightweight hierarchical transform node matching Three.js Group/Object3D. */
+/** Lightweight hierarchical transform node. */
 open class KitNode {
     val position = Vector3()
     var rotX = 0f
@@ -192,10 +190,6 @@ class KitLightNode(
     val distance: Float,
 ) : KitNode()
 
-// -----------------------------------------------------------------------------
-// Animation state containers
-// -----------------------------------------------------------------------------
-
 class AnimatedPlatform(
     val movingGrp: KitNode,
     val baseY: Float,
@@ -251,10 +245,7 @@ class AnimatedGearPuzzle(
     val solvedLight: KitLightNode,
 )
 
-/**
- * Complete 1:1 port of the 10 architectural & mechanism structures from the Three.js HTML kit,
- * with animation updates, shadow/opaque/transparent/wireframe rendering, and 3D raycast picking.
- */
+/** Builds, animates and draws the low-poly temple pieces and mechanisms. */
 class ArchitecturalKit : Disposable {
     private val ownedCarvedGeos = ArrayList<CarvedGeometry>()
     private val ownedMeshes = ArrayList<Mesh>()
@@ -270,8 +261,6 @@ class ArchitecturalKit : Disposable {
     val animatedGearPuzzles = ArrayList<AnimatedGearPuzzle>()
     private val animUpdaters = ArrayList<(dt: Float, t: Float, pulse: Float, mechActive: Boolean) -> Unit>()
 
-    val structures: LinkedHashMap<String, KitNode> = LinkedHashMap()
-
     /** Sword node of the most recently built sword altar. */
     var altarSword: KitNode? = null
         private set
@@ -286,17 +275,8 @@ class ArchitecturalKit : Disposable {
     private val opaqueBasicList = ArrayList<KitBasicNode>(8)
     private val transBasicList = ArrayList<KitBasicNode>(8)
     private val tmpVec = Vector3()
-    private val tmpBox = BoundingBox()
-    private val tmpHit = Vector3()
-
-    init {
-        for (key in STRUCTURE_KEYS) {
-            structures[key] = buildStructure(key)!!
-        }
-    }
 
     fun buildStructure(key: String): KitNode? = when (key) {
-        "conduit" -> buildConduitKit()
         "sun_magnifier" -> buildSunMagnifier()
         "splitter" -> buildLaserSplitter()
         "seal_obelisk" -> buildSealObelisk()
@@ -305,8 +285,6 @@ class ArchitecturalKit : Disposable {
         "sword_altar" -> buildSwordAltar()
         "core_cradle" -> buildCoreCradle()
         "solar_harpoon" -> buildSolarHarpoon()
-        "floor_stairs" -> buildFloorAndStairs()
-        "wall_corner" -> buildWallCornerRuin()
         "desert_props" -> buildDesertProps()
         "gears" -> buildGearPuzzle()
         "laser" -> buildLaserRelay()
@@ -398,99 +376,6 @@ class ArchitecturalKit : Disposable {
         return grp
     }
 
-    // =========================================================================
-    // 1. CONDUCTO RÚNICO MODULAR
-    // =========================================================================
-    private fun buildConduitKit(): KitNode {
-        val group = KitNode()
-        val glowMat = createGlowMat(0x36efff, 1.8f)
-
-        data class PulseBead(val node: KitNode, val range: Float, val phase: Float)
-        val pulseBeads = ArrayList<PulseBead>()
-
-        val baseGeoCache = HashMap<Float, CarvedGeometry>()
-        val curbGeoCache = HashMap<Float, CarvedGeometry>()
-        val lineGeoCache = HashMap<Float, Mesh>()
-
-        fun makeChannelSegment(parent: KitNode, len: Float, rotY: Float, offset: Vector3, exp: Vector3) {
-            val seg = KitNode().apply {
-                position.set(offset)
-                this.rotY = rotY
-            }
-            parent.add(seg)
-
-            val baseGeo = baseGeoCache.getOrPut(len) {
-                track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.46f, d = len, h = 0.08f, bevelV = 0.02f, bevelTop = 0.015f, bevelBot = 0.01f))
-            }
-            addStonePiece(seg, baseGeo, pos = Vector3(0f, 0.04f, 0f), toneShift = -0.03f, explode = Vector3(exp.x, 0f, exp.z))
-
-            val curbGeo = curbGeoCache.getOrPut(len) {
-                track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.12f, d = len, h = 0.09f, bevelV = 0.018f, bevelTop = 0.022f, bevelBot = 0.01f))
-            }
-            for (sx in floatArrayOf(-0.17f, 0.17f)) {
-                addStonePiece(seg, curbGeo, pos = Vector3(sx, 0.10f, 0f), toneShift = 0.01f, explode = Vector3(exp.x + sx * 0.6f, 0.18f, exp.z))
-            }
-
-            val lineMesh = lineGeoCache.getOrPut(len) {
-                track(PolyhedronBuilder.createBoxMesh(0.11f, 0.028f, len - 0.02f))
-            }
-            seg.add(KitStandardNode(lineMesh, glowMat).apply { position.set(0f, 0.085f, 0f) })
-        }
-
-        // A) Tramo recto a la izquierda
-        val straightGrp = KitNode().apply { position.set(-1.65f, 0f, 0f) }
-        group.add(straightGrp)
-        makeChannelSegment(straightGrp, 1.9f, 0f, Vector3(0f, 0f, 0f), Vector3(-0.45f, 0f, 0f))
-        val beadMat = createGlowMat(0xb8faff, 2.5f)
-        val beadMesh = track(PolyhedronBuilder.createBoxMesh(0.13f, 0.045f, 0.24f))
-        val bead1 = KitStandardNode(beadMesh, beadMat).apply { position.set(0f, 0.095f, 0f) }
-        straightGrp.add(bead1)
-        pulseBeads.add(PulseBead(bead1, 0.78f, 0f))
-
-        // B) Codo 90° en el centro
-        val elbowGrp = KitNode().apply { position.set(0f, 0f, 0.15f) }
-        group.add(elbowGrp)
-        makeChannelSegment(elbowGrp, 1.05f, 0f, Vector3(0f, 0f, 0.42f), Vector3(0f, 0f, 0.3f))
-        makeChannelSegment(elbowGrp, 1.05f, (PI * 0.5).toFloat(), Vector3(0.42f, 0f, 0f), Vector3(0.3f, 0f, 0f))
-        val cornerHubGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.56f, d = 0.56f, h = 0.13f, bevelV = 0.06f, bevelTop = 0.025f, bevelBot = 0.01f))
-        addStonePiece(elbowGrp, cornerHubGeo, pos = Vector3(0f, 0.065f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.6f, explode = Vector3(0f, 0.25f, 0f))
-        val cGemMesh = track(PolyhedronBuilder.createBoxMesh(0.18f, 0.04f, 0.18f))
-        elbowGrp.add(
-            KitStandardNode(cGemMesh, glowMat).apply {
-                rotY = (PI * 0.25).toFloat()
-                position.set(0f, 0.135f, 0f)
-            },
-        )
-
-        // C) Conector / Unión en T a la derecha
-        val teeGrp = KitNode().apply { position.set(1.85f, 0f, 0f) }
-        group.add(teeGrp)
-        makeChannelSegment(teeGrp, 1.85f, 0f, Vector3(0f, 0f, 0f), Vector3(0.45f, 0f, 0f))
-        makeChannelSegment(teeGrp, 0.95f, (PI * 0.5).toFloat(), Vector3(0.48f, 0f, 0f), Vector3(0.75f, 0f, 0f))
-        val teeHubGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.36f, h = 0.15f, bevelTop = 0.03f, bevelBot = 0.01f))
-        addStonePiece(teeGrp, teeHubGeo, pos = Vector3(0f, 0.075f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.58f, explode = Vector3(0.45f, 0.32f, 0f))
-        val tGemMesh = track(PolyhedronBuilder.createCylinderMesh(0.17f, 0.17f, 0.04f, 8))
-        teeGrp.add(KitStandardNode(tGemMesh, glowMat).apply { position.set(0f, 0.155f, 0f) })
-
-        val conduitLight = KitLightNode(KitColors.hexToLinear(0x36efff), 1.5f, 6.0f).apply {
-            position.set(0f, 0.7f, 0.2f)
-        }
-        group.add(conduitLight)
-
-        animUpdaters.add { _, t, pulse, mechActive ->
-            glowMat.emissiveIntensity = if (mechActive) 1.8f * pulse else 0.12f
-            conduitLight.intensity = if (mechActive) 1.5f * pulse else 0.05f
-            for (b in pulseBeads) {
-                b.node.visible = mechActive
-                b.node.position.z = sin(t * 2.4f + b.phase) * b.range
-            }
-        }
-        return group
-    }
-
-    // =========================================================================
-    // 2. EMISOR SOLAR (SUN MAGNIFIER)
-    // =========================================================================
     private fun buildSunMagnifier(): KitNode {
         val group = KitNode()
 
@@ -578,9 +463,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // 3. RELÉ DIVISOR 90° (SPLITTER)
-    // =========================================================================
     private fun buildLaserSplitter(): KitNode {
         val group = KitNode()
 
@@ -685,9 +567,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // 4. OBELISCO RECEPTOR LÁSER (SEAL OBELISK)
-    // =========================================================================
     private fun buildSealObelisk(): KitNode {
         val group = KitNode()
 
@@ -769,9 +648,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // 5. COMPUERTA DE PIEDRA (SHUTTER GATE)
-    // =========================================================================
     private fun buildShutterGate(): KitNode {
         val group = KitNode()
 
@@ -827,9 +703,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // 6. PLATAFORMA DE IMPULSO (LAUNCH PAD)
-    // =========================================================================
     private fun buildLaunchPad(): KitNode {
         val group = KitNode()
 
@@ -894,9 +767,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // 7. ALTAR DE LA ESPADA + ESPADA RELIQUIA (SWORD ALTAR)
-    // =========================================================================
     private fun buildSwordAltar(): KitNode {
         val group = KitNode()
 
@@ -958,9 +828,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // 8. CUNA DE CONVERGENCIA (CORE CRADLE)
-    // =========================================================================
     private fun buildCoreCradle(): KitNode {
         val group = KitNode()
 
@@ -1027,9 +894,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // 9. ARPÓN SOLAR (SOLAR HARPOON)
-    // =========================================================================
     private fun buildSolarHarpoon(): KitNode {
         val group = KitNode()
 
@@ -1150,116 +1014,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // 10. LOSAS DE SUELO Y ESCALERAS BISELADAS
-    // =========================================================================
-    private fun buildFloorAndStairs(): KitNode {
-        val group = KitNode()
-        val platY = 1.0f
-
-        val underGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 2.86f, d = 2.26f, h = platY - 0.18f, taperX = -0.04f, bevelV = 0.06f, bevelTop = 0.03f, bevelBot = 0.02f))
-        addStonePiece(group, underGeo, pos = Vector3(0f, (platY - 0.18f) * 0.5f, -1.15f), toneShift = -0.045f, explode = Vector3(0f, -0.18f, -0.3f))
-
-        val trimGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 2.94f, d = 2.34f, h = 0.09f, bevelV = 0.03f, bevelTop = 0.015f, bevelBot = 0.015f))
-        addStonePiece(group, trimGeo, pos = Vector3(0f, platY - 0.14f, -1.15f), tintHex = KitColors.GOLD_HEX, roughness = 0.58f, explode = Vector3(0f, 0.05f, -0.3f))
-
-        val tilePlainGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.44f, d = 1.10f, h = 0.18f, bevelV = 0.04f, bevelTop = 0.03f, bevelBot = 0.015f))
-        val tileChipGeo = track(
-            PolyhedronBuilder.createCarvedBlockGeo(
-                w = 1.44f, d = 1.10f, h = 0.18f, bevelV = 0.04f, bevelTop = 0.03f, bevelBot = 0.015f,
-                chips = listOf(PlaneSpec.fromNormalPoint(0.8f, 0.8f, -0.7f, 0.62f, 0.04f, -0.45f)),
-            ),
-        )
-        val tileCoords = arrayOf(
-            -0.74f to -1.72f,
-            0.74f to -1.72f,
-            -0.74f to -0.58f,
-            0.74f to -0.58f,
-        )
-        tileCoords.forEachIndexed { idx, (tx, tz) ->
-            addStonePiece(
-                group,
-                if (idx == 1) tileChipGeo else tilePlainGeo,
-                pos = Vector3(tx, platY - 0.01f + (idx % 2) * 0.01f, tz),
-                toneShift = if (idx % 2 == 0) 0.02f else -0.01f,
-                explode = Vector3(kotlin.math.sign(tx) * 0.25f, 0.38f, if (tz < -1.1f) -0.45f else -0.15f),
-            )
-        }
-
-        val steps = 5
-        for (i in 0 until steps) {
-            val hStep = platY * ((steps - i).toFloat() / steps)
-            val stepGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 2.16f, d = 0.44f, h = hStep, bevelV = 0.035f, bevelTop = 0.032f, bevelBot = 0.015f))
-            addStonePiece(
-                group, stepGeo,
-                pos = Vector3(0f, hStep * 0.5f, 0.18f + i * 0.42f),
-                toneShift = -0.01f + (i % 2) * 0.02f,
-                explode = Vector3(0f, 0.1f * (steps - i), 0.22f * (i + 1)),
-            )
-        }
-
-        val wallAGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.36f, d = 1.15f, h = 0.88f, bevelV = 0.04f, bevelTop = 0.035f, bevelBot = 0.02f))
-        val wallBGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.36f, d = 1.05f, h = 0.50f, bevelV = 0.04f, bevelTop = 0.035f, bevelBot = 0.02f))
-        for (sx in floatArrayOf(-1.28f, 1.28f)) {
-            val s = kotlin.math.sign(sx)
-            addStonePiece(group, wallAGeo, pos = Vector3(sx, 0.44f, 0.55f), toneShift = -0.02f, explode = Vector3(s * 0.45f, 0.15f, 0.2f))
-            addStonePiece(group, wallBGeo, pos = Vector3(sx, 0.25f, 1.62f), toneShift = -0.03f, explode = Vector3(s * 0.45f, 0.05f, 0.45f))
-        }
-
-        val floatGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.56f, d = 1.56f, h = 0.34f, taperX = 0.18f, bevelV = 0.06f, bevelTop = 0.035f, bevelBot = 0.04f))
-        addStonePiece(group, floatGeo, pos = Vector3(2.75f, 0.72f, -0.3f), toneShift = 0.02f, explode = Vector3(0.6f, 0.35f, 0f))
-
-        return group
-    }
-
-    // =========================================================================
-    // 11. ESQUINA DE MURO EN L + VARIANTE ROTA EN RUINA
-    // =========================================================================
-    private fun buildWallCornerRuin(): KitNode {
-        val group = KitNode()
-
-        val cornerPostGeo = track(
-            PolyhedronBuilder.createCarvedBlockGeo(
-                w = 0.88f, d = 0.88f, h = 1.78f, taperX = -0.03f, bevelV = 0.065f, bevelTop = 0.05f, bevelBot = 0.02f,
-                chips = listOf(PlaneSpec.fromNormalPoint(0.7f, 0.8f, 0.7f, 0.34f, 0.78f, 0.34f)),
-            ),
-        )
-        addStonePiece(group, cornerPostGeo, pos = Vector3(-0.9f, 0.89f, -0.9f), toneShift = -0.02f, explode = Vector3(-0.25f, 0.2f, -0.25f))
-
-        data class WingBlock(val coord: Float, val y: Float, val size: Float, val h: Float, val sh: Float, val chips: List<PlaneSpec> = emptyList())
-        val wingX = listOf(
-            WingBlock(0.04f, 0.24f, 0.96f, 0.48f, -0.03f),
-            WingBlock(1.02f, 0.24f, 0.96f, 0.48f, -0.01f),
-            WingBlock(0.16f, 0.72f, 0.92f, 0.48f, 0.01f),
-            WingBlock(1.10f, 0.72f, 0.90f, 0.48f, -0.015f),
-            WingBlock(0.02f, 1.20f, 0.94f, 0.48f, 0.025f, listOf(PlaneSpec.fromNormalPoint(0.8f, 0.85f, 0.3f, 0.36f, 0.14f, 0.12f))),
-        )
-        wingX.forEachIndexed { i, b ->
-            val g = track(PolyhedronBuilder.createCarvedBlockGeo(w = b.size, d = 0.64f, h = b.h, bevelV = 0.05f, bevelTop = 0.04f, bevelBot = 0.02f, chips = b.chips))
-            addStonePiece(group, g, pos = Vector3(b.coord, b.y, -0.9f), toneShift = b.sh, explode = Vector3(0.25f + i * 0.08f, b.y * 0.3f, -0.25f))
-        }
-
-        val wingZ = listOf(
-            WingBlock(0.04f, 0.24f, 0.96f, 0.48f, -0.02f),
-            WingBlock(1.02f, 0.22f, 0.92f, 0.44f, -0.04f, listOf(PlaneSpec.fromNormalPoint(0.3f, 0.85f, 0.8f, 0.14f, 0.12f, 0.36f))),
-            WingBlock(0.12f, 0.72f, 0.88f, 0.48f, 0.02f, listOf(PlaneSpec.fromNormalPoint(0.4f, 0.9f, 0.75f, 0.16f, 0.14f, 0.30f))),
-        )
-        wingZ.forEachIndexed { i, b ->
-            val g = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.64f, d = b.size, h = b.h, bevelV = 0.05f, bevelTop = 0.04f, bevelBot = 0.02f, chips = b.chips))
-            addStonePiece(group, g, pos = Vector3(-0.9f, b.y, b.coord), toneShift = b.sh, explode = Vector3(-0.25f, b.y * 0.3f, 0.25f + i * 0.12f))
-        }
-
-        val rub1Geo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.56f, d = 0.48f, h = 0.34f, bevelV = 0.06f, bevelTop = 0.05f, bevelBot = 0.02f))
-        addStonePiece(group, rub1Geo, pos = Vector3(-0.55f, 0.16f, 1.85f), rotX = 0.12f, rotY = 0.45f, rotZ = -0.08f, toneShift = 0.01f, explode = Vector3(0.1f, 0.1f, 0.55f))
-        val rub2Geo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.42f, d = 0.38f, h = 0.28f, bevelV = 0.05f, bevelTop = 0.05f, bevelBot = 0.02f))
-        addStonePiece(group, rub2Geo, pos = Vector3(-1.42f, 0.14f, 1.72f), rotX = -0.1f, rotY = -0.5f, rotZ = 0.15f, toneShift = -0.02f, explode = Vector3(-0.35f, 0.1f, 0.5f))
-
-        return group
-    }
-
-    // =========================================================================
-    // 12. PROPS DE DESIERTO (ROCAS + CACTUS SAGUARO/BARRIL + ÁRBOL SECO)
-    // =========================================================================
     private fun makeBoulder(rx: Float, ry: Float, rz: Float, seed: Float): CarvedGeometry {
         val planes = ArrayList<PlaneSpec>(13)
         planes.add(PlaneSpec.fromNormalD(0f, -1f, 0f, ry * 0.45f))
@@ -1390,9 +1144,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // A. PILAR DE 3 PIEZAS
-    // =========================================================================
     /** Hovering stone training sentinel used to test attacks, lock-on and dodges. */
     fun buildSentinelRig(): SentinelRig {
         val root = KitNode()
@@ -1503,9 +1254,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // B. PILAR CON CAPITEL
-    // =========================================================================
     private fun buildCapitalPillar(): KitNode {
         val group = KitNode()
 
@@ -1560,9 +1308,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // C. ARCO DE PIEDRA
-    // =========================================================================
     private fun buildStoneArch(): KitNode {
         val group = KitNode()
         val spanHalf = 2.02f
@@ -1621,9 +1366,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // D. MURO MODULAR
-    // =========================================================================
     private fun createWallSegmentModule(
         w: Float = 0.96f,
         d: Float = 0.62f,
@@ -1683,9 +1425,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // E. CAJA RÚNICA
-    // =========================================================================
     private fun buildRunicCrate(registerAnim: Boolean): Pair<KitNode, KitStandardMat> {
         val group = KitNode()
         val size = 1.12f
@@ -1753,9 +1492,6 @@ class ArchitecturalKit : Disposable {
         return group to runeMat
     }
 
-    // =========================================================================
-    // F. PLATAFORMA ELEVABLE LEVITANTE
-    // =========================================================================
     private fun buildLiftPlatform(): KitNode {
         val group = KitNode()
 
@@ -1840,9 +1576,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // G. PLACA DE PRESIÓN
-    // =========================================================================
     private fun buildPressurePlate(): KitNode {
         val group = KitNode()
 
@@ -1908,9 +1641,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // H. RELÉ LÁSER ROTATORIO
-    // =========================================================================
     private fun buildLaserRelay(): KitNode {
         val group = KitNode()
 
@@ -2068,9 +1798,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // I. PUZZLE DE 3 ENGRANAJES CONCÉNTRICOS Y PALANCAS
-    // =========================================================================
     private fun buildGearPuzzle(): KitNode {
         val group = KitNode()
         val centerY = 2.88f
@@ -2278,9 +2005,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // J. CONJUNTO RUINA
-    // =========================================================================
     private fun buildRuinSet(): KitNode {
         val group = KitNode()
 
@@ -2314,14 +2038,6 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    // =========================================================================
-    // Mechanism interactions & animation update
-    // =========================================================================
-
-    fun applyGearLeverAll(leverIdx: Int) {
-        for (gp in animatedGearPuzzles) applyGearLever(gp, leverIdx, instant = false)
-    }
-
     fun applyGearLever(gp: AnimatedGearPuzzle, leverIdx: Int, instant: Boolean = false) {
         val pair = GEAR_LEVER_PAIRS.getOrNull(leverIdx) ?: return
         for (rIdx in pair) {
@@ -2335,45 +2051,6 @@ class ArchitecturalKit : Disposable {
             if (instant) lh.curRotY = lh.targetRotY
         }
     }
-
-    fun solveGearPuzzles() {
-        for (gp in animatedGearPuzzles) {
-            for (r in 0 until 3) {
-                val rem = ((gp.ringSteps[r] % 8) + 8) % 8
-                if (rem != 0) {
-                    val stepsToZero = 8 - rem
-                    gp.ringSteps[r] = 0
-                    gp.targetAngles[r] -= stepsToZero * (PI * 0.25).toFloat()
-                }
-            }
-        }
-    }
-
-    fun scrambleGearPuzzles() {
-        for (gp in animatedGearPuzzles) {
-            val moves = 4 + MathUtils.random(2)
-            for (m in 0 until moves) {
-                applyGearLever(gp, MathUtils.random(2), instant = false)
-            }
-            val allZero = gp.ringSteps.all { ((it % 8) + 8) % 8 == 0 }
-            if (allZero) applyGearLever(gp, 0, instant = false)
-        }
-    }
-
-    fun alignedGearCount(): Int {
-        val gp = animatedGearPuzzles.firstOrNull() ?: return 0
-        var c = 0
-        for (r in 0 until 3) if (((gp.ringSteps[r] % 8) + 8) % 8 == 0) c++
-        return c
-    }
-
-    fun rotateLaserRelays() {
-        for (l in animatedLasers) {
-            l.stepIndex = (l.stepIndex + 1) % 8
-        }
-    }
-
-    fun laserAngleDeg(): Int = (animatedLasers.firstOrNull()?.stepIndex ?: 0) * 45
 
     /** A kit structure with its own power flag, driven apart from the global [updateAnimations] switch. */
     class Mechanism(
@@ -2603,10 +2280,6 @@ class ArchitecturalKit : Disposable {
         }
     }
 
-    // =========================================================================
-    // Rendering & Raycasting
-    // =========================================================================
-
     fun prepareDrawLists(root: KitNode, ctx: KitRenderContext) {
         root.updateWorldMatrices(null)
         stoneDrawList.clear()
@@ -2835,47 +2508,12 @@ class ArchitecturalKit : Disposable {
         Gdx.gl.glDisable(GL20.GL_BLEND)
     }
 
-    /** Raycasts interactive levers and laser turret against the currently prepared draw lists. */
-    fun pickInteractive(ray: Ray): PickResult? {
-        var bestDist2 = Float.MAX_VALUE
-        var best: PickResult? = null
-
-        fun testBox(localBB: BoundingBox, worldMat: Matrix4, leverIdx: Int?, isTurret: Boolean) {
-            if (leverIdx == null && !isTurret) return
-            tmpBox.set(localBB).mul(worldMat)
-            if (Intersector.intersectRayBounds(ray, tmpBox, tmpHit)) {
-                val d2 = ray.origin.dst2(tmpHit)
-                if (d2 < bestDist2) {
-                    bestDist2 = d2
-                    best = if (leverIdx != null) PickResult.Lever(leverIdx) else PickResult.LaserTurret
-                }
-            }
-        }
-
-        for (n in stoneDrawList) testBox(n.geo.boundingBox, n.worldMatrix, n.leverIndex, n.isLaserTurret)
-        for (n in opaqueStdList) testBox(n.localBounds, n.worldMatrix, n.leverIndex, n.isLaserTurret)
-        for (n in transStdList) testBox(n.localBounds, n.worldMatrix, n.leverIndex, n.isLaserTurret)
-        return best
-    }
-
     override fun dispose() {
         for (g in ownedCarvedGeos) g.dispose()
         for (m in ownedMeshes) m.dispose()
     }
 
-    sealed class PickResult {
-        data class Lever(val index: Int) : PickResult()
-        data object LaserTurret : PickResult()
-    }
-
     companion object {
-        val STRUCTURE_KEYS = listOf(
-            "conduit", "sun_magnifier", "splitter", "seal_obelisk", "shutter_gate", "launch_pad",
-            "sword_altar", "core_cradle", "solar_harpoon",
-            "floor_stairs", "wall_corner", "desert_props",
-            "gears", "laser", "plate", "platform", "crate", "wall", "arch", "capital", "small", "ruin",
-        )
-
         val GEAR_LEVER_PAIRS = arrayOf(
             intArrayOf(0, 1),
             intArrayOf(1, 2),

@@ -22,7 +22,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
-/** Point light passed to the Three.js-faithful PBR shaders (max 4 active per pass). */
+/** Point light for the PBR shaders (max 4 active per pass). */
 class KitPointLight(
     val position: Vector3 = Vector3(),
     val colorLinear: Vector3 = Vector3(1f, 1f, 1f),
@@ -30,7 +30,7 @@ class KitPointLight(
     var distance: Float = 5f,
 )
 
-/** Shared lighting, shadow, fog, and tone-mapping state matching the Three.js HTML scene 1:1. */
+/** Shared lighting, shadow, fog and tone-mapping state. */
 class KitRenderContext : Disposable {
     val sunPos = Vector3()
     val sunDir = Vector3()
@@ -239,7 +239,6 @@ class KitRenderContext : Disposable {
         }
     }
 
-    /** Exact sRGB clear color matching Three.js `scene.background = new THREE.Color(0xe6d2b3)`. */
     fun clearColorSRGB(): Color = Color(0xe6 / 255f, 0xd2 / 255f, 0xb3 / 255f, 1f)
 
     override fun dispose() {
@@ -260,7 +259,7 @@ class KitRenderContext : Disposable {
     }
 }
 
-/** Exact Three.js sRGB <-> Linear and `Color.offsetHSL` color helpers. */
+/** sRGB <-> linear conversion and HSL lightness shift. */
 object KitColors {
     const val BASE_STONE_HEX = 0xdcc7a4
     const val DARK_STONE_HEX = 0x9a8973
@@ -278,8 +277,7 @@ object KitColors {
         var b = (hex and 0xFF) / 255f
 
         if (abs(lightnessShift) > 1e-5f) {
-            // Three.js Color.offsetHSL(0, 0, toneShift) operates on the internal linear RGB in r160
-            // (Wait: in Three.js r160, Color stores linear RGB and offsetHSL converts linear->HSL->linear).
+            // The lightness shift is applied to linear RGB.
             val lr = srgbToLinear(r)
             val lg = srgbToLinear(g)
             val lb = srgbToLinear(b)
@@ -324,7 +322,7 @@ object KitColors {
 
 object KitShaders {
     /**
-     * Exact procedural sand texture port of `createSandTexture()` in the HTML.
+     * Procedural sand texture.
      */
     fun createSandTexture(): Texture {
         val size = 512
@@ -367,7 +365,7 @@ object KitShaders {
     }
 
     /**
-     * Shared Three.js r160 PBR + PCFSoftShadow + FogExp2 + ACESFilmicToneMapping + sRGB encoding GLSL block.
+     * Shared GLSL: PBR lighting, soft shadows, exp2 fog, ACES tone mapping and sRGB encoding.
      */
     val GLSL_THREE_PBR_COMMON = jam.ancient.world.Terrain.GLSL_HEIGHT.replace("terrainFlatten", "aoFlatten").replace("terrainHeight", "aoHeight") + """
 uniform vec3 u_camPos;
@@ -474,7 +472,7 @@ vec3 evalThreeStandardLighting(
     float shadow = receiveShadow > 0.5 ? sampleShadowPCF(worldPos, N) : 1.0;
     vec3 direct = evalDirectGGX(N, V, u_sunDir, diffuseColor, F0, alpha2, u_sunColor * u_sunIntensity) * shadow;
 
-    // 2. Point lights (Three.js physically-based decay = 2 with smooth cutoff)
+    // 2. Point lights (inverse-square decay with smooth cutoff)
     for (int i = 0; i < 4; i++) {
         if (i >= u_pointLightCount) break;
         vec3 toLight = u_pointPos[i] - worldPos;
@@ -496,7 +494,7 @@ vec3 evalThreeStandardLighting(
     float ao = aoGround * aoSide;
     direct *= mix(1.0, ao, 0.35);
 
-    // 3. HemisphereLight (Three.js r160 physically correct: irradiance = mix(ground, sky, 0.5*N.y+0.5) * intensity,
+    // 3. Hemisphere light ( irradiance = mix(ground, sky, 0.5*N.y+0.5) * intensity,
     //    multiplied by BRDF_Lambert = diffuseColor * RECIPROCAL_PI)
     float hemiW = 0.5 * N.y + 0.5;
     vec3 hemiIrradiance = mix(u_groundColor, u_skyColor, hemiW) * u_hemiIntensity;
@@ -548,9 +546,6 @@ vec3 srgbToLinear(vec3 c) {
 }
 """
 
-    // -------------------------------------------------------------------------
-    // 1. Procedural Stone Shader (exact port of createProceduralStoneMaterial)
-    // -------------------------------------------------------------------------
     const val STONE_VERTEX = """
 in vec3 a_position;
 in vec3 a_normal;
@@ -660,7 +655,7 @@ void main() {
     float pat = mix(0.86, 1.12, strata * 0.55 + grain * 0.45);
     diffuseCol *= mix(1.0, pat, u_noiseStrength);
 
-    // 3. Exact SDF edge wear & highlight from the polyhedron planes
+    // 3. SDF edge wear and highlight from the polyhedron planes
     float d1 = 999.0;
     float d2 = 999.0;
     for (int i = 0; i < 28; i++) {
@@ -684,9 +679,6 @@ void main() {
 }
 """
 
-    // -------------------------------------------------------------------------
-    // 2. Standard / Emissive Glow PBR Shader (runes, crystals, gold ticks)
-    // -------------------------------------------------------------------------
     const val STANDARD_VERTEX = """
 in vec3 a_position;
 in vec3 a_normal;
@@ -733,9 +725,6 @@ void main() {
 }
 """
 
-    // -------------------------------------------------------------------------
-    // 3. Textured Sand Ground Shader
-    // -------------------------------------------------------------------------
     const val GROUND_VERTEX = """
 in vec3 a_position;
 in vec3 a_normal;
@@ -778,9 +767,6 @@ void main() {
 }
 """
 
-    // -------------------------------------------------------------------------
-    // 4. Basic Unlit Shader (laser core & halo beams)
-    // -------------------------------------------------------------------------
     const val BASIC_VERTEX = """
 in vec3 a_position;
 in vec2 a_texCoord0;
@@ -866,9 +852,6 @@ void main() {
 }
 """
 
-    // -------------------------------------------------------------------------
-    // 5. Wireframe Overlay Shader
-    // -------------------------------------------------------------------------
     const val WIRE_VERTEX = """
 in vec3 a_position;
 

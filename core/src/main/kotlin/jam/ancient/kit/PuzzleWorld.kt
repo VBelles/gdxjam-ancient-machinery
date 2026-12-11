@@ -137,9 +137,6 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
 
     private val baseY = Terrain.height(HUB_X, SANCT_Z)
 
-    val allSolved: Boolean get() = cradle.full
-    val solvedCount: Int get() = cradle.inputs.size
-
     var swordPulled = false
         private set
     val cradleCorePos = Vector3()
@@ -593,11 +590,6 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
     fun bladeGrip(lift: Float, out: Vector3): Vector3 {
         swordNode.position.y = SWORD_BASE_Y + lift
         return out.set(altarPos.x, baseY + SWORD_BASE_Y + lift + RelicSword.GRIP_Y, altarPos.z)
-    }
-
-    /** The core leaves the cradle (it flies on as the game's own core node). */
-    fun releaseCore() {
-        cradleCore?.visible = false
     }
 
     // ------------------------------------------------------------------ awakening fold

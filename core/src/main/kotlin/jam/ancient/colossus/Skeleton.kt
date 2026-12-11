@@ -14,8 +14,6 @@ class Bone(val parent: Int, val offset: Vector3) {
 /** Bones are ordered parents first, so one pass computes every world transform. */
 class Skeleton(val bones: List<Bone>) {
     private var initialized = false
-    private val tmpLocal = Vector3()
-    private val tmpPrev = Vector3()
 
     fun update(root: Matrix4) {
         for (bone in bones) {
@@ -26,14 +24,5 @@ class Skeleton(val bones: List<Bone>) {
             bone.invWorld.set(bone.world).inv()
         }
         initialized = true
-    }
-
-    /** World-space velocity of a point attached to [boneIndex] over the last step [dt]. */
-    fun pointVelocity(boneIndex: Int, worldPos: Vector3, dt: Float, out: Vector3): Vector3 {
-        if (dt <= 1e-5f || boneIndex !in bones.indices) return out.setZero()
-        val bone = bones[boneIndex]
-        tmpLocal.set(worldPos).mul(bone.invWorld)
-        tmpPrev.set(tmpLocal).mul(bone.prevWorld)
-        return out.set(worldPos).sub(tmpPrev).scl(1f / dt)
     }
 }

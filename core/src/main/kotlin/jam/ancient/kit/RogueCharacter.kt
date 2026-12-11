@@ -23,12 +23,11 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * 1:1 libGDX port of `personaje_rogue_constructo_ancestral_three_js (1).html`:
- * - Articulated floating-joint construct rig (pelvis, torso, draped mantle, open hood + tail,
- *   blinking eyes, detached 2-bone IK arms, floating gauntlets, two-handed greatsword, legs)
- * - Verlet 7x9 cape cloth simulation + hood tail physics + 7 spherical body colliders
- * - Low-poly sand drag dust puffs & dynamic textured sword trail ribbon
- * - Layered upper/lower procedural animations (idle, run, jump, 2-hand combo attack, WASD)
+ * The player character, a floating-joint construct:
+ * - rig with pelvis, torso, mantle, hood and tail, blinking eyes, 2-bone IK arms, gauntlets, greatsword and legs
+ * - Verlet cape (7x9) and hood tail colliding with 7 body spheres
+ * - sand dust puffs and a sword trail ribbon
+ * - layered procedural animations: idle, run, jump and a two-handed combo
  */
 class RogueCharacter : Disposable {
     val root = KitNode()
@@ -424,7 +423,6 @@ class RogueCharacter : Disposable {
         swingId++
         return true
     }
-
 
     fun cancelAttack() {
         if (attackTimer > 0f) {
@@ -827,9 +825,6 @@ class RogueCharacter : Disposable {
         arm.bridgeGrp.lookAtZ(ikGripWorld.x, ikGripWorld.y, ikGripWorld.z)
     }
 
-    // =========================================================================
-    // Verlet 7x9 Cape + Hood Tail Simulation
-    // =========================================================================
     private inner class CapeSimulation {
         private val cols = capeAnchors.size
         private val rows = 12
@@ -1168,9 +1163,6 @@ class RogueCharacter : Disposable {
         }
     }
 
-    // =========================================================================
-    // Sand Drag Dust Puffs
-    // =========================================================================
     private inner class SwordDragDust(maxPuffs: Int) {
         private inner class Puff(
             val node: KitStandardNode,
@@ -1293,9 +1285,6 @@ class RogueCharacter : Disposable {
         }
     }
 
-    // =========================================================================
-    // Dynamic Textured Sword Trail Ribbon
-    // =========================================================================
     private inner class SwordTrailRibbon(private val maxSamples: Int, private val vertical: Boolean = false) {
         private inner class Sample(val base: Vector3, val tip: Vector3, var age: Float)
 
@@ -1416,9 +1405,6 @@ class RogueCharacter : Disposable {
         }
     }
 
-    // =========================================================================
-    // Procedural Hood & Mantle Geometry
-    // =========================================================================
     private fun createOpenHoodMesh(): Mesh {
         val rings = arrayOf(
             arrayOf(

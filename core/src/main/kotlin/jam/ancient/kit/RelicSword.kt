@@ -6,7 +6,6 @@ import com.badlogic.gdx.graphics.Mesh
 class RelicSword(val bladeMat: KitStandardMat, val glowMat: KitStandardMat) {
     companion object {
         const val GRIP_Y = 1.72f
-        const val TIP_Y = -0.08f
         const val GUARD_Y = 1.44f
 
         fun build(parent: KitNode, trackMesh: (Mesh) -> Mesh, trackGeo: (CarvedGeometry) -> CarvedGeometry): RelicSword {

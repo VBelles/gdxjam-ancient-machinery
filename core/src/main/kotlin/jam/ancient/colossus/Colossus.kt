@@ -40,14 +40,13 @@ class Colossus(seed: Long) {
     var assembly = 1f
     /** 0 = dormant dark obsidian, 1 = blazing hellfire eyes, furnace & weak point. */
     var eyeGlow = 1f
-    /** Weak-point health; striking the exposed glowing crown core 3 times shatters the Colossus! */
+    /** Weak-point health: three hits on the exposed crown core finish the Colossus. */
     var hp = MAX_HP
-    val isDead: Boolean get() = hp <= 0
     /** World position of the levitating glowing weak-point core (tracks crown when assembled). */
     val corePos = Vector3()
     val isAssembled: Boolean get() = assembly >= 0.99f && hp > 0
 
-    // Boss encounter state machine (Infinite Valley March -> Final Tether Stagger -> Kneeling -> Final Strike!)
+    // Fight state: march -> tether stagger -> kneeling -> final strike
     val initialPos = Vector3()
     var fightState = ColossusFightState.PATROL
         private set
@@ -64,7 +63,6 @@ class Colossus(seed: Long) {
     var justBrokeFree = false
         private set
     val isTethered: Boolean get() = fightState == ColossusFightState.STAGGERING || fightState == ColossusFightState.KNEELING
-    val isKneeling: Boolean get() = fightState == ColossusFightState.KNEELING
     val isCrownVulnerable: Boolean get() = isAssembled && fightState == ColossusFightState.KNEELING && !crownHitThisKneel
 
     private var stateTimer = 0f
@@ -200,11 +198,11 @@ class Colossus(seed: Long) {
             midScaleX = 1.08f, midScaleZ = 1.05f, bendZ = 1.6f,
             cragAmt = 0.30f, padXZ = 8.8f, padY = 10.8f,
         )
-        // Carve cavernous demonic furnace chest hollow and paint its deep heart with glowing molten EMBER!
+        // Hollow chest furnace with an ember core
         val coreY = chestLen * 0.54f
         carveCavity(chestPart, 0f, coreY, 6.4f, 4.6f, 4.8f, 4.6f, innerMat = Material.EMBER)
         chestCoreLocal.set(0f, coreY, 6.2f)
-        // 3 pairs of thick curved volcanic obsidian ribs arching dramatically across the glowing molten chest furnace!
+        // 3 pairs of ribs across the furnace
         for (side in -1..1 step 2) {
             for (ri in 0..2) {
                 val ribY = chestLen * (0.26f + ri * 0.24f)
@@ -217,7 +215,7 @@ class Colossus(seed: Long) {
                     r0 = 1.85f, r1 = 0.95f,
                 )
             }
-            // Enormous sweeping demon-wing / obsidian pauldron horns erupting outward, back & skyward off both shoulders!
+            // Shoulder horns sweeping out, back and up
             addCurvedHorn(
                 chestPart,
                 side * shoulderHalf * 0.78f, chestLen * 0.78f, 0.2f,
@@ -242,14 +240,14 @@ class Colossus(seed: Long) {
                 r0 = 2.4f, r1 = 0.45f,
             )
         }
-        // Central dorsal spine crest curving sharply BACKWARD (stays below crown so twin head horns dominate the skyline!)
+        // Spine crest curving back, kept below the crown so the head horns dominate
         addCurvedHorn(chestPart, 0f, chestLen * 0.44f, -5.6f, 0f, chestLen * 0.64f, -9.8f, 0f, chestLen * 0.86f, -12.6f, 2.3f, 0.45f)
         // Staggered back terraces leading smoothly up to the broad shoulder deck + forward neck collar deck
         addCorbeledLedge(chestPart, topY = chestLen * 0.28f, cx = -3.6f, cz = -7.2f, rx = 6.8f, rz = 3.2f, depth = 2.9f)
         addCorbeledLedge(chestPart, topY = chestLen * 0.58f, cx = 3.6f, cz = -7.6f, rx = 7.2f, rz = 3.3f, depth = 3.0f)
         addCorbeledLedge(chestPart, topY = chestLen * 0.90f, cx = 0f, cz = -0.4f, rx = shoulderHalf * 0.96f, rz = 7.4f, depth = 2.9f)
 
-        // 4. Head: terrifying horned obsidian demon skull — angular cheekbones, frowning V-brow, hellfire maw & sweeping horns!
+        // 4. Head: horned skull with cheekbones, V brow, jaw and horns
         head = bone(chest, 0f, chestLen * 1.04f, 3.6f)
         val headPart = organicSegment(
             head, -1.2f, headSize * 2.25f,
@@ -274,7 +272,7 @@ class Colossus(seed: Long) {
                 side * headSize * 1.38f, headSize * 1.12f, -headSize * 0.50f,
                 r0 = 1.35f, r1 = 0.50f,
             )
-            // Furious V-angled overhanging brow ridges ABOVE the eyes (leaving eye sockets wide open!)
+            // V-angled brow ridges above the eyes, sockets left open
             addCurvedHorn(
                 headPart,
                 0f, headSize * 1.44f, headSize * 1.28f,
@@ -282,7 +280,7 @@ class Colossus(seed: Long) {
                 side * headSize * 1.28f, headSize * 1.88f, headSize * 0.55f,
                 r0 = 1.15f, r1 = 0.82f,
             )
-            // ICONIC HUGE SWEEPING CURVED DEMON HORNS: burst outward from temples, sweep wide & back, then hook fiercely skyward!
+            // Main horns: out from the temples, wide and back, then hooking up
             addCurvedHorn(
                 headPart,
                 side * headSize * 0.84f, headSize * 1.72f, headSize * 0.08f,
@@ -290,7 +288,7 @@ class Colossus(seed: Long) {
                 side * headSize * 2.70f, headSize * 4.25f, headSize * 0.35f,
                 r0 = 2.05f, r1 = 0.38f,
             )
-            // Smaller swept-back lower temple horns (stay lower so twin primary horns own the crown silhouette!)
+            // Smaller lower horns, kept below the main pair
             addCurvedHorn(
                 headPart,
                 side * headSize * 0.82f, headSize * 1.42f, -headSize * 0.45f,
@@ -299,7 +297,7 @@ class Colossus(seed: Long) {
                 r0 = 1.25f, r1 = 0.32f,
             )
         }
-        // Carve recessed smoldering fanged jaw maw low beneath the cheekbones + dark obsidian fangs!
+        // Recessed jaw under the cheekbones, with fangs
         carveCavity(headPart, 0f, headSize * 0.36f, headSize * 1.08f, headSize * 0.58f, headSize * 0.28f, headSize * 0.55f, innerMat = Material.EMBER)
         jawCoreLocal.set(0f, headSize * 0.36f, headSize * 1.08f)
         for (side in -1..1 step 2) {
@@ -312,7 +310,7 @@ class Colossus(seed: Long) {
             )
         }
 
-        // Broad flat forged-bronze sanctum altar on the crown of the skull + glowing crimson Weak Point!
+        // Flat bronze platform on the crown with the weak point
         val crownY = headSize * 2.22f
         addCorbeledLedge(headPart, topY = crownY, cx = 0f, cz = 0.05f, rx = headSize * 1.04f, rz = headSize * 1.06f, depth = 2.0f)
         paintTopCore(headPart, crownY + 0.12f, radius = 2.15f)
@@ -353,7 +351,7 @@ class Colossus(seed: Long) {
             )
             addCorbeledLedge(uaPart, topY = -upperArmLen * 0.48f, cx = sign * armHalf * 0.88f, cz = -0.5f, rx = armHalf * 0.95f, rz = armHalf * 1.05f, depth = 2.9f)
 
-            // Massive armored forearm gauntlet flaring into 3 menacing curved obsidian claws/talons!
+            // Forearm gauntlet ending in 3 claws
             forearm[side] = bone(upperArm[side], 0f, -upperArmLen, 0f)
             val faPart = organicSegment(
                 forearm[side], 0f, -forearmLen * 0.78f,
@@ -369,7 +367,7 @@ class Colossus(seed: Long) {
                 sign * armHalf * 2.15f, -forearmLen * 0.10f, -2.5f,
                 r0 = 1.95f, r1 = 0.45f,
             )
-            // 3 huge demonic clawed talons curling inward/forward from the gauntlet fist!
+            // 3 claws curling inward and forward
             val handY = -forearmLen * 0.76f
             for (ci in -1..1) {
                 val spreadZ = ci * armHalf * 0.72f
@@ -433,7 +431,7 @@ class Colossus(seed: Long) {
             addCorbeledLedge(shinPart, topY = -shinLen * 0.26f, cx = sign * legHalf * 0.95f, cz = legHalf * 0.75f, rx = legHalf * 1.05f, rz = legHalf * 1.15f, depth = 3.2f)
             addCorbeledLedge(shinPart, topY = -shinLen * 0.02f, cx = sign * legHalf * 0.25f, cz = legHalf * 1.15f, rx = legHalf * 1.25f, rz = legHalf * 1.05f, depth = 3.2f)
 
-            // Foot: splayed 3-clawed obsidian talons gripping the earth + flat rear heel entry step!
+            // Foot: 3 splayed claws plus a flat heel step
             foot[side] = bone(shin[side], 0f, -shinLen, 0f)
             val footPart = organicSegment(
                 foot[side], 0f, -footHeight,
@@ -451,7 +449,7 @@ class Colossus(seed: Long) {
                     r0 = 1.45f, r1 = 0.48f,
                 )
             }
-            // Rear heel climbing entry terrace (~2.2m off ground, jumpable right from the desert floor!)
+            // Heel step ~2.2 m up, reachable with a jump from the ground
             addCorbeledLedge(footPart, topY = -footHeight * 0.34f, cx = 0f, cz = -legHalf * 0.98f, rx = legHalf * 1.38f, rz = legHalf * 1.28f, depth = 2.1f)
             footRuneLocal[side].set(sign * legHalf * 1.55f, -footHeight * 0.55f, legHalf * 1.3f)
             footSoleLocal.set(0f, -footHeight, legHalf * 0.45f)
@@ -463,8 +461,6 @@ class Colossus(seed: Long) {
         position.set(initialPos)
         update(0f)
     }
-
-    val pelvisWorld: Matrix4 get() = bones[pelvis].world
 
     fun eyeWorldPos(index: Int, out: Vector3): Vector3 =
         out.set(eyeLocal[index]).mul(bones[head].world)
@@ -478,114 +474,11 @@ class Colossus(seed: Long) {
     fun jawCoreWorldPos(out: Vector3): Vector3 =
         out.set(jawCoreLocal).mul(bones[head].world)
 
-    fun footRuneWorldPos(side: Int, out: Vector3): Vector3 =
-        out.set(footRuneLocal[side]).mul(bones[foot[side]].world)
-
     fun footSoleWorldPos(side: Int, out: Vector3): Vector3 =
         out.set(footSoleLocal).mul(bones[foot[side]].world)
 
     fun headForward(out: Vector3): Vector3 =
         out.set(0f, 0f, 1f).rot(bones[head].world).nor()
-
-    private val queryLocal = Vector3()
-    private val rayStartW = Vector3()
-    private val rayEndW = Vector3()
-    private val rayStartL = Vector3()
-    private val rayEndL = Vector3()
-    private val tmpHit = SurfaceHit()
-    private val tmpWorldPt = Vector3()
-    private val tmpWorldN = Vector3()
-
-    /**
-     * Vertical floor probe directly beneath [worldFeetPos] within `[y - maxDown, y + maxUp]`.
-     * Preserves horizontal (x, z) so standing/walking on tilted colossus bones NEVER slides downhill!
-     */
-    fun findFloorAt(
-        worldFeetPos: Vector3,
-        maxUp: Float,
-        maxDown: Float,
-        preferredBone: Int = -1,
-        out: SurfaceHit,
-    ): Boolean {
-        if (!isAssembled) return false
-        val offsets = FLOOR_OFFSETS
-        var found = false
-        var bestScore = Float.MAX_VALUE
-
-        for (oi in 0 until offsets.size step 2) {
-            val ox = offsets[oi]
-            val oz = offsets[oi + 1]
-            rayStartW.set(worldFeetPos.x + ox, worldFeetPos.y + maxUp, worldFeetPos.z + oz)
-            rayEndW.set(worldFeetPos.x + ox, worldFeetPos.y - maxDown, worldFeetPos.z + oz)
-
-            for (part in parts) {
-                val bone = skeleton.bones[part.bone]
-                rayStartL.set(rayStartW).mul(bone.invWorld)
-                rayEndL.set(rayEndW).mul(bone.invWorld)
-                if (!part.raycastSegment(rayStartL, rayEndL, tmpHit)) continue
-
-                tmpWorldN.set(tmpHit.localNormal).rot(bone.world).nor()
-                if (tmpWorldN.y < 0.44f) continue
-                tmpWorldPt.set(tmpHit.localPoint).mul(bone.world)
-
-                // Prefer hits closest to current foot height, with a bonus for center ray and current bone.
-                val dy = abs(tmpWorldPt.y - worldFeetPos.y)
-                val edgePenalty = if (oi == 0) 0f else 0.25f
-                val boneBonus = if (part.bone == preferredBone) -0.22f else 0f
-                val score = dy + edgePenalty + boneBonus
-                if (score < bestScore) {
-                    bestScore = score
-                    found = true
-                    out.bone = tmpHit.bone
-                    out.material = tmpHit.material
-                    out.distance = dy
-                    out.inside = false
-                    out.localPoint.set(tmpHit.localPoint)
-                    out.localNormal.set(tmpHit.localNormal)
-                    // Keep exact player X/Z so slopes never pull the player sideways!
-                    out.worldPoint.set(worldFeetPos.x, tmpWorldPt.y, worldFeetPos.z)
-                    out.worldNormal.set(tmpWorldN)
-                }
-            }
-            if (found && oi == 0) break // exact center ray hit cleanly; no need for edge probes
-        }
-        return found
-    }
-
-    /**
-     * Queries all voxel parts for the closest surface to [worldPos] within [maxDist].
-     * [preferredBone] gets a small hysteresis bonus so stepping across joints doesn't jitter.
-     */
-    fun findClosestSurface(
-        worldPos: Vector3,
-        maxDist: Float,
-        preferredBone: Int = -1,
-        out: SurfaceHit,
-    ): Boolean {
-        if (!isAssembled) return false
-        var found = false
-        var bestScore = Float.MAX_VALUE
-        for (part in parts) {
-            val bone = skeleton.bones[part.bone]
-            queryLocal.set(worldPos).mul(bone.invWorld)
-            if (!part.closestSurface(queryLocal, maxDist, tmpHit)) continue
-            val bias = if (part.bone == preferredBone) -0.18f else 0f
-            val score = tmpHit.distance + bias
-            if (score < bestScore) {
-                bestScore = score
-                found = true
-                out.bone = tmpHit.bone
-                out.material = tmpHit.material
-                out.distance = tmpHit.distance
-                out.inside = tmpHit.inside
-                out.localPoint.set(tmpHit.localPoint)
-                out.localNormal.set(tmpHit.localNormal)
-                out.worldPoint.set(tmpHit.localPoint).mul(bone.world)
-                out.worldNormal.set(tmpHit.localNormal).rot(bone.world).nor()
-            }
-        }
-        return found
-    }
 
     fun resetEncounter() {
         hp = MAX_HP
@@ -602,7 +495,7 @@ class Colossus(seed: Long) {
         update(0f)
     }
 
-    /** Fires the final Floating Island's Solar Anchor Tether, halting the march & kneeling the Colossus toward it! */
+    /** The harpoon tether hits: the march stops and the Colossus kneels toward it. */
     fun triggerTetherStagger(islandIndex: Int, harpoonPos: Vector3): Boolean {
         if (!isAssembled || fightState != ColossusFightState.PATROL) return false
         fightState = ColossusFightState.STAGGERING
@@ -707,7 +600,7 @@ class Colossus(seed: Long) {
             val sign = if (side == 0) 1f else -1f
             val walkLeg = -sign * s * stride * step
             val walkKnee = 0.12f + max(0f, sign * c) * 0.62f * step
-            // Kneeling legs: left (side=0) drops knee onto desert sand; right (side=1) braces forward!
+            // Kneeling: left knee (side 0) goes down, right leg (side 1) braces forward
             val kneelThigh = if (side == 0) 0.56f else -1.04f
             val kneelShin = if (side == 0) 1.24f else 1.18f
             val kneelFoot = -(kneelThigh + kneelShin) * 0.85f
@@ -757,7 +650,7 @@ class Colossus(seed: Long) {
         )
 
         if (walkActive) {
-            // Monumental endless march down the infinite desert valley!
+            // March down the valley
             val forwardFlow = 0.30f + 0.70f * abs(c)
             val speed = legLength * stride * forwardFlow * cadence * cos(stride * s) * walkBlend
             val aim = steerHeading
@@ -831,13 +724,6 @@ class Colossus(seed: Long) {
         const val RECOVER_DURATION = 2.20f
         const val STOMP_THIGH = -1.0f
         const val STOMP_KNEE = 1.6f
-        private val FLOOR_OFFSETS = floatArrayOf(
-            0f, 0f,
-            0.24f, 0f,
-            -0.24f, 0f,
-            0f, 0.24f,
-            0f, -0.24f,
-        )
     }
 
     private fun bone(parent: Int, x: Float, y: Float, z: Float): Int {
@@ -988,7 +874,7 @@ class Colossus(seed: Long) {
     /**
      * Carves an organic asymmetric cliff-like corbeled ledge jutting from one side of a limb/torso:
      * flat forged-bronze walkable platform on top with ragged volcanic rock edges and a deep tapering
-     * basalt buttress underneath (zero geometric pancakes or floating rings!).
+     * buttress underneath (no flat pancakes or floating rings).
      */
     private fun addCorbeledLedge(
         part: VoxelPart,
@@ -1004,7 +890,7 @@ class Colossus(seed: Long) {
         for (z in 0 until part.sz) for (yIdx in 0 until part.sy) for (x in 0 until part.sx) {
             part.center(x, yIdx, z, p)
             if (p.y < yMin || p.y > topY) continue
-            // Taper smoothly inward toward the bone center as we go down beneath the ledge top!
+            // Taper inward toward the bone centre below the ledge top
             val hFrac = ((p.y - yMin) / depth).coerceIn(0f, 1f) // 0 at bottom tip, 1 at flat top
             val taper = 0.26f + 0.74f * (hFrac * (2f - hFrac))
             val curCx = cx * taper
