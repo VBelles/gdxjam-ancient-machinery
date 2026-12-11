@@ -40,7 +40,7 @@ jobs:
 
       - name: Build desktop
         if: inputs.desktop
-        run: ./gradlew :lwjgl3:packageWinX64 :lwjgl3:packageMacM1 :lwjgl3:packageMacX64 :lwjgl3:packageLinuxX64
+        run: ./gradlew :lwjgl3:jar :lwjgl3:packageWinX64 :lwjgl3:packageMacM1 :lwjgl3:packageMacX64 :lwjgl3:packageLinuxX64
 
       - name: Install butler
         run: |
@@ -58,7 +58,11 @@ jobs:
         run: |
           v="$(git rev-parse --short HEAD)"
           d=lwjgl3/build/construo/dist
+          rm -rf lwjgl3/build/dist-jar
+          mkdir -p lwjgl3/build/dist-jar
+          cp lwjgl3/build/libs/colossus-awake.jar lwjgl3/build/dist-jar/
           butler push "$d/colossus-awake-winX64.zip" "$ITCH_GAME:windows" --userversion "$v"
           butler push "$d/colossus-awake-macM1.zip" "$ITCH_GAME:mac-arm64" --userversion "$v"
           butler push "$d/colossus-awake-macX64.zip" "$ITCH_GAME:mac-intel" --userversion "$v"
           butler push "$d/colossus-awake-linuxX64.zip" "$ITCH_GAME:linux" --userversion "$v"
+          butler push lwjgl3/build/dist-jar "$ITCH_GAME:windows-mac-linux" --userversion "$v"

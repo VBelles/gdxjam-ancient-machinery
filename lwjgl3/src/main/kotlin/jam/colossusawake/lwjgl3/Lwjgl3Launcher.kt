@@ -7,12 +7,14 @@ import jam.colossusawake.game.Gamepad
 import jam.colossusawake.game.GamepadSource
 import org.lwjgl.glfw.GLFW
 import org.lwjgl.glfw.GLFWGamepadState
+import java.io.File
 
 /**
  * Debug flags: --stage=0..4 (title, puzzles, solved puzzles, fight, awakening; title by default), --phase=swarm|harpoon|kneel|victory,
  * --cmd="kneel;heal" runs debug console commands at start (T opens the console in game), --at=x,z[,y] to place the player, --cam=yaw,pitch,dist[,x,y,z] to pin the camera, --snap=out.png --t=seconds, --touch shows the phone controls.
  */
 fun main(args: Array<String>) {
+    if (restartOnFirstThreadIfNeeded(args)) return
     fun arg(name: String): String? = args.firstOrNull { it.startsWith("--$name=") }?.substringAfter('=')
     fun floats(name: String): FloatArray? = arg(name)?.split(',')?.map { it.toFloat() }?.toFloatArray()
 
@@ -38,6 +40,26 @@ fun main(args: Array<String>) {
     )
     Gamepad.source = glfwGamepad()
     Lwjgl3Application(game, config)
+}
+
+/** Relaunches the JVM with -XstartOnFirstThread on macOS so `java -jar` works without extra flags. */
+private fun restartOnFirstThreadIfNeeded(args: Array<String>): Boolean {
+    if (!System.getProperty("os.name").startsWith("Mac", ignoreCase = true)) return false
+    if (System.getenv("JAVA_STARTED_ON_FIRST_THREAD_${ProcessHandle.current().pid()}") == "1") return false
+    if (System.getProperty("jvmRestarted") == "true") return false
+    val javaBin = File(System.getProperty("java.home"), "bin/java")
+    if (!javaBin.canExecute()) return false
+    val cmd = buildList {
+        add(javaBin.absolutePath)
+        add("-XstartOnFirstThread")
+        add("-DjvmRestarted=true")
+        add("-cp")
+        add(System.getProperty("java.class.path"))
+        add("jam.colossusawake.lwjgl3.Lwjgl3LauncherKt")
+        addAll(args)
+    }
+    ProcessBuilder(cmd).inheritIO().start().waitFor()
+    return true
 }
 
 /** GLFW's built-in mappings already present every known pad in the Xbox layout. */
