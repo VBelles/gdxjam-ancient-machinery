@@ -1,4 +1,4 @@
-package jam.ancient.kit
+package jam.ancient.game
 
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Vector3
@@ -11,16 +11,16 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** Scene-graph handles of the hovering training sentinel (see [ArchitecturalKit.buildSentinelRig]). */
+/** Scene-graph handles of the hovering training sentinel (see [Structures.buildSentinelRig]). */
 class SentinelRig(
-    val root: KitNode,
-    val bodyGrp: KitNode,
-    val crystal: KitNode,
-    val ring: KitNode,
-    val glowMat: KitStandardMat,
-    val light: KitLightNode,
-    val shell: KitStandardNode,
-    val shellMat: KitStandardMat,
+    val root: SceneNode,
+    val bodyGrp: SceneNode,
+    val crystal: SceneNode,
+    val ring: SceneNode,
+    val glowMat: StandardMaterial,
+    val light: LightNode,
+    val shell: StandardNode,
+    val shellMat: StandardMaterial,
 )
 
 /**
@@ -41,7 +41,7 @@ class PracticeEnemy(
     enum class HitResult { NONE, BLOCKED, INTERRUPTED, DAMAGED, KILLED }
 
     val root = rig.root
-    val body = KitBody(RADIUS, 2.2f)
+    val body = Body(RADIUS, 2.2f)
     override val pos: Vector3 get() = body.pos
     var hp = maxHp
         private set
@@ -95,8 +95,8 @@ class PracticeEnemy(
     private val tmp = Vector3()
     private val tmpB = Vector3()
 
-    private val baseColor = KitColors.hexToLinear(0xff5a22)
-    private val stunColor = KitColors.hexToLinear(0x7a2a12)
+    private val baseColor = Colors.hexToLinear(0xff5a22)
+    private val stunColor = Colors.hexToLinear(0x7a2a12)
 
     init {
         respawn()
@@ -174,7 +174,7 @@ class PracticeEnemy(
     fun update(
         dt: Float,
         t: Float,
-        world: KitCollisionWorld,
+        world: CollisionWorld,
         playerPos: Vector3,
         playerRadius: Float,
         playerVulnerable: Boolean,

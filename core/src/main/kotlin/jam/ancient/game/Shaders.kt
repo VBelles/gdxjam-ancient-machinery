@@ -1,4 +1,4 @@
-package jam.ancient.kit
+package jam.ancient.game
 
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.Color
@@ -23,7 +23,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /** Point light for the PBR shaders (max 4 active per pass). */
-class KitPointLight(
+class PointLight(
     val position: Vector3 = Vector3(),
     val colorLinear: Vector3 = Vector3(1f, 1f, 1f),
     var intensity: Float = 0f,
@@ -31,18 +31,18 @@ class KitPointLight(
 )
 
 /** Shared lighting, shadow, fog and tone-mapping state. */
-class KitRenderContext : Disposable {
+class RenderContext : Disposable {
     val sunPos = Vector3()
     val sunDir = Vector3()
 
-    val skyColorLinear = KitColors.hexToLinear(0xd6e4f5)
-    val groundColorLinear = KitColors.hexToLinear(0x76839c)
+    val skyColorLinear = Colors.hexToLinear(0xd6e4f5)
+    val groundColorLinear = Colors.hexToLinear(0x76839c)
     val hemiIntensity = 0.92f
 
-    val sunColorLinear = KitColors.hexToLinear(0xfff1de)
+    val sunColorLinear = Colors.hexToLinear(0xfff1de)
     val sunIntensity = 2.35f
 
-    val fogColorLinear = KitColors.hexToLinear(0xe6d2b3)
+    val fogColorLinear = Colors.hexToLinear(0xe6d2b3)
     val fogDensity = 0.0065f
     val exposure = 1.04f
 
@@ -50,7 +50,7 @@ class KitRenderContext : Disposable {
     var noiseStrength = 0.10f
     var edgeStrength = 1.0f
 
-    val activePointLights = ArrayList<KitPointLight>(4)
+    val activePointLights = ArrayList<PointLight>(4)
 
     /** Nodes with a cull radius farther than [cullDistance] from [cullCenter] are skipped. */
     val cullCenter = Vector3()
@@ -84,12 +84,12 @@ class KitRenderContext : Disposable {
     private val snapped = Vector3()
 
     val depthShader: ShaderProgram = shader(ShadowMapper.MODEL_DEPTH_VERTEX, ShadowMapper.DEPTH_FRAGMENT)
-    val stoneShader: ShaderProgram = shader(KitShaders.STONE_VERTEX, KitShaders.STONE_FRAGMENT)
-    val standardShader: ShaderProgram = shader(KitShaders.STANDARD_VERTEX, KitShaders.STANDARD_FRAGMENT)
-    val groundShader: ShaderProgram = shader(KitShaders.GROUND_VERTEX, KitShaders.GROUND_FRAGMENT)
-    val basicShader: ShaderProgram = shader(KitShaders.BASIC_VERTEX, KitShaders.BASIC_FRAGMENT)
-    val wireShader: ShaderProgram = shader(KitShaders.WIRE_VERTEX, KitShaders.WIRE_FRAGMENT)
-    val sandTexture: Texture = KitShaders.createSandTexture()
+    val stoneShader: ShaderProgram = shader(Shaders.STONE_VERTEX, Shaders.STONE_FRAGMENT)
+    val standardShader: ShaderProgram = shader(Shaders.STANDARD_VERTEX, Shaders.STANDARD_FRAGMENT)
+    val groundShader: ShaderProgram = shader(Shaders.GROUND_VERTEX, Shaders.GROUND_FRAGMENT)
+    val basicShader: ShaderProgram = shader(Shaders.BASIC_VERTEX, Shaders.BASIC_FRAGMENT)
+    val wireShader: ShaderProgram = shader(Shaders.WIRE_VERTEX, Shaders.WIRE_FRAGMENT)
+    val sandTexture: Texture = Shaders.createSandTexture()
 
     private val tmpPosArr = FloatArray(MAX_POINT_LIGHTS * 3)
     private val tmpColArr = FloatArray(MAX_POINT_LIGHTS * 3)
@@ -260,7 +260,7 @@ class KitRenderContext : Disposable {
 }
 
 /** sRGB <-> linear conversion and HSL lightness shift. */
-object KitColors {
+object Colors {
     const val BASE_STONE_HEX = 0xdcc7a4
     const val DARK_STONE_HEX = 0x9a8973
     const val GOLD_HEX = 0xd4a346
@@ -320,7 +320,7 @@ object KitColors {
     }
 }
 
-object KitShaders {
+object Shaders {
     /**
      * Procedural sand texture.
      */

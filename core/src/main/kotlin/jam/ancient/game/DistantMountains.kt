@@ -1,4 +1,4 @@
-package jam.ancient.kit
+package jam.ancient.game
 
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.GL20

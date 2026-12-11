@@ -1,4 +1,4 @@
-package jam.ancient.kit
+package jam.ancient.game
 
 import com.badlogic.gdx.graphics.Mesh
 import com.badlogic.gdx.graphics.VertexAttribute
@@ -55,7 +55,7 @@ class CarvedGeometry(
 }
 
 /**
- * Half-space polyhedron carving and the flat-shaded primitives used by the kit.
+ * Half-space polyhedron carving and the flat-shaded primitives used by the temple pieces.
  */
 object PolyhedronBuilder {
     const val MAX_SHADER_PLANES = 28

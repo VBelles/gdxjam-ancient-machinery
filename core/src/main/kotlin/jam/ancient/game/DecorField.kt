@@ -1,15 +1,15 @@
-package jam.ancient.kit
+package jam.ancient.game
 
 import com.badlogic.gdx.math.Vector3
 import jam.ancient.world.Terrain
 import kotlin.math.floor
 
 /**
- * Endless, sparse scenery: each world cell deterministically owns at most one kit prop, and a small
+ * Endless, sparse scenery: each world cell deterministically owns at most one prop, and a small
  * fixed pool of pre-built structures is recycled onto the cells around the player.
  */
 class DecorField(
-    private val kit: ArchitecturalKit,
+    private val structures: Structures,
     private val reserved: (Float, Float) -> Boolean,
     private val kinds: List<Kind> = LARGE,
     private val cell: Float = 38f,
@@ -19,9 +19,9 @@ class DecorField(
 ) {
     class Kind(val key: String, val pool: Int, val weight: Float)
 
-    private class Slot(val node: KitNode, val kind: Int)
+    private class Slot(val node: SceneNode, val kind: Int)
 
-    val root = KitNode()
+    val root = SceneNode()
 
     private val totalWeight = kinds.sumOf { it.weight.toDouble() }.toFloat()
     private val free = kinds.map { ArrayList<Slot>() }
@@ -32,7 +32,7 @@ class DecorField(
     init {
         kinds.forEachIndexed { i, k ->
             repeat(k.pool) {
-                val node = kit.buildStructure(k.key) ?: error(k.key)
+                val node = structures.buildStructure(k.key) ?: error(k.key)
                 node.visible = false
                 node.cullRadius = 10f
                 root.add(node)

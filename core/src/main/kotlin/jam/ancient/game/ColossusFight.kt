@@ -1,4 +1,4 @@
-package jam.ancient.kit
+package jam.ancient.game
 
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Vector3
@@ -14,12 +14,12 @@ import kotlin.math.sin
 
 class ColossusFight(
     private val colossus: Colossus,
-    private val controller: KitPlayerController,
+    private val controller: PlayerController,
     private val rogue: RogueCharacter,
     private val fx: FightFx,
-    private val pad: KitNode,
-    private val harpoon: KitNode,
-    private val world: KitCollisionWorld,
+    private val pad: SceneNode,
+    private val harpoon: SceneNode,
+    private val world: CollisionWorld,
     rigs: List<SentinelRig>,
     private val colossusStart: Vector3,
     private val playerStart: Vector3,
@@ -469,7 +469,7 @@ class ColossusFight(
             val dx = p.x - sole.x
             val dz = p.z - sole.z
             val d = hypot(dx, dz)
-            val minD = FOOT_R + KitUnits.PLAYER_RADIUS
+            val minD = FOOT_R + Units.PLAYER_RADIUS
             if (d < minD) {
                 if (d < 1e-3f) {
                     p.z += minD
@@ -832,7 +832,7 @@ class ColossusFight(
                 }
                 SwarmState.ACTIVE -> {
                     e.mayAttack = attackGap <= 0f && !swarmBusy() && !crushComing()
-                    val hit = e.update(dt, clock, world, p, KitUnits.PLAYER_RADIUS, controller.isVulnerable, hitDir)
+                    val hit = e.update(dt, clock, world, p, Units.PLAYER_RADIUS, controller.isVulnerable, hitDir)
                     if (e.justStartedCharge) attackGap = ATTACK_GAP
                     if (hit && phase != Phase.DEFEAT) hurtPlayer(tmpA.set(p).sub(hitDir), 12f, 4.5f)
                     sentinelFx(i, dt)
@@ -867,7 +867,7 @@ class ColossusFight(
             val dx = p.x - a.x
             val dz = p.z - a.z
             val d = hypot(dx, dz)
-            val minD = KitUnits.PLAYER_RADIUS + PracticeEnemy.RADIUS
+            val minD = Units.PLAYER_RADIUS + PracticeEnemy.RADIUS
             if (d < minD && d > 1e-4f) {
                 p.x = a.x + dx / d * minD
                 p.z = a.z + dz / d * minD

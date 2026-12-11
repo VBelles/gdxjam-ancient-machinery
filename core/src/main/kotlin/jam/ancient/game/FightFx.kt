@@ -1,4 +1,4 @@
-package jam.ancient.kit
+package jam.ancient.game
 
 import com.badlogic.gdx.graphics.Mesh
 import com.badlogic.gdx.math.MathUtils
@@ -17,7 +17,7 @@ class FightFx : Disposable {
         var dustTimer = 0f
     }
 
-    private class Shard(val node: KitStandardNode, val mat: Int) {
+    private class Shard(val node: StandardNode, val mat: Int) {
         val vel = Vector3()
         val spin = Vector3()
         var age = 0f
@@ -26,7 +26,7 @@ class FightFx : Disposable {
         var alive = false
     }
 
-    val root = KitNode()
+    val root = SceneNode()
     private val meshes = ArrayList<Mesh>()
 
     private fun <T : Mesh> own(m: T): T {
@@ -42,27 +42,27 @@ class FightFx : Disposable {
     private val beamMesh = own(PolyhedronBuilder.createCylinderMesh(1f, 1f, 1f, 10))
     private val shardMesh = own(PolyhedronBuilder.createBoxMesh(1f, 1f, 1f))
 
-    private fun glow(hex: Int, intensity: Float, opacity: Float = 1f, doubleSided: Boolean = false): KitStandardMat {
-        val c = KitColors.hexToLinear(hex)
-        return KitStandardMat(Vector3(c), Vector3(c), intensity, 0.3f, 0f, opacity, doubleSided)
+    private fun glow(hex: Int, intensity: Float, opacity: Float = 1f, doubleSided: Boolean = false): StandardMaterial {
+        val c = Colors.hexToLinear(hex)
+        return StandardMaterial(Vector3(c), Vector3(c), intensity, 0.3f, 0f, opacity, doubleSided)
     }
 
-    private fun flat(hex: Int, opacity: Float): KitBasicMat = KitBasicMat(KitColors.hexToLinear(hex), opacity, true)
+    private fun flat(hex: Int, opacity: Float): BasicMaterial = BasicMaterial(Colors.hexToLinear(hex), opacity, true)
 
-    private fun setColor(mat: KitStandardMat, hex: Int) {
-        val c = KitColors.hexToLinear(hex)
+    private fun setColor(mat: StandardMaterial, hex: Int) {
+        val c = Colors.hexToLinear(hex)
         mat.colorLinear.set(c)
         mat.emissiveLinear.set(c)
     }
 
-    private fun setColor(mat: KitBasicMat, hex: Int) {
-        mat.colorLinear.set(KitColors.hexToLinear(hex))
+    private fun setColor(mat: BasicMaterial, hex: Int) {
+        mat.colorLinear.set(Colors.hexToLinear(hex))
     }
 
     /** Soft billboards for every spark, wisp and dust puff; rendered by the app after the opaque scene. */
     val particles = SoftParticles()
 
-    private val orbLight = KitLightNode(KitColors.hexToLinear(ORB_ENEMY), 3.2f, 16f)
+    private val orbLight = LightNode(Colors.hexToLinear(ORB_ENEMY), 3.2f, 16f)
     private var orbShown = false
     private val orbPrev = Vector3()
     private var sparkTimer = 0f
@@ -72,56 +72,56 @@ class FightFx : Disposable {
     val focus = Vector3()
 
     private val shieldMat = glow(0x6fe6ff, 1.1f, 0.0f, doubleSided = true)
-    private val shield = KitStandardNode(sphereFine, shieldMat)
+    private val shield = StandardNode(sphereFine, shieldMat)
     private var shieldFlash = 0f
 
     private val runeMats = Array(2) { glow(0xffd24a, 0.6f) }
-    private val runeNodes = Array(2) { KitStandardNode(octa, runeMats[it]) }
+    private val runeNodes = Array(2) { StandardNode(octa, runeMats[it]) }
     private val runeHaloMats = Array(2) { glow(0xffd24a, 1.6f, 0.0f) }
-    private val runeHalos = Array(2) { KitStandardNode(sphereFine, runeHaloMats[it]) }
+    private val runeHalos = Array(2) { StandardNode(sphereFine, runeHaloMats[it]) }
 
     private val telegraphMats = Array(2) { flat(0xff3a14, 0f) }
     private val telegraphs = Array(2) {
-        KitBasicNode(ringMesh, telegraphMats[it]).apply { rotX = -(PI * 0.5).toFloat() }
+        BasicNode(ringMesh, telegraphMats[it]).apply { rotX = -(PI * 0.5).toFloat() }
     }
 
     private val chainMat = glow(0xffb830, 2.6f)
-    private val chainBeads = Array(CHAIN_BEADS) { KitStandardNode(sphere, chainMat) }
+    private val chainBeads = Array(CHAIN_BEADS) { StandardNode(sphere, chainMat) }
     private val chainTipMat = glow(0xfff0b0, 3.4f)
-    private val chainTip = KitStandardNode(sphere, chainTipMat)
+    private val chainTip = StandardNode(sphere, chainTipMat)
 
     private val beamMat = flat(0xffd24a, 0f)
-    private val beam = KitBasicNode(beamMesh, beamMat)
+    private val beam = BasicNode(beamMesh, beamMat)
 
     val waves = Array(MAX_WAVES) { Wave() }
 
-    private class Lane(val frame: KitBasicNode, val fill: KitBasicNode, val tip: KitBasicNode, val frameMat: KitBasicMat, val fillMat: KitBasicMat, val tipMat: KitBasicMat)
+    private class Lane(val frame: BasicNode, val fill: BasicNode, val tip: BasicNode, val frameMat: BasicMaterial, val fillMat: BasicMaterial, val tipMat: BasicMaterial)
 
     private val lanes = Array(MAX_LANES) {
         val frameMat = flat(0xff4a1a, 0f)
         val fillMat = flat(0xffc070, 0f)
         val tipMat = flat(0xff6a2a, 0f)
         Lane(
-            KitBasicNode(shardMesh, frameMat),
-            KitBasicNode(shardMesh, fillMat),
-            KitBasicNode(ringMesh, tipMat).apply { rotX = -(PI * 0.5).toFloat() },
+            BasicNode(shardMesh, frameMat),
+            BasicNode(shardMesh, fillMat),
+            BasicNode(ringMesh, tipMat).apply { rotX = -(PI * 0.5).toFloat() },
             frameMat, fillMat, tipMat,
         )
     }
 
     private val shardMats = arrayOf(
-        KitStandardMat(KitColors.hexToLinear(0x8a7964), roughness = 0.85f, metalness = 0.05f),
-        KitStandardMat(KitColors.hexToLinear(0x4a4038), roughness = 0.85f, metalness = 0.05f),
-        KitStandardMat(KitColors.hexToLinear(KitColors.GOLD_HEX), roughness = 0.4f, metalness = 0.5f),
-        KitStandardMat(KitColors.hexToLinear(0x9e2124), roughness = 0.85f, metalness = 0.03f, doubleSided = true),
+        StandardMaterial(Colors.hexToLinear(0x8a7964), roughness = 0.85f, metalness = 0.05f),
+        StandardMaterial(Colors.hexToLinear(0x4a4038), roughness = 0.85f, metalness = 0.05f),
+        StandardMaterial(Colors.hexToLinear(Colors.GOLD_HEX), roughness = 0.4f, metalness = 0.5f),
+        StandardMaterial(Colors.hexToLinear(0x9e2124), roughness = 0.85f, metalness = 0.03f, doubleSided = true),
         glow(0xff5a22, 2.0f),
         glow(0x7cf4ff, 2.2f),
-        KitStandardMat(KitColors.hexToLinear(0xe6f6ff), roughness = 0.25f, metalness = 0.7f),
+        StandardMaterial(Colors.hexToLinear(0xe6f6ff), roughness = 0.25f, metalness = 0.7f),
     )
-    private val shards = Array(MAX_SHARDS) { Shard(KitStandardNode(shardMesh, shardMats[it % shardMats.size]), it % shardMats.size) }
+    private val shards = Array(MAX_SHARDS) { Shard(StandardNode(shardMesh, shardMats[it % shardMats.size]), it % shardMats.size) }
 
     init {
-        val all = ArrayList<KitNode>()
+        val all = ArrayList<SceneNode>()
         for (sh in shards) all.add(sh.node)
         all.add(orbLight)
         for (l in lanes) { all.add(l.frame); all.add(l.fill); all.add(l.tip) }
@@ -178,7 +178,7 @@ class FightFx : Disposable {
     fun showOrb(pos: Vector3, radius: Float, friendly: Boolean, dt: Float) {
         val hex = if (friendly) ORB_FRIENDLY else ORB_ENEMY
         val hot = if (friendly) 0xd8fbff else 0xffd9a0
-        orbLight.colorLinear.set(KitColors.hexToLinear(hex))
+        orbLight.colorLinear.set(Colors.hexToLinear(hex))
         orbLight.visible = true
         orbLight.position.set(pos)
         orbLight.intensity = 3.2f + 0.6f * sin(clock * 23f)

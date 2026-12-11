@@ -1,4 +1,4 @@
-package jam.ancient.kit
+package jam.ancient.game
 
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Vector3
@@ -17,15 +17,15 @@ interface LockTarget {
 }
 
 /**
- * Third-person controller for the Rogue: capsule physics against the kit's solid pieces,
- * a contained jump (see [KitUnits]), Zelda-style lock-on (movement relative to the target,
+ * Third-person controller for the Rogue: capsule physics against the solid temple pieces,
+ * a contained jump (see [Units]), Zelda-style lock-on (movement relative to the target,
  * strafing orbits it) and evasive hops (back / side) while locked.
  */
-class KitPlayerController(
+class PlayerController(
     private val rogue: RogueCharacter,
-    private val world: KitCollisionWorld,
+    private val world: CollisionWorld,
 ) {
-    val body = KitBody(KitUnits.PLAYER_RADIUS, KitUnits.PLAYER_HEIGHT)
+    val body = Body(Units.PLAYER_RADIUS, Units.PLAYER_HEIGHT)
     val motion = RogueCharacter.Motion()
 
     var target: LockTarget? = null
@@ -112,7 +112,7 @@ class KitPlayerController(
         flightFrom.set(body.pos)
         flightTo.set(to)
         flightDur = duration
-        flightVy0 = ((to.y - body.pos.y) + 0.5f * KitUnits.GRAVITY * duration * duration) / duration
+        flightVy0 = ((to.y - body.pos.y) + 0.5f * Units.GRAVITY * duration * duration) / duration
         flightT = 0f
         pinned = false
         body.grounded = false
@@ -152,10 +152,10 @@ class KitPlayerController(
             val tt = u * flightDur
             body.pos.set(
                 MathUtils.lerp(flightFrom.x, flightTo.x, u),
-                flightFrom.y + flightVy0 * tt - 0.5f * KitUnits.GRAVITY * tt * tt,
+                flightFrom.y + flightVy0 * tt - 0.5f * Units.GRAVITY * tt * tt,
                 MathUtils.lerp(flightFrom.z, flightTo.z, u),
             )
-            body.vy = flightVy0 - KitUnits.GRAVITY * tt
+            body.vy = flightVy0 - Units.GRAVITY * tt
             body.grounded = false
             body.groundY = 0f
             hVel.set((flightTo.x - flightFrom.x) / flightDur, 0f, (flightTo.z - flightFrom.z) / flightDur)
@@ -255,7 +255,7 @@ class KitPlayerController(
             if (tgt != null && (sideOrBack || !keyW)) {
                 startDodge(tgt, keyA, keyD, keyS)
             } else {
-                body.jump(KitUnits.JUMP_V0)
+                body.jump(Units.JUMP_V0)
                 jumpBuffer = 0f
             }
         }
@@ -346,9 +346,9 @@ class KitPlayerController(
         m.moving = body.grounded && hSpeed > 0.5f && !isDodging
         m.airborne = !body.grounded && !isDodging
         m.vy = body.vy
-        m.jumpV0 = KitUnits.JUMP_V0
+        m.jumpV0 = Units.JUMP_V0
         m.airT = if (isDodging) MathUtils.clamp(dodgeTime / (DODGE_DURATION - 0.06f), 0f, 1f)
-        else MathUtils.clamp(0.5f * (1f - body.vy / KitUnits.JUMP_V0), 0f, 1f)
+        else MathUtils.clamp(0.5f * (1f - body.vy / Units.JUMP_V0), 0f, 1f)
         m.lockedOn = locked
         m.dodging = isDodging
         m.groundY = body.groundY
@@ -377,7 +377,7 @@ class KitPlayerController(
         motion.dodgeLocal.set(-dodgeDir.dot(right), 0f, dodgeDir.dot(fwd))
 
         rogue.cancelAttack()
-        body.jump(sqrt(2f * KitUnits.GRAVITY * DODGE_HOP))
+        body.jump(sqrt(2f * Units.GRAVITY * DODGE_HOP))
         dodgeTime = 0f
         jumpBuffer = 0f
         invulnTime = DODGE_IFRAMES
@@ -402,7 +402,7 @@ class KitPlayerController(
         val dx = body.pos.x - enemy.pos.x
         val dz = body.pos.z - enemy.pos.z
         val d = hypot(dx, dz)
-        val minD = KitUnits.PLAYER_RADIUS + PracticeEnemy.RADIUS
+        val minD = Units.PLAYER_RADIUS + PracticeEnemy.RADIUS
         if (d < minD) {
             if (d < 1e-4f) {
                 body.pos.x += minD

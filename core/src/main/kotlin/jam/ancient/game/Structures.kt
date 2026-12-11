@@ -1,4 +1,4 @@
-package jam.ancient.kit
+package jam.ancient.game
 
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.GL20
@@ -21,7 +21,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /** Material descriptor for non-carved Standard/Glow PBR meshes. */
-class KitStandardMat(
+class StandardMaterial(
     val colorLinear: Vector3,
     val emissiveLinear: Vector3 = Vector3(0f, 0f, 0f),
     var emissiveIntensity: Float = 0f,
@@ -32,7 +32,7 @@ class KitStandardMat(
 )
 
 /** Material descriptor for unlit Basic meshes (laser core + halo + trail). */
-class KitBasicMat(
+class BasicMaterial(
     val colorLinear: Vector3,
     var opacity: Float = 1.0f,
     var doubleSided: Boolean = false,
@@ -40,7 +40,7 @@ class KitBasicMat(
 )
 
 /** Lightweight hierarchical transform node. */
-open class KitNode {
+open class SceneNode {
     val position = Vector3()
     var rotX = 0f
     var rotY = 0f
@@ -59,7 +59,7 @@ open class KitNode {
     /** When > 0 the subtree is skipped once its origin is farther than the context cull distance + this radius. */
     var cullRadius = 0f
 
-    /** Stone pieces of this node take part in [KitCollisionWorld] while true. */
+    /** Stone pieces of this node take part in [CollisionWorld] while true. */
     var collidable = true
 
     fun setCollidableSubtree(value: Boolean) {
@@ -67,11 +67,11 @@ open class KitNode {
         for (i in 0 until children.size) children[i].setCollidableSubtree(value)
     }
 
-    val children = ArrayList<KitNode>()
+    val children = ArrayList<SceneNode>()
     val localMatrix = Matrix4()
     val worldMatrix = Matrix4()
 
-    fun add(child: KitNode): KitNode {
+    fun add(child: SceneNode): SceneNode {
         children.add(child)
         return child
     }
@@ -141,13 +141,13 @@ open class KitNode {
 }
 
 /** Carved stone mesh node rendered with the procedural SDF stone shader. */
-class KitStoneNode(
+class StoneNode(
     val geo: CarvedGeometry,
     val baseColorLinear: Vector3,
     val roughness: Float = 0.87f,
     val metalness: Float = 0.02f,
     val castShadow: Boolean = true,
-) : KitNode() {
+) : SceneNode() {
     val planeData: FloatArray = FloatArray(PolyhedronBuilder.MAX_SHADER_PLANES * 4).apply {
         val count = min(geo.planes.size, PolyhedronBuilder.MAX_SHADER_PLANES)
         for (i in 0 until PolyhedronBuilder.MAX_SHADER_PLANES) {
@@ -169,59 +169,59 @@ class KitStoneNode(
 }
 
 /** Standard / emissive PBR mesh node (runes, crystals, ticks, glowing keystones). */
-class KitStandardNode(
+class StandardNode(
     val mesh: Mesh,
-    val mat: KitStandardMat,
+    val mat: StandardMaterial,
     val castShadow: Boolean = false,
     val localBounds: BoundingBox = BoundingBox(Vector3(-0.3f, -0.3f, -0.3f), Vector3(0.3f, 0.3f, 0.3f)),
-) : KitNode()
+) : SceneNode()
 
 /** Unlit basic mesh node (laser core, halo cylinders, and sword trail). */
-class KitBasicNode(
+class BasicNode(
     val mesh: Mesh,
-    val mat: KitBasicMat,
+    val mat: BasicMaterial,
     var drawIndexCount: Int = -1,
-) : KitNode()
+) : SceneNode()
 
-/** Point light attached to a KitNode transform. */
-class KitLightNode(
+/** Point light attached to a SceneNode transform. */
+class LightNode(
     val colorLinear: Vector3,
     var intensity: Float,
     val distance: Float,
-) : KitNode()
+) : SceneNode()
 
 class AnimatedPlatform(
-    val movingGrp: KitNode,
+    val movingGrp: SceneNode,
     val baseY: Float,
     var liftHeight: Float,
     var curLift: Float = 0f,
-    val slabGlowMat: KitStandardMat,
-    val socketGlowMat: KitStandardMat,
-    val liftLight: KitLightNode,
+    val slabGlowMat: StandardMaterial,
+    val socketGlowMat: StandardMaterial,
+    val liftLight: LightNode,
 )
 
 class AnimatedCrate(
-    val runeMat: KitStandardMat,
-    val glowLight: KitLightNode,
+    val runeMat: StandardMaterial,
+    val glowLight: LightNode,
 )
 
 class AnimatedPlate(
-    val slabGrp: KitNode,
-    val demoCrate: KitNode,
-    val demoCrateRuneMat: KitStandardMat,
+    val slabGrp: SceneNode,
+    val demoCrate: SceneNode,
+    val demoCrateRuneMat: StandardMaterial,
     var curProgress: Float = 0f,
-    val plateGlowMat: KitStandardMat,
-    val plateLight: KitLightNode,
+    val plateGlowMat: StandardMaterial,
+    val plateLight: LightNode,
 )
 
 class AnimatedLaser(
-    val turretGrp: KitNode,
-    val crystal: KitNode?,
-    val outBeams: List<KitNode>,
-    val inBeam: KitNode?,
-    val laserGlowMat: KitStandardMat,
-    val laserLight: KitLightNode,
-    val runeMat: KitStandardMat? = null,
+    val turretGrp: SceneNode,
+    val crystal: SceneNode?,
+    val outBeams: List<SceneNode>,
+    val inBeam: SceneNode?,
+    val laserGlowMat: StandardMaterial,
+    val laserLight: LightNode,
+    val runeMat: StandardMaterial? = null,
     val rotSpeed: Float = 9.0f,
     val crystalSpeed: Float = 1.4f,
     var stepIndex: Int = 0,
@@ -229,24 +229,24 @@ class AnimatedLaser(
 )
 
 class LeverHandleAnim(
-    val handleGrp: KitNode,
+    val handleGrp: SceneNode,
     var curRotY: Float = 0f,
     var targetRotY: Float = 0f,
 )
 
 class AnimatedGearPuzzle(
-    val ringGroups: List<KitNode>,
+    val ringGroups: List<SceneNode>,
     val ringSteps: IntArray = intArrayOf(0, 0, 0),
     val curAngles: FloatArray = floatArrayOf(0f, 0f, 0f),
     val targetAngles: FloatArray = floatArrayOf(0f, 0f, 0f),
-    val indicatorMats: List<KitStandardMat>,
-    val indicatorNodes: List<KitNode>,
+    val indicatorMats: List<StandardMaterial>,
+    val indicatorNodes: List<SceneNode>,
     val leverHandles: List<LeverHandleAnim>,
-    val solvedLight: KitLightNode,
+    val solvedLight: LightNode,
 )
 
 /** Builds, animates and draws the low-poly temple pieces and mechanisms. */
-class ArchitecturalKit : Disposable {
+class Structures : Disposable {
     private val ownedCarvedGeos = ArrayList<CarvedGeometry>()
     private val ownedMeshes = ArrayList<Mesh>()
 
@@ -254,29 +254,29 @@ class ArchitecturalKit : Disposable {
     val animatedCrates = ArrayList<AnimatedCrate>()
     val animatedPlates = ArrayList<AnimatedPlate>()
     val animatedLasers = ArrayList<AnimatedLaser>()
-    internal var lastObeliskBeam: KitNode? = null
-    internal var lastSunBeams: List<KitNode> = emptyList()
-    internal var lastCradleBeams: List<KitNode> = emptyList()
-    internal var lastCradleCore: KitNode? = null
+    internal var lastObeliskBeam: SceneNode? = null
+    internal var lastSunBeams: List<SceneNode> = emptyList()
+    internal var lastCradleBeams: List<SceneNode> = emptyList()
+    internal var lastCradleCore: SceneNode? = null
     val animatedGearPuzzles = ArrayList<AnimatedGearPuzzle>()
     private val animUpdaters = ArrayList<(dt: Float, t: Float, pulse: Float, mechActive: Boolean) -> Unit>()
 
     /** Sword node of the most recently built sword altar. */
-    var altarSword: KitNode? = null
+    var altarSword: SceneNode? = null
         private set
 
     /** Stone pieces gathered by the last [prepareDrawLists] (used to build collision boxes). */
-    val stoneNodes: List<KitStoneNode> get() = stoneDrawList
+    val stoneNodes: List<StoneNode> get() = stoneDrawList
 
     // Reusable scratch collections for rendering & picking
-    private val stoneDrawList = ArrayList<KitStoneNode>(64)
-    private val opaqueStdList = ArrayList<KitStandardNode>(64)
-    private val transStdList = ArrayList<KitStandardNode>(16)
-    private val opaqueBasicList = ArrayList<KitBasicNode>(8)
-    private val transBasicList = ArrayList<KitBasicNode>(8)
+    private val stoneDrawList = ArrayList<StoneNode>(64)
+    private val opaqueStdList = ArrayList<StandardNode>(64)
+    private val transStdList = ArrayList<StandardNode>(16)
+    private val opaqueBasicList = ArrayList<BasicNode>(8)
+    private val transBasicList = ArrayList<BasicNode>(8)
     private val tmpVec = Vector3()
 
-    fun buildStructure(key: String): KitNode? = when (key) {
+    fun buildStructure(key: String): SceneNode? = when (key) {
         "sun_magnifier" -> buildSunMagnifier()
         "splitter" -> buildLaserSplitter()
         "seal_obelisk" -> buildSealObelisk()
@@ -312,20 +312,20 @@ class ArchitecturalKit : Disposable {
     }
 
     private fun addStonePiece(
-        parent: KitNode,
+        parent: SceneNode,
         geo: CarvedGeometry,
         pos: Vector3 = Vector3(),
         rotX: Float = 0f,
         rotY: Float = 0f,
         rotZ: Float = 0f,
-        tintHex: Int = KitColors.BASE_STONE_HEX,
+        tintHex: Int = Colors.BASE_STONE_HEX,
         toneShift: Float = 0f,
         roughness: Float = 0.87f,
         explode: Vector3 = Vector3(),
-    ): KitStoneNode {
-        val node = KitStoneNode(
+    ): StoneNode {
+        val node = StoneNode(
             geo = geo,
-            baseColorLinear = KitColors.hexToLinear(tintHex, toneShift),
+            baseColorLinear = Colors.hexToLinear(tintHex, toneShift),
             roughness = roughness,
             metalness = 0.02f,
             castShadow = true,
@@ -340,9 +340,9 @@ class ArchitecturalKit : Disposable {
         return node
     }
 
-    private fun createGlowMat(hexColor: Int, intensity: Float = 1.6f, opacity: Float = 1.0f): KitStandardMat {
-        val c = KitColors.hexToLinear(hexColor)
-        return KitStandardMat(
+    private fun createGlowMat(hexColor: Int, intensity: Float = 1.6f, opacity: Float = 1.0f): StandardMaterial {
+        val c = Colors.hexToLinear(hexColor)
+        return StandardMaterial(
             colorLinear = Vector3(c),
             emissiveLinear = Vector3(c),
             emissiveIntensity = intensity,
@@ -357,18 +357,18 @@ class ArchitecturalKit : Disposable {
         colorHex: Int = 0xff4518,
         coreHex: Int = 0xfff0d4,
         radius: Float = 0.032f,
-    ): KitNode {
-        val grp = KitNode()
+    ): SceneNode {
+        val grp = SceneNode()
         val coreMesh = track(PolyhedronBuilder.createCylinderMesh(radius, radius, length, 8))
         grp.add(
-            KitBasicNode(coreMesh, KitBasicMat(KitColors.hexToLinear(coreHex), 1.0f)).apply {
+            BasicNode(coreMesh, BasicMaterial(Colors.hexToLinear(coreHex), 1.0f)).apply {
                 rotX = (PI * 0.5).toFloat()
                 position.set(0f, 0f, length * 0.5f)
             },
         )
         val haloMesh = track(PolyhedronBuilder.createCylinderMesh(radius * 2.5f, radius * 2.5f, length, 8))
         grp.add(
-            KitBasicNode(haloMesh, KitBasicMat(KitColors.hexToLinear(colorHex), 0.42f)).apply {
+            BasicNode(haloMesh, BasicMaterial(Colors.hexToLinear(colorHex), 0.42f)).apply {
                 rotX = (PI * 0.5).toFloat()
                 position.set(0f, 0f, length * 0.5f)
             },
@@ -376,8 +376,8 @@ class ArchitecturalKit : Disposable {
         return grp
     }
 
-    private fun buildSunMagnifier(): KitNode {
-        val group = KitNode()
+    private fun buildSunMagnifier(): SceneNode {
+        val group = SceneNode()
 
         val baseGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.72f, d = 1.72f, h = 0.34f, taperX = -0.06f, bevelV = 0.08f, bevelTop = 0.05f, bevelBot = 0.02f))
         addStonePiece(group, baseGeo, pos = Vector3(0f, 0.17f, 0f), toneShift = -0.04f, explode = Vector3(0f, -0.2f, 0f))
@@ -386,14 +386,14 @@ class ArchitecturalKit : Disposable {
         addStonePiece(group, pedGeo, pos = Vector3(0f, 0.75f, 0f), toneShift = -0.01f, explode = Vector3(0f, 0.05f, 0f))
 
         val goldCollarGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.32f, d = 1.32f, h = 0.14f, bevelV = 0.04f, bevelTop = 0.025f, bevelBot = 0.025f))
-        addStonePiece(group, goldCollarGeo, pos = Vector3(0f, 1.23f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.28f, 0f))
+        addStonePiece(group, goldCollarGeo, pos = Vector3(0f, 1.23f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.28f, 0f))
 
         val armGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.28f, d = 0.44f, h = 1.12f, taperX = -0.06f, bevelV = 0.035f, bevelTop = 0.03f, bevelBot = 0.02f))
         for (sx in floatArrayOf(-0.78f, 0.78f)) {
             addStonePiece(group, armGeo, pos = Vector3(sx, 1.72f, -0.08f), toneShift = 0.015f, explode = Vector3(sx * 0.45f, 0.45f, 0f))
         }
 
-        val ringGrp = KitNode().apply {
+        val ringGrp = SceneNode().apply {
             position.set(0f, 2.25f, -0.08f)
             rotX = -0.28f
         }
@@ -408,32 +408,32 @@ class ArchitecturalKit : Disposable {
                 ringGrp, ringSegGeo,
                 pos = Vector3(cos(ang) * 0.69f, sin(ang) * 0.69f, 0f),
                 rotZ = ang - (PI * 0.5).toFloat(),
-                tintHex = KitColors.GOLD_HEX,
+                tintHex = Colors.GOLD_HEX,
                 roughness = 0.5f,
                 explode = Vector3(cos(ang) * 0.35f, sin(ang) * 0.35f + 0.45f, 0f),
             )
         }
 
         val solarMat = createGlowMat(0xffb830, 2.1f)
-        val lensMat = KitStandardMat(
-            colorLinear = KitColors.hexToLinear(0xffd26a),
-            emissiveLinear = KitColors.hexToLinear(0xff9a1f),
+        val lensMat = StandardMaterial(
+            colorLinear = Colors.hexToLinear(0xffd26a),
+            emissiveLinear = Colors.hexToLinear(0xff9a1f),
             emissiveIntensity = 1.4f,
             roughness = 0.15f,
             metalness = 0.1f,
             opacity = 0.86f,
         )
         val lensMesh = track(PolyhedronBuilder.createCylinderMesh(0.54f, 0.54f, 0.14f, 8))
-        ringGrp.add(KitStandardNode(lensMesh, lensMat).apply { rotX = (PI * 0.5).toFloat() })
+        ringGrp.add(StandardNode(lensMesh, lensMat).apply { rotX = (PI * 0.5).toFloat() })
 
         val sunCoreMesh = track(PolyhedronBuilder.createOctahedronMesh(0.20f))
-        val sunCore = KitStandardNode(sunCoreMesh, solarMat)
+        val sunCore = StandardNode(sunCoreMesh, solarMat)
         ringGrp.add(sunCore)
 
         val nozzleGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.44f, d = 0.52f, h = 0.34f, taperX = -0.08f, bevelV = 0.035f, bevelTop = 0.025f, bevelBot = 0.02f))
-        addStonePiece(group, nozzleGeo, pos = Vector3(0f, 1.50f, 0.62f), tintHex = KitColors.GOLD_HEX, roughness = 0.52f, explode = Vector3(0f, 0.35f, 0.45f))
+        addStonePiece(group, nozzleGeo, pos = Vector3(0f, 1.50f, 0.62f), tintHex = Colors.GOLD_HEX, roughness = 0.52f, explode = Vector3(0f, 0.35f, 0.45f))
         val emitGemMesh = track(PolyhedronBuilder.createBoxMesh(0.24f, 0.16f, 0.08f))
-        group.add(KitStandardNode(emitGemMesh, solarMat).apply { position.set(0f, 1.50f, 0.88f) })
+        group.add(StandardNode(emitGemMesh, solarMat).apply { position.set(0f, 1.50f, 0.88f) })
 
         val focusBeam = createLaserBeam(0.88f, 0xffaa22, 0xfff6d6, 0.026f).apply {
             position.set(0f, 2.25f, -0.08f)
@@ -447,7 +447,7 @@ class ArchitecturalKit : Disposable {
         group.add(outBeam)
         lastSunBeams = listOf(outBeam)
 
-        val sunPt = KitLightNode(KitColors.hexToLinear(0xffaa2b), 2.6f, 8.0f).apply {
+        val sunPt = LightNode(Colors.hexToLinear(0xffaa2b), 2.6f, 8.0f).apply {
             position.set(0f, 2.15f, 0.5f)
         }
         group.add(sunPt)
@@ -463,8 +463,8 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    private fun buildLaserSplitter(): KitNode {
-        val group = KitNode()
+    private fun buildLaserSplitter(): SceneNode {
+        val group = SceneNode()
 
         val pedGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.52f, d = 1.52f, h = 0.56f, taperX = -0.04f, bevelV = 0.075f, bevelTop = 0.05f, bevelBot = 0.025f))
         addStonePiece(group, pedGeo, pos = Vector3(0f, 0.28f, 0f), toneShift = -0.02f, explode = Vector3(0f, -0.18f, 0f))
@@ -473,18 +473,18 @@ class ArchitecturalKit : Disposable {
         val hBarMesh = track(PolyhedronBuilder.createBoxMesh(0.56f, 0.05f, 0.02f))
         val diaMesh = track(PolyhedronBuilder.createBoxMesh(0.13f, 0.13f, 0.025f))
         for (i in 0 until 4) {
-            val face = KitNode().apply { rotY = i * (PI * 0.5).toFloat() }
-            face.add(KitStandardNode(hBarMesh, runeMat).apply { position.set(0f, 0.28f, 0.762f) })
-            face.add(KitStandardNode(diaMesh, runeMat).apply { rotZ = (PI * 0.25).toFloat(); position.set(-0.14f, 0.28f, 0.765f) })
-            face.add(KitStandardNode(diaMesh, runeMat).apply { rotZ = (PI * 0.25).toFloat(); position.set(0.14f, 0.28f, 0.765f) })
+            val face = SceneNode().apply { rotY = i * (PI * 0.5).toFloat() }
+            face.add(StandardNode(hBarMesh, runeMat).apply { position.set(0f, 0.28f, 0.762f) })
+            face.add(StandardNode(diaMesh, runeMat).apply { rotZ = (PI * 0.25).toFloat(); position.set(-0.14f, 0.28f, 0.765f) })
+            face.add(StandardNode(diaMesh, runeMat).apply { rotZ = (PI * 0.25).toFloat(); position.set(0.14f, 0.28f, 0.765f) })
             group.add(face)
         }
 
-        val turretGrp = KitNode().apply { position.set(0f, 0.56f, 0f) }
+        val turretGrp = SceneNode().apply { position.set(0f, 0.56f, 0f) }
         group.add(turretGrp)
 
         val collarGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.62f, h = 0.16f, bevelTop = 0.025f, bevelBot = 0.02f))
-        addStonePiece(turretGrp, collarGeo, pos = Vector3(0f, 0.08f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.18f, 0f))
+        addStonePiece(turretGrp, collarGeo, pos = Vector3(0f, 0.08f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.18f, 0f))
 
         val strutGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.15f, d = 0.15f, h = 0.48f, bevelV = 0.025f, bevelTop = 0.015f, bevelBot = 0.015f))
         for (i in 0 until 4) {
@@ -493,47 +493,47 @@ class ArchitecturalKit : Disposable {
                 turretGrp, strutGeo,
                 pos = Vector3(cos(ang) * 0.41f, 0.40f, sin(ang) * 0.41f),
                 rotY = ang,
-                tintHex = KitColors.DARK_STONE_HEX,
+                tintHex = Colors.DARK_STONE_HEX,
                 explode = Vector3(cos(ang) * 0.28f, 0.42f, sin(ang) * 0.28f),
             )
         }
 
         val laserGlowMat = createGlowMat(0xff5226, 2.2f)
         val crystalMesh = track(PolyhedronBuilder.createOctahedronMesh(0.28f))
-        val crystalMat = KitStandardMat(
-            colorLinear = KitColors.hexToLinear(0xff9a5c),
-            emissiveLinear = KitColors.hexToLinear(0xff3d14),
+        val crystalMat = StandardMaterial(
+            colorLinear = Colors.hexToLinear(0xff9a5c),
+            emissiveLinear = Colors.hexToLinear(0xff3d14),
             emissiveIntensity = 1.5f,
             roughness = 0.15f,
             metalness = 0.15f,
             opacity = 0.88f,
         )
-        val crystal = KitStandardNode(crystalMesh, crystalMat).apply {
+        val crystal = StandardNode(crystalMesh, crystalMat).apply {
             position.set(0f, 0.40f, 0f)
             scale.set(1.0f, 1.25f, 1.0f)
         }
         turretGrp.add(crystal)
 
         val crown1Geo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.60f, h = 0.12f, bevelTop = 0.02f, bevelBot = 0.02f))
-        addStonePiece(turretGrp, crown1Geo, pos = Vector3(0f, 0.70f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.72f, 0f))
+        addStonePiece(turretGrp, crown1Geo, pos = Vector3(0f, 0.70f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.72f, 0f))
         val domeGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.48f, h = 0.20f, taper = -0.25f, bevelTop = 0.035f, bevelBot = 0.02f))
         addStonePiece(turretGrp, domeGeo, pos = Vector3(0f, 0.86f, 0f), toneShift = 0.02f, explode = Vector3(0f, 0.96f, 0f))
 
         val lBar1Mesh = track(PolyhedronBuilder.createBoxMesh(0.08f, 0.035f, 0.30f))
         val lBar2Mesh = track(PolyhedronBuilder.createBoxMesh(0.30f, 0.035f, 0.08f))
-        turretGrp.add(KitStandardNode(lBar1Mesh, laserGlowMat).apply { position.set(0f, 0.975f, 0.11f) })
-        turretGrp.add(KitStandardNode(lBar2Mesh, laserGlowMat).apply { position.set(0.11f, 0.975f, 0f) })
+        turretGrp.add(StandardNode(lBar1Mesh, laserGlowMat).apply { position.set(0f, 0.975f, 0.11f) })
+        turretGrp.add(StandardNode(lBar2Mesh, laserGlowMat).apply { position.set(0.11f, 0.975f, 0f) })
 
         val jTopGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.34f, d = 0.46f, h = 0.11f, bevelV = 0.025f, bevelTop = 0.02f, bevelBot = 0.015f))
         val jBotGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.34f, d = 0.46f, h = 0.11f, bevelV = 0.025f, bevelTop = 0.015f, bevelBot = 0.02f))
         val lensMesh = track(PolyhedronBuilder.createBoxMesh(0.24f, 0.10f, 0.08f))
-        val outBeams = ArrayList<KitNode>(2)
+        val outBeams = ArrayList<SceneNode>(2)
         for (ry in floatArrayOf(0f, (PI * 0.5).toFloat())) {
-            val nozzle = KitNode().apply { rotY = ry }
+            val nozzle = SceneNode().apply { rotY = ry }
             turretGrp.add(nozzle)
-            addStonePiece(nozzle, jTopGeo, pos = Vector3(0f, 0.49f, 0.52f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.55f, 0.35f))
-            addStonePiece(nozzle, jBotGeo, pos = Vector3(0f, 0.31f, 0.52f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.32f, 0.35f))
-            nozzle.add(KitStandardNode(lensMesh, laserGlowMat).apply { position.set(0f, 0.40f, 0.72f) })
+            addStonePiece(nozzle, jTopGeo, pos = Vector3(0f, 0.49f, 0.52f), tintHex = Colors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.55f, 0.35f))
+            addStonePiece(nozzle, jBotGeo, pos = Vector3(0f, 0.31f, 0.52f), tintHex = Colors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.32f, 0.35f))
+            nozzle.add(StandardNode(lensMesh, laserGlowMat).apply { position.set(0f, 0.40f, 0.72f) })
             val beam = createLaserBeam(3.5f, 0xff4518, 0xfff0d4, 0.03f).apply { position.set(0f, 0.40f, 0.74f) }
             nozzle.add(beam)
             outBeams.add(beam)
@@ -546,7 +546,7 @@ class ArchitecturalKit : Disposable {
         group.add(inBeam)
 
         turretGrp.markSubtree(laserTurret = true)
-        val ptLight = KitLightNode(KitColors.hexToLinear(0xff4a1c), 2.3f, 6.5f).apply {
+        val ptLight = LightNode(Colors.hexToLinear(0xff4a1c), 2.3f, 6.5f).apply {
             position.set(0.3f, 1.0f, 0.3f)
         }
         turretGrp.add(ptLight)
@@ -567,14 +567,14 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    private fun buildSealObelisk(): KitNode {
-        val group = KitNode()
+    private fun buildSealObelisk(): SceneNode {
+        val group = SceneNode()
 
         val baseGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 1.12f, h = 0.32f, taper = -0.08f, bevelTop = 0.04f, bevelBot = 0.02f))
         addStonePiece(group, baseGeo, pos = Vector3(0f, 0.16f, 0f), toneShift = -0.04f, explode = Vector3(0f, -0.2f, 0f))
 
         val coreGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.74f, d = 0.74f, h = 2.35f, taperX = -0.14f, bevelV = 0.05f, bevelTop = 0.03f, bevelBot = 0.02f))
-        addStonePiece(group, coreGeo, pos = Vector3(0f, 1.48f, 0f), tintHex = KitColors.DARK_STONE_HEX, explode = Vector3(0f, 0.15f, 0f))
+        addStonePiece(group, coreGeo, pos = Vector3(0f, 1.48f, 0f), tintHex = Colors.DARK_STONE_HEX, explode = Vector3(0f, 0.15f, 0f))
 
         val sealMat = createGlowMat(0x36efff, 1.9f)
         val ribGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.34f, d = 0.34f, h = 2.18f, taperX = -0.12f, bevelV = 0.04f, bevelTop = 0.035f, bevelBot = 0.02f))
@@ -590,7 +590,7 @@ class ArchitecturalKit : Disposable {
             )
             val slitAng = i * (PI * 0.5).toFloat()
             group.add(
-                KitStandardNode(slitMesh, sealMat).apply {
+                StandardNode(slitMesh, sealMat).apply {
                     position.set(sin(slitAng) * 0.36f, 1.45f, cos(slitAng) * 0.36f)
                     rotY = slitAng
                 },
@@ -598,7 +598,7 @@ class ArchitecturalKit : Disposable {
         }
 
         val collarGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.58f, h = 0.18f, bevelTop = 0.03f, bevelBot = 0.025f))
-        addStonePiece(group, collarGeo, pos = Vector3(0f, 2.72f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.58f, 0f))
+        addStonePiece(group, collarGeo, pos = Vector3(0f, 2.72f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.58f, 0f))
 
         val prongGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.14f, d = 0.18f, h = 0.56f, taperX = -0.2f, bevelV = 0.02f, bevelTop = 0.02f, bevelBot = 0.015f))
         for (i in 0 until 4) {
@@ -608,14 +608,14 @@ class ArchitecturalKit : Disposable {
                 pos = Vector3(cos(ang) * 0.36f, 3.05f, sin(ang) * 0.36f),
                 rotY = -ang,
                 rotZ = 0.18f,
-                tintHex = KitColors.GOLD_HEX,
+                tintHex = Colors.GOLD_HEX,
                 roughness = 0.52f,
                 explode = Vector3(cos(ang) * 0.35f, 0.85f, sin(ang) * 0.35f),
             )
         }
 
         val crystalMesh = track(PolyhedronBuilder.createOctahedronMesh(0.32f))
-        val crystal = KitStandardNode(crystalMesh, sealMat).apply {
+        val crystal = StandardNode(crystalMesh, sealMat).apply {
             position.set(0f, 3.16f, 0f)
             scale.set(0.85f, 1.4f, 0.85f)
         }
@@ -624,7 +624,7 @@ class ArchitecturalKit : Disposable {
         val stubGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.44f, d = 0.85f, h = 0.12f, bevelV = 0.02f, bevelTop = 0.02f, bevelBot = 0.01f))
         addStonePiece(group, stubGeo, pos = Vector3(0f, 0.06f, 1.32f), toneShift = -0.02f, explode = Vector3(0f, 0f, 0.45f))
         val stubLineMesh = track(PolyhedronBuilder.createBoxMesh(0.11f, 0.03f, 0.84f))
-        group.add(KitStandardNode(stubLineMesh, sealMat).apply { position.set(0f, 0.125f, 1.32f) })
+        group.add(StandardNode(stubLineMesh, sealMat).apply { position.set(0f, 0.125f, 1.32f) })
 
         val inBeam = createLaserBeam(3.2f, 0xff5a22, 0xfff0d4, 0.03f).apply {
             rotY = (PI * 0.5).toFloat()
@@ -633,7 +633,7 @@ class ArchitecturalKit : Disposable {
         group.add(inBeam)
         lastObeliskBeam = inBeam
 
-        val obLight = KitLightNode(KitColors.hexToLinear(0x36efff), 2.4f, 8.0f).apply {
+        val obLight = LightNode(Colors.hexToLinear(0x36efff), 2.4f, 8.0f).apply {
             position.set(0f, 3.16f, 0.5f)
         }
         group.add(obLight)
@@ -648,8 +648,8 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    private fun buildShutterGate(): KitNode {
-        val group = KitNode()
+    private fun buildShutterGate(): SceneNode {
+        val group = SceneNode()
 
         val baseGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.92f, d = 1.04f, h = 0.34f, taperX = -0.04f, bevelV = 0.05f, bevelTop = 0.04f, bevelBot = 0.02f))
         val jambGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.72f, d = 0.84f, h = 2.52f, taperX = -0.02f, bevelV = 0.055f, bevelTop = 0.035f, bevelBot = 0.02f))
@@ -658,20 +658,20 @@ class ArchitecturalKit : Disposable {
             val s = kotlin.math.sign(px)
             addStonePiece(group, baseGeo, pos = Vector3(px, 0.17f, 0f), toneShift = -0.04f, explode = Vector3(s * 0.4f, -0.1f, 0f))
             addStonePiece(group, jambGeo, pos = Vector3(px, 1.60f, 0f), toneShift = -0.01f, explode = Vector3(s * 0.4f, 0.15f, 0f))
-            addStonePiece(group, capGeo, pos = Vector3(px, 2.97f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.58f, explode = Vector3(s * 0.4f, 0.4f, 0f))
+            addStonePiece(group, capGeo, pos = Vector3(px, 2.97f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.58f, explode = Vector3(s * 0.4f, 0.4f, 0f))
         }
 
         val lintelGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 3.92f, d = 0.96f, h = 0.46f, taperX = 0.03f, bevelV = 0.06f, bevelTop = 0.05f, bevelBot = 0.035f))
         addStonePiece(group, lintelGeo, pos = Vector3(0f, 3.31f, 0f), toneShift = 0.02f, explode = Vector3(0f, 0.85f, 0f))
 
         val sillGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 2.38f, d = 0.72f, h = 0.14f, bevelV = 0.03f, bevelTop = 0.025f, bevelBot = 0.01f))
-        addStonePiece(group, sillGeo, pos = Vector3(0f, 0.07f, 0f), tintHex = KitColors.DARK_STONE_HEX, explode = Vector3(0f, -0.18f, 0f))
+        addStonePiece(group, sillGeo, pos = Vector3(0f, 0.07f, 0f), tintHex = Colors.DARK_STONE_HEX, explode = Vector3(0f, -0.18f, 0f))
 
         val gateGlowMat = createGlowMat(0x36efff, 1.7f)
         val sillLightMesh = track(PolyhedronBuilder.createBoxMesh(2.15f, 0.03f, 0.34f))
-        group.add(KitStandardNode(sillLightMesh, gateGlowMat).apply { position.set(0f, 0.145f, 0f) })
+        group.add(StandardNode(sillLightMesh, gateGlowMat).apply { position.set(0f, 0.145f, 0f) })
 
-        val doorGrp = KitNode()
+        val doorGrp = SceneNode()
         group.add(doorGrp)
 
         val slabGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 2.32f, d = 0.32f, h = 2.74f, bevelV = 0.045f, bevelTop = 0.04f, bevelBot = 0.02f))
@@ -679,12 +679,12 @@ class ArchitecturalKit : Disposable {
 
         val bandGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 2.36f, d = 0.36f, h = 0.12f, bevelV = 0.02f, bevelTop = 0.015f, bevelBot = 0.015f))
         for (hy in floatArrayOf(0.85f, 2.15f)) {
-            addStonePiece(doorGrp, bandGeo, pos = Vector3(0f, hy, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.58f)
+            addStonePiece(doorGrp, bandGeo, pos = Vector3(0f, hy, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.58f)
         }
         val diaMesh = track(PolyhedronBuilder.createBoxMesh(0.42f, 0.42f, 0.03f))
         for (fz in floatArrayOf(-0.17f, 0.17f)) {
             doorGrp.add(
-                KitStandardNode(diaMesh, gateGlowMat).apply {
+                StandardNode(diaMesh, gateGlowMat).apply {
                     rotZ = (PI * 0.25).toFloat()
                     position.set(0f, 1.50f, fz)
                 },
@@ -703,14 +703,14 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    private fun buildLaunchPad(): KitNode {
-        val group = KitNode()
+    private fun buildLaunchPad(): SceneNode {
+        val group = SceneNode()
 
         val outerGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 1.48f, h = 0.22f, taper = -0.18f, bevelTop = 0.04f, bevelBot = 0.015f))
         addStonePiece(group, outerGeo, pos = Vector3(0f, 0.11f, 0f), toneShift = -0.03f, explode = Vector3(0f, -0.15f, 0f))
 
         val rimGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 1.04f, h = 0.12f, bevelTop = 0.025f, bevelBot = 0.015f))
-        addStonePiece(group, rimGeo, pos = Vector3(0f, 0.22f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.18f, 0f))
+        addStonePiece(group, rimGeo, pos = Vector3(0f, 0.22f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.18f, 0f))
 
         val finGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.24f, d = 0.44f, h = 0.22f, taperX = -0.2f, bevelV = 0.03f, bevelTop = 0.03f, bevelBot = 0.02f))
         for (i in 0 until 4) {
@@ -727,19 +727,19 @@ class ArchitecturalKit : Disposable {
         val padGlowMat = createGlowMat(0x36efff, 2.0f)
         val coreWellMesh = track(PolyhedronBuilder.createCylinderMesh(0.76f, 0.64f, 0.05f, 8))
         group.add(
-            KitStandardNode(coreWellMesh, padGlowMat).apply {
+            StandardNode(coreWellMesh, padGlowMat).apply {
                 position.set(0f, 0.26f, 0f)
                 rotY = (PI / 8.0).toFloat()
             },
         )
 
-        data class LaunchRing(val node: KitBasicNode, val mat: KitBasicMat, val offset: Float)
+        data class LaunchRing(val node: BasicNode, val mat: BasicMaterial, val offset: Float)
         val rings = ArrayList<LaunchRing>(3)
         val ringMesh = track(PolyhedronBuilder.createRingMesh(0.46f, 0.62f, 8))
-        val ringColor = KitColors.hexToLinear(0x5ef4ff)
+        val ringColor = Colors.hexToLinear(0x5ef4ff)
         for (i in 0 until 3) {
-            val rMat = KitBasicMat(Vector3(ringColor), 0.65f)
-            val rNode = KitBasicNode(ringMesh, rMat).apply {
+            val rMat = BasicMaterial(Vector3(ringColor), 0.65f)
+            val rNode = BasicNode(ringMesh, rMat).apply {
                 rotX = -(PI * 0.5).toFloat()
                 position.y = 0.35f + i * 0.65f
             }
@@ -747,7 +747,7 @@ class ArchitecturalKit : Disposable {
             rings.add(LaunchRing(rNode, rMat, i / 3f))
         }
 
-        val padLight = KitLightNode(KitColors.hexToLinear(0x36efff), 2.2f, 6.5f).apply {
+        val padLight = LightNode(Colors.hexToLinear(0x36efff), 2.2f, 6.5f).apply {
             position.set(0f, 0.8f, 0f)
         }
         group.add(padLight)
@@ -767,8 +767,8 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    private fun buildSwordAltar(): KitNode {
-        val group = KitNode()
+    private fun buildSwordAltar(): SceneNode {
+        val group = SceneNode()
 
         val tier1Geo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 2.35f, h = 0.28f, taper = -0.05f, bevelTop = 0.045f, bevelBot = 0.02f))
         addStonePiece(group, tier1Geo, pos = Vector3(0f, 0.14f, 0f), toneShift = -0.04f, explode = Vector3(0f, -0.2f, 0f))
@@ -780,10 +780,10 @@ class ArchitecturalKit : Disposable {
         addStonePiece(group, plinthGeo, pos = Vector3(0f, 0.82f, 0f), toneShift = 0.02f, explode = Vector3(0f, 0.32f, 0f))
 
         val goldRingGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.92f, h = 0.10f, bevelTop = 0.02f, bevelBot = 0.02f))
-        addStonePiece(group, goldRingGeo, pos = Vector3(0f, 0.62f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.52f, explode = Vector3(0f, 0.22f, 0f))
+        addStonePiece(group, goldRingGeo, pos = Vector3(0f, 0.62f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.52f, explode = Vector3(0f, 0.22f, 0f))
 
         val sealColors = intArrayOf(0x36efff, 0xffcf33, 0xff584a, 0x6cff9e)
-        val sealMats = ArrayList<KitStandardMat>(4)
+        val sealMats = ArrayList<StandardMaterial>(4)
         val pGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.42f, d = 0.42f, h = 0.36f, taperX = -0.08f, bevelV = 0.04f, bevelTop = 0.03f, bevelBot = 0.02f))
         val gemMesh = track(PolyhedronBuilder.createOctahedronMesh(0.14f))
         for (i in 0 until 4) {
@@ -794,15 +794,15 @@ class ArchitecturalKit : Disposable {
                 group, pGeo,
                 pos = Vector3(px, 0.54f, pz),
                 rotY = -ang,
-                tintHex = KitColors.DARK_STONE_HEX,
+                tintHex = Colors.DARK_STONE_HEX,
                 explode = Vector3(cos(ang) * 0.55f, 0.25f, sin(ang) * 0.55f),
             )
             val sMat = createGlowMat(sealColors[i], 1.9f)
             sealMats.add(sMat)
-            group.add(KitStandardNode(gemMesh, sMat).apply { position.set(px, 0.84f, pz) })
+            group.add(StandardNode(gemMesh, sMat).apply { position.set(px, 0.84f, pz) })
         }
 
-        val swordGrp = KitNode().apply {
+        val swordGrp = SceneNode().apply {
             position.set(0f, 1.06f, 0f)
             basePos = Vector3(0f, 1.06f, 0f)
             explodeVec = Vector3(0f, 1.1f, 0f)
@@ -814,7 +814,7 @@ class ArchitecturalKit : Disposable {
         val bladeMat = relic.bladeMat
         val swordGlowMat = relic.glowMat
 
-        val altarLight = KitLightNode(KitColors.hexToLinear(0x66e8ff), 2.4f, 8.5f).apply {
+        val altarLight = LightNode(Colors.hexToLinear(0x66e8ff), 2.4f, 8.5f).apply {
             position.set(0f, 2.2f, 0.6f)
         }
         group.add(altarLight)
@@ -828,8 +828,8 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    private fun buildCoreCradle(): KitNode {
-        val group = KitNode()
+    private fun buildCoreCradle(): SceneNode {
+        val group = SceneNode()
 
         val b1Geo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 1.56f, h = 0.34f, taper = -0.06f, bevelTop = 0.045f, bevelBot = 0.02f))
         addStonePiece(group, b1Geo, pos = Vector3(0f, 0.17f, 0f), toneShift = -0.04f, explode = Vector3(0f, -0.2f, 0f))
@@ -839,15 +839,15 @@ class ArchitecturalKit : Disposable {
         val lowerArmGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.44f, d = 0.52f, h = 1.55f, taperX = -0.1f, bevelV = 0.045f, bevelTop = 0.03f, bevelBot = 0.02f))
         val upperTipGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.34f, d = 0.42f, h = 1.24f, taperX = -0.25f, bevelV = 0.04f, bevelTop = 0.035f, bevelBot = 0.02f))
         for (i in 0 until 3) {
-            val armGrp = KitNode().apply { rotY = i * (PI * 2.0 / 3.0).toFloat() }
+            val armGrp = SceneNode().apply { rotY = i * (PI * 2.0 / 3.0).toFloat() }
             group.add(armGrp)
             addStonePiece(armGrp, lowerArmGeo, pos = Vector3(0f, 1.32f, 0.86f), rotX = -0.14f, toneShift = 0.01f, explode = Vector3(0f, 0.25f, 0.55f))
-            addStonePiece(armGrp, upperTipGeo, pos = Vector3(0f, 2.52f, 0.68f), rotX = 0.22f, tintHex = KitColors.GOLD_HEX, roughness = 0.52f, explode = Vector3(0f, 0.65f, 0.65f))
+            addStonePiece(armGrp, upperTipGeo, pos = Vector3(0f, 2.52f, 0.68f), rotX = 0.22f, tintHex = Colors.GOLD_HEX, roughness = 0.52f, explode = Vector3(0f, 0.65f, 0.65f))
         }
 
         val coreMat = createGlowMat(0x52f2ff, 2.3f)
         val coreMesh = track(PolyhedronBuilder.createOctahedronMesh(0.46f))
-        val core = KitStandardNode(coreMesh, coreMat).apply {
+        val core = StandardNode(coreMesh, coreMat).apply {
             position.set(0f, 2.32f, 0f)
             scale.set(0.85f, 1.35f, 0.85f)
         }
@@ -855,11 +855,11 @@ class ArchitecturalKit : Disposable {
         lastCradleCore = core
 
         val orbitMesh = track(PolyhedronBuilder.createTorusMesh(0.72f, 0.045f, 6, 12))
-        val orbitMat = KitStandardMat(KitColors.hexToLinear(KitColors.GOLD_HEX), roughness = 0.45f, metalness = 0.4f)
-        val orbitRing = KitStandardNode(orbitMesh, orbitMat).apply { position.set(0f, 2.32f, 0f) }
+        val orbitMat = StandardMaterial(Colors.hexToLinear(Colors.GOLD_HEX), roughness = 0.45f, metalness = 0.4f)
+        val orbitRing = StandardNode(orbitMesh, orbitMat).apply { position.set(0f, 2.32f, 0f) }
         group.add(orbitRing)
 
-        val beams = ArrayList<KitNode>(3)
+        val beams = ArrayList<SceneNode>(3)
         lastCradleBeams = beams
         for (i in 0 until 3) {
             val ang = i * (PI * 2.0 / 3.0).toFloat() + (PI / 3.0).toFloat()
@@ -876,7 +876,7 @@ class ArchitecturalKit : Disposable {
         }
         group.add(skyBeacon)
 
-        val cradleLight = KitLightNode(KitColors.hexToLinear(0x36efff), 2.8f, 10.0f).apply {
+        val cradleLight = LightNode(Colors.hexToLinear(0x36efff), 2.8f, 10.0f).apply {
             position.set(0f, 2.4f, 0.4f)
         }
         group.add(cradleLight)
@@ -894,29 +894,29 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    private fun buildSolarHarpoon(): KitNode {
-        val group = KitNode()
+    private fun buildSolarHarpoon(): SceneNode {
+        val group = SceneNode()
 
         val baseGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 1.56f, h = 0.34f, taper = -0.05f, bevelTop = 0.045f, bevelBot = 0.02f))
         addStonePiece(group, baseGeo, pos = Vector3(0f, 0.17f, 0f), toneShift = -0.04f, explode = Vector3(0f, -0.2f, 0f))
 
         val ringGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 1.24f, h = 0.18f, bevelTop = 0.03f, bevelBot = 0.02f))
-        addStonePiece(group, ringGeo, pos = Vector3(0f, 0.43f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.05f, 0f))
+        addStonePiece(group, ringGeo, pos = Vector3(0f, 0.43f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.05f, 0f))
 
-        val turretGrp = KitNode().apply { position.set(0f, 0.52f, 0f) }
+        val turretGrp = SceneNode().apply { position.set(0f, 0.52f, 0f) }
         group.add(turretGrp)
 
         val mountGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.72f, d = 0.96f, h = 0.72f, taperX = -0.08f, bevelV = 0.05f, bevelTop = 0.035f, bevelBot = 0.02f))
         addStonePiece(turretGrp, mountGeo, pos = Vector3(0f, 0.36f, -0.1f), toneShift = -0.01f, explode = Vector3(0f, 0.18f, 0f))
 
-        val carriage = KitNode().apply {
+        val carriage = SceneNode().apply {
             position.set(0f, 0.86f, 0.05f)
             rotX = -0.18f
         }
         turretGrp.add(carriage)
 
         val railGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.48f, d = 2.25f, h = 0.24f, bevelV = 0.035f, bevelTop = 0.025f, bevelBot = 0.02f))
-        addStonePiece(carriage, railGeo, pos = Vector3(0f, 0f, 0.2f), tintHex = KitColors.DARK_STONE_HEX, explode = Vector3(0f, 0.35f, 0.25f))
+        addStonePiece(carriage, railGeo, pos = Vector3(0f, 0f, 0.2f), tintHex = Colors.DARK_STONE_HEX, explode = Vector3(0f, 0.35f, 0.25f))
 
         val solarMat = createGlowMat(0xffb830, 2.2f)
         val pNock = Vector3(0f, 0.22f, -0.72f)
@@ -930,20 +930,20 @@ class ArchitecturalKit : Disposable {
                 carriage, limbGeo,
                 pos = limbPos,
                 rotY = limbRotY,
-                tintHex = KitColors.GOLD_HEX,
+                tintHex = Colors.GOLD_HEX,
                 roughness = 0.5f,
                 explode = Vector3(side * 0.55f, 0.4f, 0.35f),
             )
 
             val tipLocal = Vector3(side * 0.65f, 0.10f, 0f).rotateRad(Vector3.Y, limbRotY)
             val pTip = Vector3(limbPos).add(tipLocal)
-            carriage.add(KitStandardNode(pinMesh, solarMat).apply { position.set(pTip) })
+            carriage.add(StandardNode(pinMesh, solarMat).apply { position.set(pTip) })
 
             val dir = Vector3(pNock).sub(pTip)
             val cordLen = dir.len()
             val cordMesh = track(PolyhedronBuilder.createCylinderMesh(0.025f, 0.025f, cordLen, 6))
             carriage.add(
-                KitStandardNode(cordMesh, solarMat).apply {
+                StandardNode(cordMesh, solarMat).apply {
                     position.set(pTip).mulAdd(dir, 0.5f)
                     setFromUnitVectors(Vector3.Y, dir.nor())
                 },
@@ -951,9 +951,9 @@ class ArchitecturalKit : Disposable {
         }
 
         val nockMesh = track(PolyhedronBuilder.createOctahedronMesh(0.08f))
-        carriage.add(KitStandardNode(nockMesh, solarMat).apply { position.set(pNock) })
+        carriage.add(StandardNode(nockMesh, solarMat).apply { position.set(pNock) })
 
-        val spearGrp = KitNode().apply {
+        val spearGrp = SceneNode().apply {
             position.set(0f, 0.22f, 0f)
             basePos = Vector3(0f, 0.22f, 0f)
             explodeVec = Vector3(0f, 0.45f, 0.75f)
@@ -961,9 +961,9 @@ class ArchitecturalKit : Disposable {
         carriage.add(spearGrp)
 
         val shaftMesh = track(PolyhedronBuilder.createCylinderMesh(0.055f, 0.045f, 2.20f, 6))
-        val shaftMat = KitStandardMat(KitColors.hexToLinear(0x5c4838), roughness = 0.75f, metalness = 0.0f)
+        val shaftMat = StandardMaterial(Colors.hexToLinear(0x5c4838), roughness = 0.75f, metalness = 0.0f)
         spearGrp.add(
-            KitStandardNode(shaftMesh, shaftMat, castShadow = true).apply {
+            StandardNode(shaftMesh, shaftMat, castShadow = true).apply {
                 rotX = (PI * 0.5).toFloat()
                 position.set(0f, 0f, 0.38f)
             },
@@ -971,7 +971,7 @@ class ArchitecturalKit : Disposable {
 
         val spearTipMesh = track(PolyhedronBuilder.createConeMesh(0.16f, 0.56f, 4))
         spearGrp.add(
-            KitStandardNode(spearTipMesh, solarMat).apply {
+            StandardNode(spearTipMesh, solarMat).apply {
                 rotX = (PI * 0.5).toFloat()
                 rotY = (PI * 0.25).toFloat()
                 position.set(0f, 0f, 1.66f)
@@ -981,7 +981,7 @@ class ArchitecturalKit : Disposable {
         val barbMesh = track(PolyhedronBuilder.createBoxMesh(0.28f, 0.05f, 0.14f))
         for (s in floatArrayOf(-1f, 1f)) {
             spearGrp.add(
-                KitStandardNode(barbMesh, solarMat).apply {
+                StandardNode(barbMesh, solarMat).apply {
                     position.set(s * 0.14f, 0f, 1.42f)
                     rotY = s * -0.45f
                 },
@@ -995,7 +995,7 @@ class ArchitecturalKit : Disposable {
 
         turretGrp.markSubtree(laserTurret = true)
 
-        val harpoonLight = KitLightNode(KitColors.hexToLinear(0xffaa2b), 2.4f, 7.5f).apply {
+        val harpoonLight = LightNode(Colors.hexToLinear(0xffaa2b), 2.4f, 7.5f).apply {
             position.set(0f, 0.55f, 1.4f)
         }
         carriage.add(harpoonLight)
@@ -1031,8 +1031,8 @@ class ArchitecturalKit : Disposable {
         return track(PolyhedronBuilder.createPolyhedronFromPlanes(planes))
     }
 
-    private fun buildRockCluster(): KitNode {
-        val group = KitNode()
+    private fun buildRockCluster(): SceneNode {
+        val group = SceneNode()
         val specs = arrayOf(
             floatArrayOf(0f, 0f, 0.95f, 0.7f, 0.82f, 1.3f),
             floatArrayOf(1.25f, 0.5f, 0.55f, 0.42f, 0.5f, 4.1f),
@@ -1041,42 +1041,42 @@ class ArchitecturalKit : Disposable {
         )
         for ((i, sp) in specs.withIndex()) {
             val geo = makeBoulder(sp[2], sp[3], sp[4], sp[5])
-            addStonePiece(group, geo, pos = Vector3(sp[0], sp[3] * 0.42f, sp[1]), tintHex = KitColors.ROCK_HEX, toneShift = (i - 1) * 0.025f, rotY = sp[5])
+            addStonePiece(group, geo, pos = Vector3(sp[0], sp[3] * 0.42f, sp[1]), tintHex = Colors.ROCK_HEX, toneShift = (i - 1) * 0.025f, rotY = sp[5])
         }
         return group
     }
 
-    private fun buildCactusSet(): KitNode {
-        val group = KitNode()
-        val cactusMat = KitStandardMat(KitColors.hexToLinear(KitColors.CACTUS_HEX), roughness = 0.86f, metalness = 0.0f)
+    private fun buildCactusSet(): SceneNode {
+        val group = SceneNode()
+        val cactusMat = StandardMaterial(Colors.hexToLinear(Colors.CACTUS_HEX), roughness = 0.86f, metalness = 0.0f)
         val trunkMesh = track(PolyhedronBuilder.createFlutedCylinderMesh(0.24f, 0.21f, 2.04f, 8))
         val capMesh = track(PolyhedronBuilder.createFlutedCapMesh(0.24f, 8))
         val arm1Mesh = track(PolyhedronBuilder.createFlutedArmMesh(1f, 0.42f, 0.62f, 0.175f, 8))
         val arm2Mesh = track(PolyhedronBuilder.createFlutedArmMesh(-1f, 0.34f, 0.50f, 0.175f, 8))
-        val saguaro = KitNode()
-        saguaro.add(KitStandardNode(trunkMesh, cactusMat, castShadow = true).apply { position.y = 1.02f })
-        saguaro.add(KitStandardNode(capMesh, cactusMat, castShadow = true).apply { position.y = 2.04f })
-        saguaro.add(KitStandardNode(arm1Mesh, cactusMat, castShadow = true).apply { position.set(0f, 1.05f, 0f) })
-        saguaro.add(KitStandardNode(arm2Mesh, cactusMat, castShadow = true).apply { position.set(0f, 1.32f, 0f) })
+        val saguaro = SceneNode()
+        saguaro.add(StandardNode(trunkMesh, cactusMat, castShadow = true).apply { position.y = 1.02f })
+        saguaro.add(StandardNode(capMesh, cactusMat, castShadow = true).apply { position.y = 2.04f })
+        saguaro.add(StandardNode(arm1Mesh, cactusMat, castShadow = true).apply { position.set(0f, 1.05f, 0f) })
+        saguaro.add(StandardNode(arm2Mesh, cactusMat, castShadow = true).apply { position.set(0f, 1.32f, 0f) })
         group.add(saguaro)
         val bMesh = track(PolyhedronBuilder.createBarrelCactusMesh(0.3f, 9))
-        group.add(KitStandardNode(bMesh, cactusMat, castShadow = true).apply { position.set(1.1f, 0.2f, 0.5f) })
+        group.add(StandardNode(bMesh, cactusMat, castShadow = true).apply { position.set(1.1f, 0.2f, 0.5f) })
         val bMesh2 = track(PolyhedronBuilder.createBarrelCactusMesh(0.2f, 9))
-        group.add(KitStandardNode(bMesh2, cactusMat, castShadow = true).apply { position.set(-0.9f, 0.13f, 0.8f) })
+        group.add(StandardNode(bMesh2, cactusMat, castShadow = true).apply { position.set(-0.9f, 0.13f, 0.8f) })
         return group
     }
 
-    private fun buildDesertProps(): KitNode {
-        val group = KitNode()
+    private fun buildDesertProps(): SceneNode {
+        val group = SceneNode()
 
-        addStonePiece(group, makeBoulder(1.18f, 0.88f, 0.96f, 1.2f), pos = Vector3(-1.85f, 0.36f, -0.35f), tintHex = KitColors.ROCK_HEX, toneShift = -0.02f, explode = Vector3(-0.5f, 0.15f, 0f))
-        addStonePiece(group, makeBoulder(0.68f, 0.52f, 0.62f, 3.7f), pos = Vector3(-1.05f, 0.20f, 0.55f), tintHex = KitColors.ROCK_HEX, toneShift = 0.03f, explode = Vector3(-0.3f, 0.1f, 0.3f))
-        addStonePiece(group, makeBoulder(0.45f, 0.34f, 0.42f, 6.4f), pos = Vector3(-2.45f, 0.14f, 0.62f), tintHex = KitColors.ROCK_HEX, toneShift = -0.05f, explode = Vector3(-0.7f, 0.05f, 0.3f))
+        addStonePiece(group, makeBoulder(1.18f, 0.88f, 0.96f, 1.2f), pos = Vector3(-1.85f, 0.36f, -0.35f), tintHex = Colors.ROCK_HEX, toneShift = -0.02f, explode = Vector3(-0.5f, 0.15f, 0f))
+        addStonePiece(group, makeBoulder(0.68f, 0.52f, 0.62f, 3.7f), pos = Vector3(-1.05f, 0.20f, 0.55f), tintHex = Colors.ROCK_HEX, toneShift = 0.03f, explode = Vector3(-0.3f, 0.1f, 0.3f))
+        addStonePiece(group, makeBoulder(0.45f, 0.34f, 0.42f, 6.4f), pos = Vector3(-2.45f, 0.14f, 0.62f), tintHex = Colors.ROCK_HEX, toneShift = -0.05f, explode = Vector3(-0.7f, 0.05f, 0.3f))
 
-        val cactusMat = KitStandardMat(KitColors.hexToLinear(KitColors.CACTUS_HEX), roughness = 0.86f, metalness = 0.0f)
-        val flowerMat = KitStandardMat(KitColors.hexToLinear(0xe84a8a), roughness = 0.55f, metalness = 0.0f)
+        val cactusMat = StandardMaterial(Colors.hexToLinear(Colors.CACTUS_HEX), roughness = 0.86f, metalness = 0.0f)
+        val flowerMat = StandardMaterial(Colors.hexToLinear(0xe84a8a), roughness = 0.55f, metalness = 0.0f)
 
-        val saguaro = KitNode().apply {
+        val saguaro = SceneNode().apply {
             position.set(0.35f, 0f, -0.15f)
             basePos = Vector3(position)
             explodeVec = Vector3(0.1f, 0.25f, 0f)
@@ -1084,14 +1084,14 @@ class ArchitecturalKit : Disposable {
         group.add(saguaro)
 
         val trunkMesh = track(PolyhedronBuilder.createFlutedCylinderMesh(0.24f, 0.21f, 2.04f, 8))
-        saguaro.add(KitStandardNode(trunkMesh, cactusMat, castShadow = true).apply { position.y = 1.02f })
+        saguaro.add(StandardNode(trunkMesh, cactusMat, castShadow = true).apply { position.y = 1.02f })
         val capMesh = track(PolyhedronBuilder.createFlutedCapMesh(0.24f, 8))
-        saguaro.add(KitStandardNode(capMesh, cactusMat, castShadow = true).apply { position.y = 2.04f })
+        saguaro.add(StandardNode(capMesh, cactusMat, castShadow = true).apply { position.y = 2.04f })
 
         val arm1Mesh = track(PolyhedronBuilder.createFlutedArmMesh(1f, 0.42f, 0.62f, 0.175f, 8))
-        saguaro.add(KitStandardNode(arm1Mesh, cactusMat, castShadow = true).apply { position.set(0f, 1.05f, 0f) })
+        saguaro.add(StandardNode(arm1Mesh, cactusMat, castShadow = true).apply { position.set(0f, 1.05f, 0f) })
         val arm2Mesh = track(PolyhedronBuilder.createFlutedArmMesh(-1f, 0.34f, 0.50f, 0.175f, 8))
-        saguaro.add(KitStandardNode(arm2Mesh, cactusMat, castShadow = true).apply { position.set(0f, 1.32f, 0f) })
+        saguaro.add(StandardNode(arm2Mesh, cactusMat, castShadow = true).apply { position.set(0f, 1.32f, 0f) })
 
         val barrels = arrayOf(
             Triple(0.95f, 0.78f, 0.34f),
@@ -1099,18 +1099,18 @@ class ArchitecturalKit : Disposable {
         )
         for ((bx, bz, br) in barrels) {
             val bMesh = track(PolyhedronBuilder.createBarrelCactusMesh(br, 9))
-            group.add(KitStandardNode(bMesh, cactusMat, castShadow = true).apply { position.set(bx, br * 0.65f, bz) })
+            group.add(StandardNode(bMesh, cactusMat, castShadow = true).apply { position.set(bx, br * 0.65f, bz) })
             val flMesh = track(PolyhedronBuilder.createDodecahedronMesh(br * 0.28f))
             group.add(
-                KitStandardNode(flMesh, flowerMat, castShadow = true).apply {
+                StandardNode(flMesh, flowerMat, castShadow = true).apply {
                     scale.set(1.15f, 0.75f, 1.15f)
                     position.set(bx, br * (0.65f + 0.86f) + br * 0.08f, bz)
                 },
             )
         }
 
-        val treeMat = KitStandardMat(KitColors.hexToLinear(KitColors.WOOD_HEX), roughness = 0.92f, metalness = 0.0f)
-        val tree = KitNode().apply {
+        val treeMat = StandardMaterial(Colors.hexToLinear(Colors.WOOD_HEX), roughness = 0.92f, metalness = 0.0f)
+        val tree = SceneNode().apply {
             position.set(2.15f, 0f, -0.45f)
             basePos = Vector3(position)
             explodeVec = Vector3(0.55f, 0.2f, 0f)
@@ -1124,7 +1124,7 @@ class ArchitecturalKit : Disposable {
             val fullDir = Vector3(pEnd).sub(v0)
             val mesh = track(PolyhedronBuilder.createCylinderMesh(rTop, rBot, fullDir.len(), 6))
             tree.add(
-                KitStandardNode(mesh, treeMat, castShadow = true).apply {
+                StandardNode(mesh, treeMat, castShadow = true).apply {
                     position.set(v0).mulAdd(fullDir, 0.5f)
                     setFromUnitVectors(Vector3.Y, dirNorm)
                 },
@@ -1146,60 +1146,60 @@ class ArchitecturalKit : Disposable {
 
     /** Hovering stone training sentinel used to test attacks, lock-on and dodges. */
     fun buildSentinelRig(): SentinelRig {
-        val root = KitNode()
+        val root = SceneNode()
 
         val baseGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.62f, h = 0.16f, taper = -0.1f, bevelTop = 0.03f, bevelBot = 0.02f))
-        addStonePiece(root, baseGeo, pos = Vector3(0f, 0.08f, 0f), tintHex = KitColors.DARK_STONE_HEX)
+        addStonePiece(root, baseGeo, pos = Vector3(0f, 0.08f, 0f), tintHex = Colors.DARK_STONE_HEX)
         val rimGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.5f, h = 0.06f, bevelTop = 0.02f, bevelBot = 0.015f))
-        addStonePiece(root, rimGeo, pos = Vector3(0f, 0.19f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f)
+        addStonePiece(root, rimGeo, pos = Vector3(0f, 0.19f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f)
 
-        val bodyGrp = KitNode().apply { position.set(0f, 0.15f, 0f) }
+        val bodyGrp = SceneNode().apply { position.set(0f, 0.15f, 0f) }
         root.add(bodyGrp)
 
         val glowMat = createGlowMat(0xff5a22, 2.0f)
 
         val coreGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.62f, d = 0.46f, h = 0.5f, taperX = -0.1f, bevelV = 0.05f, bevelTop = 0.03f, bevelBot = 0.03f))
-        addStonePiece(bodyGrp, coreGeo, pos = Vector3(0f, 0.55f, 0f), tintHex = KitColors.DARK_STONE_HEX)
+        addStonePiece(bodyGrp, coreGeo, pos = Vector3(0f, 0.55f, 0f), tintHex = Colors.DARK_STONE_HEX)
         val torsoGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.95f, d = 0.6f, h = 0.85f, taperX = -0.12f, bevelV = 0.06f, bevelTop = 0.04f, bevelBot = 0.03f))
         addStonePiece(bodyGrp, torsoGeo, pos = Vector3(0f, 1.25f, 0f), toneShift = -0.01f)
         val beltGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.0f, d = 0.64f, h = 0.1f, bevelV = 0.02f, bevelTop = 0.015f, bevelBot = 0.015f))
-        addStonePiece(bodyGrp, beltGeo, pos = Vector3(0f, 0.86f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f)
+        addStonePiece(bodyGrp, beltGeo, pos = Vector3(0f, 0.86f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f)
 
         val runeMesh = track(PolyhedronBuilder.createBoxMesh(0.28f, 0.28f, 0.04f))
-        bodyGrp.add(KitStandardNode(runeMesh, glowMat).apply { position.set(0f, 1.3f, 0.31f); rotZ = (PI * 0.25).toFloat() })
+        bodyGrp.add(StandardNode(runeMesh, glowMat).apply { position.set(0f, 1.3f, 0.31f); rotZ = (PI * 0.25).toFloat() })
 
         val shoulderGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.38f, d = 0.44f, h = 0.3f, bevelV = 0.04f, bevelTop = 0.03f, bevelBot = 0.02f))
         val armGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.26f, d = 0.26f, h = 0.9f, taperX = -0.1f, bevelV = 0.03f, bevelTop = 0.03f, bevelBot = 0.02f))
         val fistGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.34f, d = 0.34f, h = 0.34f, bevelV = 0.04f, bevelTop = 0.04f, bevelBot = 0.04f))
         for (sx in floatArrayOf(-1f, 1f)) {
-            addStonePiece(bodyGrp, shoulderGeo, pos = Vector3(sx * 0.68f, 1.6f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f)
-            addStonePiece(bodyGrp, armGeo, pos = Vector3(sx * 0.74f, 0.98f, 0f), tintHex = KitColors.DARK_STONE_HEX)
-            addStonePiece(bodyGrp, fistGeo, pos = Vector3(sx * 0.74f, 0.32f, 0.04f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f)
+            addStonePiece(bodyGrp, shoulderGeo, pos = Vector3(sx * 0.68f, 1.6f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f)
+            addStonePiece(bodyGrp, armGeo, pos = Vector3(sx * 0.74f, 0.98f, 0f), tintHex = Colors.DARK_STONE_HEX)
+            addStonePiece(bodyGrp, fistGeo, pos = Vector3(sx * 0.74f, 0.32f, 0.04f), tintHex = Colors.GOLD_HEX, roughness = 0.55f)
         }
 
         val collarGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.3f, h = 0.1f, bevelTop = 0.02f, bevelBot = 0.02f))
-        addStonePiece(bodyGrp, collarGeo, pos = Vector3(0f, 1.72f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f)
+        addStonePiece(bodyGrp, collarGeo, pos = Vector3(0f, 1.72f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f)
 
         val crystalMesh = track(PolyhedronBuilder.createOctahedronMesh(0.28f))
-        val crystal = KitStandardNode(crystalMesh, glowMat).apply {
+        val crystal = StandardNode(crystalMesh, glowMat).apply {
             position.set(0f, 2.08f, 0f)
             scale.set(0.9f, 1.35f, 0.9f)
         }
         bodyGrp.add(crystal)
 
         val ringMesh = track(PolyhedronBuilder.createTorusMesh(0.98f, 0.05f, 6, 16))
-        val ringMat = KitStandardMat(KitColors.hexToLinear(KitColors.GOLD_HEX), roughness = 0.45f, metalness = 0.4f)
-        val ring = KitStandardNode(ringMesh, ringMat).apply {
+        val ringMat = StandardMaterial(Colors.hexToLinear(Colors.GOLD_HEX), roughness = 0.45f, metalness = 0.4f)
+        val ring = StandardNode(ringMesh, ringMat).apply {
             position.set(0f, 1.2f, 0f)
             rotX = (PI * 0.5).toFloat()
         }
         bodyGrp.add(ring)
 
-        val light = KitLightNode(KitColors.hexToLinear(0xff5a22), 1.6f, 5.0f).apply { position.set(0f, 1.9f, 0.5f) }
+        val light = LightNode(Colors.hexToLinear(0xff5a22), 1.6f, 5.0f).apply { position.set(0f, 1.9f, 0.5f) }
         bodyGrp.add(light)
 
-        val shellMat = KitStandardMat(KitColors.hexToLinear(0xa8e6ff), KitColors.hexToLinear(0x6fd6ff), 1.2f, 0.2f, 0.1f, opacity = 0.2f)
-        val shell = KitStandardNode(track(PolyhedronBuilder.createIcosahedronMesh(1f, 0)), shellMat).apply {
+        val shellMat = StandardMaterial(Colors.hexToLinear(0xa8e6ff), Colors.hexToLinear(0x6fd6ff), 1.2f, 0.2f, 0.1f, opacity = 0.2f)
+        val shell = StandardNode(track(PolyhedronBuilder.createIcosahedronMesh(1f, 0)), shellMat).apply {
             position.set(0f, 1.15f, 0f)
             visible = false
         }
@@ -1209,8 +1209,8 @@ class ArchitecturalKit : Disposable {
         return SentinelRig(root, bodyGrp, crystal, ring, glowMat, light, shell, shellMat)
     }
 
-    private fun buildSmallPillar(): KitNode {
-        val group = KitNode()
+    private fun buildSmallPillar(): SceneNode {
+        val group = SceneNode()
 
         val baseGeo = track(
             PolyhedronBuilder.createCarvedBlockGeo(
@@ -1254,8 +1254,8 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    private fun buildCapitalPillar(): KitNode {
-        val group = KitNode()
+    private fun buildCapitalPillar(): SceneNode {
+        val group = SceneNode()
 
         val plBase = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.85f, d = 1.85f, h = 0.32f, taperX = -0.05f, bevelV = 0.08f, bevelTop = 0.05f))
         addStonePiece(group, plBase, pos = Vector3(0f, 0.16f, 0f), toneShift = -0.04f, explode = Vector3(0f, -0.25f, 0f))
@@ -1289,7 +1289,7 @@ class ArchitecturalKit : Disposable {
         }
 
         val trimGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.14f, d = 1.14f, h = 0.18f, bevelV = 0.04f, bevelTop = 0.028f, bevelBot = 0.028f))
-        addStonePiece(group, trimGeo, pos = Vector3(0f, curY + 0.09f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.65f, explode = Vector3(0f, 0.92f, 0f))
+        addStonePiece(group, trimGeo, pos = Vector3(0f, curY + 0.09f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.65f, explode = Vector3(0f, 0.92f, 0f))
         curY += 0.18f
 
         val echinusGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.44f, d = 1.44f, h = 0.36f, taperX = 0.16f, bevelV = 0.065f, bevelTop = 0.04f, bevelBot = 0.04f))
@@ -1308,8 +1308,8 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    private fun buildStoneArch(): KitNode {
-        val group = KitNode()
+    private fun buildStoneArch(): SceneNode {
+        val group = SceneNode()
         val spanHalf = 2.02f
         val springY = 2.65f
 
@@ -1325,7 +1325,7 @@ class ArchitecturalKit : Disposable {
             addStonePiece(group, s2, pos = Vector3(x, 1.36f + 0.44f, 0f), toneShift = 0.01f, explode = Vector3(side * 0.35f, 0.32f, 0f))
 
             val trim = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.02f, d = 1.02f, h = 0.15f, bevelV = 0.035f, bevelTop = 0.022f, bevelBot = 0.022f))
-            addStonePiece(group, trim, pos = Vector3(x, 2.24f + 0.075f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.65f, explode = Vector3(side * 0.35f, 0.55f, 0f))
+            addStonePiece(group, trim, pos = Vector3(x, 2.24f + 0.075f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.65f, explode = Vector3(side * 0.35f, 0.55f, 0f))
 
             val imp = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.18f, d = 1.16f, h = 0.26f, taperX = 0.08f, bevelV = 0.05f, bevelTop = 0.035f, bevelBot = 0.03f))
             addStonePiece(group, imp, pos = Vector3(x, 2.39f + 0.13f, 0f), toneShift = 0.025f, explode = Vector3(side * 0.35f, 0.78f, 0f))
@@ -1379,8 +1379,8 @@ class ArchitecturalKit : Disposable {
         ),
     )
 
-    private fun buildModularWall(): KitNode {
-        val group = KitNode()
+    private fun buildModularWall(): SceneNode {
+        val group = SceneNode()
 
         val row1X = floatArrayOf(-1.48f, -0.50f, 0.48f, 1.46f)
         val row1W = floatArrayOf(0.96f, 0.98f, 0.96f, 0.98f)
@@ -1425,8 +1425,8 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    private fun buildRunicCrate(registerAnim: Boolean): Pair<KitNode, KitStandardMat> {
-        val group = KitNode()
+    private fun buildRunicCrate(registerAnim: Boolean): Pair<SceneNode, StandardMaterial> {
+        val group = SceneNode()
         val size = 1.12f
 
         val blockGeo = track(
@@ -1442,7 +1442,7 @@ class ArchitecturalKit : Disposable {
         addStonePiece(group, blockGeo, pos = Vector3(0f, size * 0.5f, 0f), toneShift = -0.01f, explode = Vector3(0f, 0.25f, 0f))
 
         val runeMat = createGlowMat(0x36efff, 1.55f)
-        val runeGrp = KitNode().apply {
+        val runeGrp = SceneNode().apply {
             basePos = Vector3(0f, 0f, 0f)
             explodeVec = Vector3(0f, 0.55f, 0f)
         }
@@ -1451,10 +1451,10 @@ class ArchitecturalKit : Disposable {
         val diaMesh = track(PolyhedronBuilder.createBoxMesh(0.18f, 0.18f, 0.024f))
 
         for (i in 0 until 4) {
-            val face = KitNode().apply { rotY = i * (PI * 0.5).toFloat() }
-            face.add(KitStandardNode(barMesh, runeMat).apply { position.set(0f, size * 0.5f, half) })
+            val face = SceneNode().apply { rotY = i * (PI * 0.5).toFloat() }
+            face.add(StandardNode(barMesh, runeMat).apply { position.set(0f, size * 0.5f, half) })
             face.add(
-                KitStandardNode(diaMesh, runeMat).apply {
+                StandardNode(diaMesh, runeMat).apply {
                     rotZ = (PI * 0.25).toFloat()
                     position.set(0f, size * 0.5f, half + 0.002f)
                 },
@@ -1464,16 +1464,16 @@ class ArchitecturalKit : Disposable {
 
         val topRingMesh = track(PolyhedronBuilder.createBoxMesh(0.32f, 0.02f, 0.32f))
         runeGrp.add(
-            KitStandardNode(topRingMesh, runeMat).apply {
+            StandardNode(topRingMesh, runeMat).apply {
                 rotY = (PI * 0.25).toFloat()
                 position.set(0f, size + 0.006f, 0f)
             },
         )
 
         val topInnerMesh = track(PolyhedronBuilder.createBoxMesh(0.20f, 0.024f, 0.20f))
-        val topInnerMat = KitStandardMat(KitColors.hexToLinear(KitColors.BASE_STONE_HEX), roughness = 0.88f, metalness = 0f)
+        val topInnerMat = StandardMaterial(Colors.hexToLinear(Colors.BASE_STONE_HEX), roughness = 0.88f, metalness = 0f)
         runeGrp.add(
-            KitStandardNode(topInnerMesh, topInnerMat).apply {
+            StandardNode(topInnerMesh, topInnerMat).apply {
                 rotY = (PI * 0.25).toFloat()
                 position.set(0f, size + 0.008f, 0f)
             },
@@ -1482,7 +1482,7 @@ class ArchitecturalKit : Disposable {
         group.add(runeGrp)
 
         if (registerAnim) {
-            val glowLight = KitLightNode(KitColors.hexToLinear(0x36efff), 1.1f, 4.2f).apply {
+            val glowLight = LightNode(Colors.hexToLinear(0x36efff), 1.1f, 4.2f).apply {
                 position.set(0f, size * 0.65f, 0f)
             }
             group.add(glowLight)
@@ -1492,8 +1492,8 @@ class ArchitecturalKit : Disposable {
         return group to runeMat
     }
 
-    private fun buildLiftPlatform(): KitNode {
-        val group = KitNode()
+    private fun buildLiftPlatform(): SceneNode {
+        val group = SceneNode()
 
         val socketGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 1.62f, h = 0.14f, taper = -0.05f, bevelTop = 0.035f, bevelBot = 0.015f))
         addStonePiece(group, socketGeo, pos = Vector3(0f, 0.07f, 0f), toneShift = -0.05f, explode = Vector3(0f, -0.22f, 0f))
@@ -1501,13 +1501,13 @@ class ArchitecturalKit : Disposable {
         val socketGlowMat = createGlowMat(0x36efff, 1.5f)
         val socketSealMesh = track(PolyhedronBuilder.createCylinderMesh(0.68f, 0.68f, 0.025f, 8))
         group.add(
-            KitStandardNode(socketSealMesh, socketGlowMat).apply {
+            StandardNode(socketSealMesh, socketGlowMat).apply {
                 position.set(0f, 0.145f, 0f)
                 rotY = (PI / 8.0).toFloat()
             },
         )
 
-        val movingGrp = KitNode()
+        val movingGrp = SceneNode()
         val baseY = 0.22f
         movingGrp.position.y = baseY
         group.add(movingGrp)
@@ -1516,7 +1516,7 @@ class ArchitecturalKit : Disposable {
         addStonePiece(movingGrp, slabGeo, pos = Vector3(0f, 0.13f, 0f), toneShift = 0.0f, explode = Vector3(0f, 0.35f, 0f))
 
         val trimGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 1.48f, h = 0.07f, bevelTop = 0.018f, bevelBot = 0.018f))
-        addStonePiece(movingGrp, trimGeo, pos = Vector3(0f, 0.14f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.62f, explode = Vector3(0f, 0.45f, 0f))
+        addStonePiece(movingGrp, trimGeo, pos = Vector3(0f, 0.14f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.62f, explode = Vector3(0f, 0.45f, 0f))
 
         val qSize = 0.86f
         val qOffset = 0.51f
@@ -1534,16 +1534,16 @@ class ArchitecturalKit : Disposable {
 
         val slabGlowMat = createGlowMat(0x36efff, 1.8f)
         val cross1Mesh = track(PolyhedronBuilder.createBoxMesh(2.12f, 0.03f, 0.09f))
-        movingGrp.add(KitStandardNode(cross1Mesh, slabGlowMat).apply { position.set(0f, 0.275f, 0f) })
+        movingGrp.add(StandardNode(cross1Mesh, slabGlowMat).apply { position.set(0f, 0.275f, 0f) })
         val cross2Mesh = track(PolyhedronBuilder.createBoxMesh(0.09f, 0.03f, 2.12f))
-        movingGrp.add(KitStandardNode(cross2Mesh, slabGlowMat).apply { position.set(0f, 0.275f, 0f) })
+        movingGrp.add(StandardNode(cross2Mesh, slabGlowMat).apply { position.set(0f, 0.275f, 0f) })
 
         val coreFrameGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.38f, h = 0.07f, bevelTop = 0.02f, bevelBot = 0.01f))
-        addStonePiece(movingGrp, coreFrameGeo, pos = Vector3(0f, 0.295f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.6f, explode = Vector3(0f, 0.92f, 0f))
+        addStonePiece(movingGrp, coreFrameGeo, pos = Vector3(0f, 0.295f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.6f, explode = Vector3(0f, 0.92f, 0f))
 
         val coreCrystalMesh = track(PolyhedronBuilder.createCylinderMesh(0.24f, 0.24f, 0.05f, 8))
         movingGrp.add(
-            KitStandardNode(coreCrystalMesh, slabGlowMat).apply {
+            StandardNode(coreCrystalMesh, slabGlowMat).apply {
                 position.set(0f, 0.32f, 0f)
                 rotY = (PI / 8.0).toFloat()
             },
@@ -1551,13 +1551,13 @@ class ArchitecturalKit : Disposable {
 
         val underSealMesh = track(PolyhedronBuilder.createCylinderMesh(0.56f, 0.42f, 0.03f, 8))
         movingGrp.add(
-            KitStandardNode(underSealMesh, slabGlowMat).apply {
+            StandardNode(underSealMesh, slabGlowMat).apply {
                 position.set(0f, -0.01f, 0f)
                 rotY = (PI / 8.0).toFloat()
             },
         )
 
-        val liftLight = KitLightNode(KitColors.hexToLinear(0x36efff), 2.1f, 6.0f).apply {
+        val liftLight = LightNode(Colors.hexToLinear(0x36efff), 2.1f, 6.0f).apply {
             position.set(0f, -0.25f, 0f)
         }
         movingGrp.add(liftLight)
@@ -1576,8 +1576,8 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    private fun buildPressurePlate(): KitNode {
-        val group = KitNode()
+    private fun buildPressurePlate(): SceneNode {
+        val group = SceneNode()
 
         val frameOffset = 0.86f
         val barLen = 1.98f
@@ -1596,22 +1596,22 @@ class ArchitecturalKit : Disposable {
 
         val plateGlowMat = createGlowMat(0x36efff, 1.6f)
         val grooveMesh = track(PolyhedronBuilder.createBoxMesh(1.36f, 0.03f, 1.36f))
-        group.add(KitStandardNode(grooveMesh, plateGlowMat).apply { position.set(0f, 0.04f, 0f) })
+        group.add(StandardNode(grooveMesh, plateGlowMat).apply { position.set(0f, 0.04f, 0f) })
 
-        val slabGrp = KitNode().apply { position.y = 0.14f }
+        val slabGrp = SceneNode().apply { position.y = 0.14f }
         group.add(slabGrp)
 
         val padGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.24f, d = 1.24f, h = 0.16f, bevelV = 0.05f, bevelTop = 0.03f, bevelBot = 0.015f))
         addStonePiece(slabGrp, padGeo, pos = Vector3(0f, 0.08f, 0f), toneShift = 0.02f, explode = Vector3(0f, 0.45f, 0f))
 
         val goldRimGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.28f, d = 1.28f, h = 0.05f, bevelV = 0.03f, bevelTop = 0.015f, bevelBot = 0.015f))
-        addStonePiece(slabGrp, goldRimGeo, pos = Vector3(0f, 0.075f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.62f, explode = Vector3(0f, 0.35f, 0f))
+        addStonePiece(slabGrp, goldRimGeo, pos = Vector3(0f, 0.075f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.62f, explode = Vector3(0f, 0.35f, 0f))
 
         val markMesh = track(PolyhedronBuilder.createBoxMesh(0.16f, 0.025f, 0.16f))
         for (sx in floatArrayOf(-1f, 1f)) {
             for (sz in floatArrayOf(-1f, 1f)) {
                 group.add(
-                    KitStandardNode(markMesh, plateGlowMat).apply {
+                    StandardNode(markMesh, plateGlowMat).apply {
                         rotY = (PI * 0.25).toFloat()
                         position.set(sx * 0.85f, 0.225f, sz * 0.85f)
                     },
@@ -1619,7 +1619,7 @@ class ArchitecturalKit : Disposable {
             }
         }
 
-        val plateLight = KitLightNode(KitColors.hexToLinear(0x36efff), 1.4f, 5.0f).apply {
+        val plateLight = LightNode(Colors.hexToLinear(0x36efff), 1.4f, 5.0f).apply {
             position.set(0f, 0.55f, 0f)
         }
         group.add(plateLight)
@@ -1641,8 +1641,8 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    private fun buildLaserRelay(): KitNode {
-        val group = KitNode()
+    private fun buildLaserRelay(): SceneNode {
+        val group = SceneNode()
 
         val pedGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.42f, d = 1.42f, h = 0.56f, taperX = -0.04f, bevelV = 0.075f, bevelTop = 0.05f, bevelBot = 0.025f))
         addStonePiece(group, pedGeo, pos = Vector3(0f, 0.28f, 0f), toneShift = -0.02f, explode = Vector3(0f, -0.18f, 0f))
@@ -1651,10 +1651,10 @@ class ArchitecturalKit : Disposable {
         val hBarMesh = track(PolyhedronBuilder.createBoxMesh(0.54f, 0.05f, 0.02f))
         val cDiaMesh = track(PolyhedronBuilder.createBoxMesh(0.15f, 0.15f, 0.026f))
         for (i in 0 until 4) {
-            val face = KitNode().apply { rotY = i * (PI * 0.5).toFloat() }
-            face.add(KitStandardNode(hBarMesh, runeMat).apply { position.set(0f, 0.28f, 0.712f) })
+            val face = SceneNode().apply { rotY = i * (PI * 0.5).toFloat() }
+            face.add(StandardNode(hBarMesh, runeMat).apply { position.set(0f, 0.28f, 0.712f) })
             face.add(
-                KitStandardNode(cDiaMesh, runeMat).apply {
+                StandardNode(cDiaMesh, runeMat).apply {
                     rotZ = (PI * 0.25).toFloat()
                     position.set(0f, 0.28f, 0.715f)
                 },
@@ -1662,23 +1662,23 @@ class ArchitecturalKit : Disposable {
             group.add(face)
         }
 
-        val tickMat = KitStandardMat(KitColors.hexToLinear(KitColors.GOLD_HEX), roughness = 0.55f, metalness = 0.2f)
+        val tickMat = StandardMaterial(Colors.hexToLinear(Colors.GOLD_HEX), roughness = 0.55f, metalness = 0.2f)
         val tickMesh = track(PolyhedronBuilder.createBoxMesh(0.06f, 0.025f, 0.14f))
         for (i in 0 until 8) {
             val ang = i * (PI * 0.25).toFloat()
             group.add(
-                KitStandardNode(tickMesh, tickMat).apply {
+                StandardNode(tickMesh, tickMat).apply {
                     position.set(sin(ang) * 0.56f, 0.568f, cos(ang) * 0.56f)
                     rotY = ang
                 },
             )
         }
 
-        val turretGrp = KitNode().apply { position.set(0f, 0.56f, 0f) }
+        val turretGrp = SceneNode().apply { position.set(0f, 0.56f, 0f) }
         group.add(turretGrp)
 
         val collarGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.56f, h = 0.16f, bevelTop = 0.025f, bevelBot = 0.02f))
-        addStonePiece(turretGrp, collarGeo, pos = Vector3(0f, 0.08f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.58f, explode = Vector3(0f, 0.18f, 0f))
+        addStonePiece(turretGrp, collarGeo, pos = Vector3(0f, 0.08f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.58f, explode = Vector3(0f, 0.18f, 0f))
 
         val strutGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.14f, d = 0.14f, h = 0.46f, bevelV = 0.025f, bevelTop = 0.015f, bevelBot = 0.015f))
         for (i in 0 until 4) {
@@ -1687,41 +1687,41 @@ class ArchitecturalKit : Disposable {
                 turretGrp, strutGeo,
                 pos = Vector3(cos(ang) * 0.36f, 0.39f, sin(ang) * 0.36f),
                 rotY = ang,
-                tintHex = KitColors.DARK_STONE_HEX,
+                tintHex = Colors.DARK_STONE_HEX,
                 explode = Vector3(cos(ang) * 0.25f, 0.42f, sin(ang) * 0.25f),
             )
         }
 
         val laserGlowMat = createGlowMat(0xff5226, 2.2f)
         val crystalMesh = track(PolyhedronBuilder.createOctahedronMesh(0.24f))
-        val crystalMat = KitStandardMat(
-            colorLinear = KitColors.hexToLinear(0xff8a4c),
-            emissiveLinear = KitColors.hexToLinear(0xff3d14),
+        val crystalMat = StandardMaterial(
+            colorLinear = Colors.hexToLinear(0xff8a4c),
+            emissiveLinear = Colors.hexToLinear(0xff3d14),
             emissiveIntensity = 1.4f,
             roughness = 0.18f,
             metalness = 0.15f,
             opacity = 0.88f,
         )
-        val crystal = KitStandardNode(crystalMesh, crystalMat).apply {
+        val crystal = StandardNode(crystalMesh, crystalMat).apply {
             position.set(0f, 0.39f, 0f)
             scale.set(0.9f, 1.25f, 0.9f)
         }
         val innerCoreMesh = track(PolyhedronBuilder.createOctahedronMesh(0.11f))
-        crystal.add(KitStandardNode(innerCoreMesh, laserGlowMat))
+        crystal.add(StandardNode(innerCoreMesh, laserGlowMat))
         turretGrp.add(crystal)
 
         val crownGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.54f, h = 0.14f, bevelTop = 0.025f, bevelBot = 0.02f))
-        addStonePiece(turretGrp, crownGeo, pos = Vector3(0f, 0.69f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.58f, explode = Vector3(0f, 0.72f, 0f))
+        addStonePiece(turretGrp, crownGeo, pos = Vector3(0f, 0.69f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.58f, explode = Vector3(0f, 0.72f, 0f))
 
         val domeGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.42f, h = 0.22f, taper = -0.28f, bevelTop = 0.04f, bevelBot = 0.02f))
         addStonePiece(turretGrp, domeGeo, pos = Vector3(0f, 0.87f, 0f), toneShift = 0.02f, explode = Vector3(0f, 0.96f, 0f))
 
-        val arrowGrp = KitNode().apply { position.set(0f, 0.99f, 0f) }
+        val arrowGrp = SceneNode().apply { position.set(0f, 0.99f, 0f) }
         val aStemMesh = track(PolyhedronBuilder.createBoxMesh(0.08f, 0.03f, 0.24f))
-        arrowGrp.add(KitStandardNode(aStemMesh, laserGlowMat).apply { position.set(0f, 0f, -0.04f) })
+        arrowGrp.add(StandardNode(aStemMesh, laserGlowMat).apply { position.set(0f, 0f, -0.04f) })
         val aHeadMesh = track(PolyhedronBuilder.createConeMesh(0.12f, 0.22f, 4))
         arrowGrp.add(
-            KitStandardNode(aHeadMesh, laserGlowMat).apply {
+            StandardNode(aHeadMesh, laserGlowMat).apply {
                 rotX = (PI * 0.5).toFloat()
                 rotY = (PI * 0.25).toFloat()
                 position.set(0f, 0f, 0.16f)
@@ -1730,27 +1730,27 @@ class ArchitecturalKit : Disposable {
         turretGrp.add(arrowGrp)
 
         val jawTopGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.34f, d = 0.46f, h = 0.11f, bevelV = 0.025f, bevelTop = 0.02f, bevelBot = 0.015f))
-        addStonePiece(turretGrp, jawTopGeo, pos = Vector3(0f, 0.48f, 0.48f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.55f, 0.35f))
+        addStonePiece(turretGrp, jawTopGeo, pos = Vector3(0f, 0.48f, 0.48f), tintHex = Colors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.55f, 0.35f))
 
         val jawBotGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.34f, d = 0.46f, h = 0.11f, bevelV = 0.025f, bevelTop = 0.015f, bevelBot = 0.02f))
-        addStonePiece(turretGrp, jawBotGeo, pos = Vector3(0f, 0.30f, 0.48f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.32f, 0.35f))
+        addStonePiece(turretGrp, jawBotGeo, pos = Vector3(0f, 0.30f, 0.48f), tintHex = Colors.GOLD_HEX, roughness = 0.55f, explode = Vector3(0f, 0.32f, 0.35f))
 
         val emitterLensMesh = track(PolyhedronBuilder.createBoxMesh(0.24f, 0.10f, 0.08f))
-        turretGrp.add(KitStandardNode(emitterLensMesh, laserGlowMat).apply { position.set(0f, 0.39f, 0.68f) })
+        turretGrp.add(StandardNode(emitterLensMesh, laserGlowMat).apply { position.set(0f, 0.39f, 0.68f) })
 
         // Outgoing beam
-        val outBeam = KitNode()
+        val outBeam = SceneNode()
         val outLen = 3.8f
         val outCoreMesh = track(PolyhedronBuilder.createCylinderMesh(0.032f, 0.032f, outLen, 8))
         outBeam.add(
-            KitBasicNode(outCoreMesh, KitBasicMat(KitColors.hexToLinear(0xfff0d4), 1.0f)).apply {
+            BasicNode(outCoreMesh, BasicMaterial(Colors.hexToLinear(0xfff0d4), 1.0f)).apply {
                 rotX = (PI * 0.5).toFloat()
                 position.set(0f, 0.39f, 0.70f + outLen * 0.5f)
             },
         )
         val outHaloMesh = track(PolyhedronBuilder.createCylinderMesh(0.085f, 0.085f, outLen, 8))
         outBeam.add(
-            KitBasicNode(outHaloMesh, KitBasicMat(KitColors.hexToLinear(0xff4518), 0.42f)).apply {
+            BasicNode(outHaloMesh, BasicMaterial(Colors.hexToLinear(0xff4518), 0.42f)).apply {
                 rotX = (PI * 0.5).toFloat()
                 position.set(0f, 0.39f, 0.70f + outLen * 0.5f)
             },
@@ -1758,18 +1758,18 @@ class ArchitecturalKit : Disposable {
         turretGrp.add(outBeam)
 
         // Incoming beam
-        val inBeam = KitNode()
+        val inBeam = SceneNode()
         val inLen = 3.2f
         val inCoreMesh = track(PolyhedronBuilder.createCylinderMesh(0.028f, 0.028f, inLen, 8))
         inBeam.add(
-            KitBasicNode(inCoreMesh, KitBasicMat(KitColors.hexToLinear(0xfff0d4), 1.0f)).apply {
+            BasicNode(inCoreMesh, BasicMaterial(Colors.hexToLinear(0xfff0d4), 1.0f)).apply {
                 rotZ = (PI * 0.5).toFloat()
                 position.set(-inLen * 0.5f, 0.95f, 0f)
             },
         )
         val inHaloMesh = track(PolyhedronBuilder.createCylinderMesh(0.075f, 0.075f, inLen, 8))
         inBeam.add(
-            KitBasicNode(inHaloMesh, KitBasicMat(KitColors.hexToLinear(0xff5a22), 0.38f)).apply {
+            BasicNode(inHaloMesh, BasicMaterial(Colors.hexToLinear(0xff5a22), 0.38f)).apply {
                 rotZ = (PI * 0.5).toFloat()
                 position.set(-inLen * 0.5f, 0.95f, 0f)
             },
@@ -1778,7 +1778,7 @@ class ArchitecturalKit : Disposable {
 
         turretGrp.markSubtree(laserTurret = true)
 
-        val laserLight = KitLightNode(KitColors.hexToLinear(0xff4a1c), 2.2f, 6.5f).apply {
+        val laserLight = LightNode(Colors.hexToLinear(0xff4a1c), 2.2f, 6.5f).apply {
             position.set(0f, 0.95f, 0.45f)
         }
         turretGrp.add(laserLight)
@@ -1798,8 +1798,8 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    private fun buildGearPuzzle(): KitNode {
-        val group = KitNode()
+    private fun buildGearPuzzle(): SceneNode {
+        val group = SceneNode()
         val centerY = 2.88f
         val ringColors = intArrayOf(0x36efff, 0xffcf33, 0xff584a)
 
@@ -1813,14 +1813,14 @@ class ArchitecturalKit : Disposable {
             addStonePiece(group, pGeo, pos = Vector3(px, 0.34f + 1.34f, 0f), toneShift = -0.015f, explode = Vector3(s * 0.45f, 0.12f, 0f))
 
             val capGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.98f, d = 0.98f, h = 0.28f, taperX = 0.06f, bevelV = 0.05f, bevelTop = 0.035f))
-            addStonePiece(group, capGeo, pos = Vector3(px, 3.16f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.62f, explode = Vector3(s * 0.45f, 0.35f, 0f))
+            addStonePiece(group, capGeo, pos = Vector3(px, 3.16f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.62f, explode = Vector3(s * 0.45f, 0.35f, 0f))
         }
 
         val axleGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 6.1f, d = 0.26f, h = 0.26f, bevelV = 0.03f, bevelTop = 0.03f, bevelBot = 0.03f))
-        addStonePiece(group, axleGeo, pos = Vector3(0f, centerY, 0f), tintHex = KitColors.DARK_STONE_HEX, explode = Vector3(0f, 0f, -0.35f))
+        addStonePiece(group, axleGeo, pos = Vector3(0f, centerY, 0f), tintHex = Colors.DARK_STONE_HEX, explode = Vector3(0f, 0f, -0.35f))
 
         val hubGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.66f, d = 0.66f, h = 0.66f, bevelV = 0.06f, bevelTop = 0.06f, bevelBot = 0.06f))
-        addStonePiece(group, hubGeo, pos = Vector3(0f, centerY, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.58f, explode = Vector3(0f, 0f, 0.45f))
+        addStonePiece(group, hubGeo, pos = Vector3(0f, centerY, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.58f, explode = Vector3(0f, 0f, 0.45f))
 
         data class RingCfg(
             val innerR: Float,
@@ -1834,17 +1834,17 @@ class ArchitecturalKit : Disposable {
             val color: Int,
         )
         val ringConfigs = listOf(
-            RingCfg(1.98f, 2.38f, 0.34f, -0.14f, 0.048f, KitColors.DARK_STONE_HEX, -0.03f, true, ringColors[0]),
-            RingCfg(1.40f, 1.80f, 0.32f, 0.00f, 0.044f, KitColors.BASE_STONE_HEX, 0.00f, false, ringColors[1]),
-            RingCfg(0.82f, 1.22f, 0.30f, 0.14f, 0.040f, KitColors.BASE_STONE_HEX, 0.04f, false, ringColors[2]),
+            RingCfg(1.98f, 2.38f, 0.34f, -0.14f, 0.048f, Colors.DARK_STONE_HEX, -0.03f, true, ringColors[0]),
+            RingCfg(1.40f, 1.80f, 0.32f, 0.00f, 0.044f, Colors.BASE_STONE_HEX, 0.00f, false, ringColors[1]),
+            RingCfg(0.82f, 1.22f, 0.30f, 0.14f, 0.040f, Colors.BASE_STONE_HEX, 0.04f, false, ringColors[2]),
         )
 
-        val ringGroups = ArrayList<KitNode>(3)
+        val ringGroups = ArrayList<SceneNode>(3)
         val segments = 8
         val spanAngle = (PI * 2.0 / segments).toFloat()
 
         ringConfigs.forEachIndexed { rIdx, cfg ->
-            val rGrp = KitNode().apply { position.set(0f, centerY, cfg.zOff) }
+            val rGrp = SceneNode().apply { position.set(0f, centerY, cfg.zOff) }
             group.add(rGrp)
             ringGroups.add(rGrp)
 
@@ -1879,7 +1879,7 @@ class ArchitecturalKit : Disposable {
                 val isKey = (s == 0)
 
                 if (isKey) {
-                    val keyNode = KitStandardNode(segGeo.mesh, keyGlowMat, castShadow = true, localBounds = segGeo.boundingBox).apply {
+                    val keyNode = StandardNode(segGeo.mesh, keyGlowMat, castShadow = true, localBounds = segGeo.boundingBox).apply {
                         position.set(cx, cy, 0f)
                         rotZ = ang - (PI * 0.5).toFloat()
                         scale.set(1.03f, 1.06f, 1.18f)
@@ -1902,7 +1902,7 @@ class ArchitecturalKit : Disposable {
                     val toothR = cfg.outerR + 0.14f
                     if (isKey) {
                         rGrp.add(
-                            KitStandardNode(toothGeo.mesh, keyGlowMat, castShadow = true, localBounds = toothGeo.boundingBox).apply {
+                            StandardNode(toothGeo.mesh, keyGlowMat, castShadow = true, localBounds = toothGeo.boundingBox).apply {
                                 position.set(cos(ang) * toothR, sin(ang) * toothR, 0f)
                                 rotZ = ang - (PI * 0.5).toFloat()
                             },
@@ -1912,7 +1912,7 @@ class ArchitecturalKit : Disposable {
                             rGrp, toothGeo,
                             pos = Vector3(cos(ang) * toothR, sin(ang) * toothR, 0f),
                             rotZ = ang - (PI * 0.5).toFloat(),
-                            tintHex = KitColors.DARK_STONE_HEX,
+                            tintHex = Colors.DARK_STONE_HEX,
                             toneShift = -0.02f,
                             explode = Vector3(cos(ang) * 0.55f, sin(ang) * 0.55f, 0.35f),
                         )
@@ -1924,15 +1924,15 @@ class ArchitecturalKit : Disposable {
         // Top alignment crown + 3 indicator crystals
         val crownY = centerY + 2.78f
         val crownBase = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.56f, d = 0.52f, h = 0.32f, taperX = 0.08f, bevelV = 0.05f, bevelTop = 0.035f, bevelBot = 0.025f))
-        addStonePiece(group, crownBase, pos = Vector3(0f, crownY, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.6f, explode = Vector3(0f, 0.65f, 0f))
+        addStonePiece(group, crownBase, pos = Vector3(0f, crownY, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.6f, explode = Vector3(0f, 0.65f, 0f))
 
-        val indicatorMats = ArrayList<KitStandardMat>(3)
-        val indicatorNodes = ArrayList<KitNode>(3)
+        val indicatorMats = ArrayList<StandardMaterial>(3)
+        val indicatorNodes = ArrayList<SceneNode>(3)
         val indMesh = track(PolyhedronBuilder.createOctahedronMesh(0.14f))
         val indX = floatArrayOf(-0.44f, 0.0f, 0.44f)
         for (rIdx in 0 until 3) {
             val iMat = createGlowMat(ringColors[rIdx], 0.25f)
-            val iNode = KitStandardNode(indMesh, iMat).apply {
+            val iNode = StandardNode(indMesh, iMat).apply {
                 position.set(indX[rIdx], crownY + 0.28f, 0f)
                 scale.set(0.85f, 1.35f, 0.85f)
             }
@@ -1941,7 +1941,7 @@ class ArchitecturalKit : Disposable {
             indicatorNodes.add(iNode)
         }
 
-        val solvedLight = KitLightNode(KitColors.hexToLinear(0xffe08a), 0f, 10f).apply {
+        val solvedLight = LightNode(Colors.hexToLinear(0xffe08a), 0f, 10f).apply {
             position.set(0f, centerY + 0.6f, 1.8f)
         }
         group.add(solvedLight)
@@ -1957,26 +1957,26 @@ class ArchitecturalKit : Disposable {
 
         val leverXs = floatArrayOf(-1.75f, 0.0f, 1.75f)
         for (lIdx in 0 until 3) {
-            val lGrp = KitNode().apply { position.set(leverXs[lIdx], 0f, 2.35f) }
+            val lGrp = SceneNode().apply { position.set(leverXs[lIdx], 0f, 2.35f) }
             group.add(lGrp)
 
             addStonePiece(lGrp, pedGeo, pos = Vector3(0f, 0.36f, 0f), toneShift = -0.02f, explode = Vector3(0f, -0.1f, 0.35f))
 
-            val handleGrp = KitNode().apply { position.set(0f, 0.72f, 0f) }
+            val handleGrp = SceneNode().apply { position.set(0f, 0.72f, 0f) }
             lGrp.add(handleGrp)
 
-            addStonePiece(handleGrp, stemGeo, pos = Vector3(0f, 0.18f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f)
-            addStonePiece(handleGrp, bar1Geo, pos = Vector3(0f, 0.28f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f)
-            addStonePiece(handleGrp, bar2Geo, pos = Vector3(0f, 0.28f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.55f)
+            addStonePiece(handleGrp, stemGeo, pos = Vector3(0f, 0.18f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f)
+            addStonePiece(handleGrp, bar1Geo, pos = Vector3(0f, 0.28f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f)
+            addStonePiece(handleGrp, bar2Geo, pos = Vector3(0f, 0.28f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f)
 
             val pair = GEAR_LEVER_PAIRS[lIdx]
             handleGrp.add(
-                KitStandardNode(botGemMesh, createGlowMat(ringColors[pair[0]], 1.0f)).apply {
+                StandardNode(botGemMesh, createGlowMat(ringColors[pair[0]], 1.0f)).apply {
                     position.set(0f, 0.44f, 0f)
                 },
             )
             handleGrp.add(
-                KitStandardNode(topGemMesh, createGlowMat(ringColors[pair[1]], 1.0f)).apply {
+                StandardNode(topGemMesh, createGlowMat(ringColors[pair[1]], 1.0f)).apply {
                     position.set(0f, 0.60f, 0f)
                 },
             )
@@ -2005,8 +2005,8 @@ class ArchitecturalKit : Disposable {
         return group
     }
 
-    private fun buildRuinSet(): KitNode {
-        val group = KitNode()
+    private fun buildRuinSet(): SceneNode {
+        val group = SceneNode()
 
         val arch = buildStoneArch().apply { position.set(0f, 0f, -2.6f) }
         group.add(arch)
@@ -2052,9 +2052,9 @@ class ArchitecturalKit : Disposable {
         }
     }
 
-    /** A kit structure with its own power flag, driven apart from the global [updateAnimations] switch. */
+    /** A structure with its own power flag, driven apart from the global [updateAnimations] switch. */
     class Mechanism(
-        val node: KitNode,
+        val node: SceneNode,
         internal val updaters: List<(dt: Float, t: Float, pulse: Float, mechActive: Boolean) -> Unit>,
         internal val platforms: List<AnimatedPlatform>,
         internal val plates: List<AnimatedPlate>,
@@ -2063,7 +2063,7 @@ class ArchitecturalKit : Disposable {
         var powered = false
         var press = 0f
             internal set
-        internal val sunBeams = ArrayList<KitNode>()
+        internal val sunBeams = ArrayList<SceneNode>()
     }
 
     fun buildMechanism(key: String, liftHeight: Float? = null): Mechanism {
@@ -2122,23 +2122,22 @@ class ArchitecturalKit : Disposable {
     }
 
     /** Plain carved stone block (origin at the centre of its base) used for ledges and raised walkways. */
-    fun buildLedge(w: Float, d: Float, h: Float): KitNode {
-        val group = KitNode()
+    fun buildLedge(w: Float, d: Float, h: Float): SceneNode {
+        val group = SceneNode()
         val geo = track(PolyhedronBuilder.createCarvedBlockGeo(w = w, d = d, h = h, taperX = -0.02f, bevelV = 0.07f, bevelTop = 0.05f, bevelBot = 0.03f))
         addStonePiece(group, geo, pos = Vector3(0f, h * 0.5f, 0f), toneShift = -0.02f)
         val trimGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = w + 0.08f, d = d + 0.08f, h = 0.08f, bevelV = 0.03f, bevelTop = 0.02f, bevelBot = 0.015f))
-        addStonePiece(group, trimGeo, pos = Vector3(0f, h - 0.03f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.6f)
+        addStonePiece(group, trimGeo, pos = Vector3(0f, h - 0.03f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.6f)
         return group
     }
 
-    class ConduitRun(val node: KitNode, val glowMat: KitStandardMat)
+    class ConduitRun(val node: SceneNode, val glowMat: StandardMaterial)
 
     /**
-     * Rune conduit (same channel, curbs and glow line as [buildConduitKit]) following a polyline of world
-     * points. Legs are either horizontal or vertical; vertical legs climb the face of the higher ledge.
+     * Rune conduit following a polyline of world points. Legs are either horizontal or vertical; vertical legs climb the face of the higher ledge.
      */
     fun buildConduitRun(points: List<Vector3>): ConduitRun {
-        val group = KitNode()
+        val group = SceneNode()
         val glowMat = createGlowMat(0x36efff, 1.8f)
         val lineH = PolyhedronBuilder.createBoxMesh(0.11f, 0.028f, 1f)
         val lineV = PolyhedronBuilder.createBoxMesh(0.11f, 1f, 0.028f)
@@ -2153,7 +2152,7 @@ class ArchitecturalKit : Disposable {
             val dz = b.z - a.z
             val horiz = hypot(dx, dz)
             if (horiz > 0.01f) {
-                val seg = KitNode().apply {
+                val seg = SceneNode().apply {
                     position.set((a.x + b.x) * 0.5f, a.y, (a.z + b.z) * 0.5f)
                     rotY = atan2(dx, dz)
                 }
@@ -2161,7 +2160,7 @@ class ArchitecturalKit : Disposable {
                 addStonePiece(seg, track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.46f, d = horiz, h = 0.08f, bevelV = 0.02f, bevelTop = 0.015f, bevelBot = 0.01f)), pos = Vector3(0f, 0.04f, 0f), toneShift = -0.03f)
                 val curb = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.12f, d = horiz, h = 0.09f, bevelV = 0.018f, bevelTop = 0.022f, bevelBot = 0.01f))
                 for (sx in floatArrayOf(-0.17f, 0.17f)) addStonePiece(seg, curb, pos = Vector3(sx, 0.10f, 0f), toneShift = 0.01f)
-                seg.add(KitStandardNode(lineH, glowMat).apply { position.set(0f, 0.085f, 0f); scale.z = horiz - 0.02f })
+                seg.add(StandardNode(lineH, glowMat).apply { position.set(0f, 0.085f, 0f); scale.z = horiz - 0.02f })
                 continue
             }
             val h = abs(b.y - a.y)
@@ -2170,28 +2169,28 @@ class ArchitecturalKit : Disposable {
             val nx = if (low != null) low.x - a.x else 0f
             val nz = if (low != null) low.z - a.z else 1f
             val nl = max(hypot(nx, nz), 1e-4f)
-            val face = KitNode().apply {
+            val face = SceneNode().apply {
                 position.set(a.x + nx / nl * 0.05f, min(a.y, b.y), a.z + nz / nl * 0.05f)
                 rotY = atan2(nx, nz)
             }
             group.add(face)
             addStonePiece(face, track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.46f, d = 0.1f, h = h + 0.08f, bevelV = 0.02f, bevelTop = 0.015f, bevelBot = 0.01f)), pos = Vector3(0f, (h + 0.08f) * 0.5f, 0f), toneShift = -0.03f)
-            face.add(KitStandardNode(lineV, glowMat).apply { position.set(0f, h * 0.5f + 0.04f, 0.06f); scale.y = h })
+            face.add(StandardNode(lineV, glowMat).apply { position.set(0f, h * 0.5f + 0.04f, 0.06f); scale.y = h })
         }
         for (i in 1 until points.size - 1) {
             val p = points[i]
             if (abs(points[i - 1].y - p.y) > 0.01f || abs(points[i + 1].y - p.y) > 0.01f) continue
-            val hub = KitNode().apply { position.set(p) }
+            val hub = SceneNode().apply { position.set(p) }
             group.add(hub)
-            addStonePiece(hub, hubGeo, pos = Vector3(0f, 0.065f, 0f), tintHex = KitColors.GOLD_HEX, roughness = 0.6f)
-            hub.add(KitStandardNode(gemMesh, glowMat).apply { rotY = (PI * 0.25).toFloat(); position.set(0f, 0.135f, 0f) })
+            addStonePiece(hub, hubGeo, pos = Vector3(0f, 0.065f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.6f)
+            hub.add(StandardNode(gemMesh, glowMat).apply { rotY = (PI * 0.25).toFloat(); position.set(0f, 0.135f, 0f) })
         }
         return ConduitRun(group, glowMat)
     }
 
     /** Straight flight of five risers (the steps of [buildFloorAndStairs]) climbing [rise] towards local -Z. */
-    fun buildStairFlight(fromH: Float, rise: Float = 1f, run: Float = 2f, width: Float = 2f, sink: Float = 0.2f): KitNode {
-        val group = KitNode()
+    fun buildStairFlight(fromH: Float, rise: Float = 1f, run: Float = 2f, width: Float = 2f, sink: Float = 0.2f): SceneNode {
+        val group = SceneNode()
         val steps = 5
         val depth = run / steps
         for (k in 0 until steps) {
@@ -2280,7 +2279,7 @@ class ArchitecturalKit : Disposable {
         }
     }
 
-    fun prepareDrawLists(root: KitNode, ctx: KitRenderContext) {
+    fun prepareDrawLists(root: SceneNode, ctx: RenderContext) {
         root.updateWorldMatrices(null)
         stoneDrawList.clear()
         opaqueStdList.clear()
@@ -2290,16 +2289,16 @@ class ArchitecturalKit : Disposable {
         ctx.activePointLights.clear()
         lightCandidates.clear()
         collectNodes(root, ctx)
-        if (lightCandidates.size > KitRenderContext.MAX_POINT_LIGHTS) {
+        if (lightCandidates.size > RenderContext.MAX_POINT_LIGHTS) {
             val c = ctx.cullCenter
             lightCandidates.sortBy { it.position.dst2(c) / (it.distance * it.distance) }
         }
-        for (i in 0 until min(lightCandidates.size, KitRenderContext.MAX_POINT_LIGHTS)) ctx.activePointLights.add(lightCandidates[i])
+        for (i in 0 until min(lightCandidates.size, RenderContext.MAX_POINT_LIGHTS)) ctx.activePointLights.add(lightCandidates[i])
     }
 
-    private val lightCandidates = ArrayList<KitPointLight>(32)
+    private val lightCandidates = ArrayList<PointLight>(32)
 
-    private fun collectNodes(node: KitNode, ctx: KitRenderContext) {
+    private fun collectNodes(node: SceneNode, ctx: RenderContext) {
         if (!node.visible) return
         if (node.cullRadius > 0f && ctx.cullDistance < Float.MAX_VALUE) {
             node.worldMatrix.getTranslation(tmpVec)
@@ -2307,18 +2306,18 @@ class ArchitecturalKit : Disposable {
             if (tmpVec.dst2(ctx.cullCenter) > reach * reach) return
         }
         when (node) {
-            is KitStoneNode -> stoneDrawList.add(node)
-            is KitStandardNode -> {
+            is StoneNode -> stoneDrawList.add(node)
+            is StandardNode -> {
                 if (node.mat.opacity < 0.999f) transStdList.add(node) else opaqueStdList.add(node)
             }
-            is KitBasicNode -> {
+            is BasicNode -> {
                 if (node.mat.opacity < 0.999f) transBasicList.add(node) else opaqueBasicList.add(node)
             }
-            is KitLightNode -> {
+            is LightNode -> {
                 if (node.intensity > 0.001f) {
                     node.worldMatrix.getTranslation(tmpVec)
                     lightCandidates.add(
-                        KitPointLight(
+                        PointLight(
                             position = Vector3(tmpVec),
                             colorLinear = node.colorLinear,
                             intensity = node.intensity,
@@ -2333,7 +2332,7 @@ class ArchitecturalKit : Disposable {
         }
     }
 
-    fun renderShadowPass(ctx: KitRenderContext) {
+    fun renderShadowPass(ctx: RenderContext) {
         val ds = ctx.depthShader
         for (i in 0 until stoneDrawList.size) {
             val n = stoneDrawList[i]
@@ -2351,7 +2350,7 @@ class ArchitecturalKit : Disposable {
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
     }
 
-    fun renderColorPass(ctx: KitRenderContext, projView: Matrix4, camPos: Vector3, showWireframe: Boolean) {
+    fun renderColorPass(ctx: RenderContext, projView: Matrix4, camPos: Vector3, showWireframe: Boolean) {
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glDepthMask(true)
         Gdx.gl.glDisable(GL20.GL_BLEND)

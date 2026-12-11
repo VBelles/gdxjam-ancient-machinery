@@ -1,4 +1,4 @@
-package jam.ancient.kit
+package jam.ancient.game
 
 import com.badlogic.gdx.ApplicationAdapter
 import com.badlogic.gdx.Gdx
@@ -37,10 +37,10 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * The whole game on the kit: opening sanctuary puzzles, the sword altar and the Colossus fight, over an
+ * The game: opening sanctuary puzzles, the sword altar and the Colossus fight, over an
  * endless lit desert. Debug keys: 1 = start of the puzzles, 2 = puzzles solved at the altar, 3 = the fight.
  */
-class KitGameApp(
+class AncientMachinery(
     private val snapPath: String? = null,
     private val debugCam: FloatArray? = null,
     private val startStage: Int = 1,
@@ -52,12 +52,12 @@ class KitGameApp(
     private enum class Stage { PUZZLES, AWAKENING, FIGHT }
 
     private lateinit var camera: PerspectiveCamera
-    private lateinit var renderCtx: KitRenderContext
-    private lateinit var kit: ArchitecturalKit
+    private lateinit var renderCtx: RenderContext
+    private lateinit var structures: Structures
     private lateinit var rogue: RogueCharacter
-    private lateinit var sceneRoot: KitNode
-    private val world = KitCollisionWorld()
-    private lateinit var controller: KitPlayerController
+    private lateinit var sceneRoot: SceneNode
+    private val world = CollisionWorld()
+    private lateinit var controller: PlayerController
 
     private lateinit var colossus: Colossus
     private lateinit var colossusRenderer: ColossusRenderer
@@ -66,7 +66,7 @@ class KitGameApp(
     private lateinit var fight: ColossusFight
     private lateinit var puzzle: PuzzleWorld
     private lateinit var decor: DecorField
-    private val coreNode = KitNode()
+    private val coreNode = SceneNode()
     private val corePt = Vector3()
     private var eyeBurst = false
     private var bladeFreed = false
@@ -83,14 +83,14 @@ class KitGameApp(
     private val gameLook = Vector3()
     private val colossusHome = Vector3(Terrain.ARENA_X, 0f, Terrain.ARENA_Z - Terrain.COLOSSUS_DIST * 0.5f)
     private var arriveBurst = false
-    private lateinit var bloom: KitBloom
+    private lateinit var bloom: Bloom
     private lateinit var decorSmall: DecorField
     private lateinit var ground: InfiniteGround
     private lateinit var sky: SkyRenderer
     private lateinit var mountains: DistantMountains
     private lateinit var particles: AtmosphereParticlesRenderer
-    private lateinit var pad: KitNode
-    private lateinit var harpoon: KitNode
+    private lateinit var pad: SceneNode
+    private lateinit var harpoon: SceneNode
     private lateinit var rigs: List<SentinelRig>
     private var stage = Stage.PUZZLES
     private var stageTime = 0f
@@ -142,27 +142,27 @@ class KitGameApp(
             near = 0.3f
             far = 420f
         }
-        renderCtx = KitRenderContext()
-        kit = ArchitecturalKit()
+        renderCtx = RenderContext()
+        structures = Structures()
         rogue = RogueCharacter()
         fx = FightFx()
         ground = InfiniteGround()
-        bloom = KitBloom()
+        bloom = Bloom()
         sky = SkyRenderer(displayOutput = true)
         mountains = DistantMountains()
         particles = AtmosphereParticlesRenderer().also { it.mistAlpha = 0.4f }
 
-        puzzle = PuzzleWorld(kit)
+        puzzle = PuzzleWorld(structures)
         puzzle.onEvent = { puzzleBanner = it; puzzleBannerTime = 3.2f }
-        decor = DecorField(kit, ::decorReserved, cell = 30f, density = 0.62f)
-        decorSmall = DecorField(kit, ::decorReserved, DecorField.SMALL, cell = 11f, radius = 4, density = 0.72f, salt = 17)
+        decor = DecorField(structures, ::decorReserved, cell = 30f, density = 0.62f)
+        decorSmall = DecorField(structures, ::decorReserved, DecorField.SMALL, cell = 11f, radius = 4, density = 0.72f, salt = 17)
 
-        pad = kit.buildStructure("launch_pad") ?: error("launch_pad")
+        pad = structures.buildStructure("launch_pad") ?: error("launch_pad")
         pad.visible = false
-        harpoon = kit.buildStructure("solar_harpoon") ?: error("solar_harpoon")
+        harpoon = structures.buildStructure("solar_harpoon") ?: error("solar_harpoon")
         harpoon.visible = false
-        rigs = List(SWARM_SIZE) { kit.buildSentinelRig().also { r -> r.root.visible = false } }
-        sceneRoot = KitNode().apply {
+        rigs = List(SWARM_SIZE) { structures.buildSentinelRig().also { r -> r.root.visible = false } }
+        sceneRoot = SceneNode().apply {
             add(fx.root)
             add(puzzle.root)
             add(decor.root)
@@ -174,15 +174,15 @@ class KitGameApp(
             add(rogue.worldEffectsRoot)
         }
 
-        val coreMat = KitStandardMat(
-            colorLinear = KitColors.hexToLinear(0xffd29a),
-            emissiveLinear = KitColors.hexToLinear(0xff8a2a),
+        val coreMat = StandardMaterial(
+            colorLinear = Colors.hexToLinear(0xffd29a),
+            emissiveLinear = Colors.hexToLinear(0xff8a2a),
             emissiveIntensity = 3.2f,
             roughness = 0.2f,
             metalness = 0.1f,
         )
-        coreNode.add(KitStandardNode(kit.track(PolyhedronBuilder.createOctahedronMesh(0.5f)), coreMat))
-        coreNode.add(KitLightNode(KitColors.hexToLinear(0xff8a2a), 4.5f, 22f))
+        coreNode.add(StandardNode(structures.track(PolyhedronBuilder.createOctahedronMesh(0.5f)), coreMat))
+        coreNode.add(LightNode(Colors.hexToLinear(0xff8a2a), 4.5f, 22f))
         coreNode.visible = false
         sceneRoot.add(coreNode)
         colossus = Colossus(seed = 7L)
@@ -190,7 +190,7 @@ class KitGameApp(
         colossusRenderer.rebuild()
         colossusShadow = ShadowMapper(2048, 256)
 
-        controller = KitPlayerController(rogue, world)
+        controller = PlayerController(rogue, world)
         world.useTerrain = true
         when (startStage) {
             4 -> { enterStage2(); beginAwakening() }
@@ -203,8 +203,8 @@ class KitGameApp(
         decor.update(controller.body.pos)
         decorSmall.update(controller.body.pos)
         updateCulling()
-        kit.prepareDrawLists(sceneRoot, renderCtx)
-        world.rebuild(kit.stoneNodes)
+        structures.prepareDrawLists(sceneRoot, renderCtx)
+        world.rebuild(structures.stoneNodes)
 
         uiCam = OrthographicCamera()
         shapeShader = shader(UI_SHAPE_VERT, UI_SHAPE_FRAG)
@@ -553,7 +553,7 @@ class KitGameApp(
         val keyA = !locked && (Gdx.input.isKeyPressed(Input.Keys.A) || Gdx.input.isKeyPressed(Input.Keys.LEFT))
         val keyD = !locked && (Gdx.input.isKeyPressed(Input.Keys.D) || Gdx.input.isKeyPressed(Input.Keys.RIGHT))
 
-        kit.updateAnimations(dt, time, true)
+        structures.updateAnimations(dt, time, true)
         controller.update(
             dt, time, tmpCamDir, keyW, keyA, keyS, keyD,
             lockToggled || lockHeld, null, false, enemyHitDir,
@@ -596,18 +596,18 @@ class KitGameApp(
 
         tmpShadowCenter.set(rogue.root.position)
         renderCtx.updateShadowCenter(tmpShadowCenter, sunOffset, halfExtent = 28.0f)
-        kit.prepareDrawLists(sceneRoot, renderCtx)
-        world.rebuild(kit.stoneNodes)
+        structures.prepareDrawLists(sceneRoot, renderCtx)
+        world.rebuild(structures.stoneNodes)
 
         renderCtx.beginShadowPass()
-        kit.renderShadowPass(renderCtx)
+        structures.renderShadowPass(renderCtx)
         renderCtx.endShadowPass()
         val folding = stage == Stage.AWAKENING && stageTime > FLIGHT_END
         if (folding || farBakeCenter.dst2(tmpShadowCenter) > 40f * 40f) {
             farBakeCenter.set(tmpShadowCenter)
             renderCtx.updateFarShadow(tmpShadowCenter, sunOffset, halfExtent = 125f)
             renderCtx.beginFarShadowPass()
-            kit.renderShadowPass(renderCtx)
+            structures.renderShadowPass(renderCtx)
             renderCtx.endFarShadowPass()
         }
 
@@ -632,7 +632,7 @@ class KitGameApp(
         Gdx.gl.glDisable(GL20.GL_BLEND)
         if (fighting) colossusRenderer.render(camera, time, 0f, 0f, colossusShadow)
         else colossusRenderer.render(camera, time, PuzzleWorld.HUB_X, PuzzleWorld.SANCT_Z, null)
-        kit.renderColorPass(renderCtx, camera.combined, camera.position, false)
+        structures.renderColorPass(renderCtx, camera.combined, camera.position, false)
         if (fighting || colossus.eyeGlow > 0.01f) colossusRenderer.renderEyeGlow(camera, time)
         fx.particles.render(camera, renderCtx.fogColorLinear, renderCtx.fogDensity)
         particles.render(camera, time)
@@ -1090,7 +1090,7 @@ class KitGameApp(
 
     override fun dispose() {
         renderCtx.dispose()
-        kit.dispose()
+        structures.dispose()
         rogue.dispose()
         fx.dispose()
         ground.dispose()

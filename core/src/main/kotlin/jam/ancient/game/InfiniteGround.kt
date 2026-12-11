@@ -1,4 +1,4 @@
-package jam.ancient.kit
+package jam.ancient.game
 
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.GL20
@@ -10,7 +10,7 @@ import jam.ancient.render.shader
 import jam.ancient.world.Terrain
 import kotlin.math.floor
 
-/** Endless desert terrain: a camera-snapped grid displaced by [Terrain.height] and lit by the kit's lighting. */
+/** Endless desert terrain: a camera-snapped grid displaced by [Terrain.height] and lit like the rest of the scene. */
 class InfiniteGround : Disposable {
     private val mesh = buildGrid()
     private val program = shader(VERTEX, FRAGMENT)
@@ -18,7 +18,7 @@ class InfiniteGround : Disposable {
     /** Shockwave ripples: (x, z, radius, amplitude) for up to [FightFx.MAX_WAVES] waves. */
     val ripples = FloatArray(FightFx.MAX_WAVES * 4)
 
-    fun render(ctx: KitRenderContext, projView: com.badlogic.gdx.math.Matrix4, camPos: Vector3) {
+    fun render(ctx: RenderContext, projView: com.badlogic.gdx.math.Matrix4, camPos: Vector3) {
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glDepthMask(true)
         Gdx.gl.glDisable(GL20.GL_BLEND)
@@ -120,7 +120,7 @@ uniform sampler2D u_sandTex;
 uniform vec3 u_hzLight;
 uniform vec3 u_hzFog;
 
-${KitShaders.GLSL_THREE_PBR_COMMON}
+${Shaders.GLSL_THREE_PBR_COMMON}
 ${jam.ancient.render.ColossusRenderer.DISPLAY_GLSL}
 ${DistantMountains.HAZE_GLSL}
 

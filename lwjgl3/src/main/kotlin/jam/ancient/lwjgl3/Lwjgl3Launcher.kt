@@ -2,7 +2,7 @@ package jam.ancient.lwjgl3
 
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration
-import jam.ancient.kit.KitGameApp
+import jam.ancient.game.AncientMachinery
 
 /**
  * Debug flags: --stage=1..4 (puzzles, solved puzzles, fight, awakening), --phase=swarm|harpoon|kneel|victory,
@@ -20,7 +20,7 @@ fun main(args: Array<String>) {
         useVsync(false)
         setOpenGLEmulation(Lwjgl3ApplicationConfiguration.GLEmulation.GL30, 3, 2)
     }
-    val game = KitGameApp(
+    val game = AncientMachinery(
         snapPath = arg("snap")?.takeIf { it.isNotEmpty() },
         debugCam = floats("cam"),
         startStage = arg("stage")?.toIntOrNull() ?: 1,

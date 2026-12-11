@@ -1,4 +1,4 @@
-package jam.ancient.kit
+package jam.ancient.game
 
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Vector3
@@ -10,12 +10,12 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
- * Shared scale of the kit so heights read consistently for the player:
+ * Shared scale of the temple pieces so heights read consistently for the player:
  *  - 1 BLOCK (0.5u) is the unit of vertical measure (wall courses are ~0.48u, stair risers 0.2u).
  *  - Walking up a ledge up to STEP_UP (0.3u) is automatic (stairs, low slabs).
  *  - A jump peaks at JUMP_HEIGHT (0.68u): enough to mount ONE block (0.5u), never two (1.0u).
  */
-object KitUnits {
+object Units {
     const val BLOCK = 0.5f
     const val STEP_UP = 0.3f
     const val JUMP_HEIGHT = 1.3f
@@ -27,8 +27,8 @@ object KitUnits {
     val JUMP_V0: Float = sqrt(2f * GRAVITY * JUMP_HEIGHT)
 }
 
-/** Yaw-oriented solid box (footprint OBB in XZ + vertical range) built from an upright kit stone piece. */
-class KitBox {
+/** Yaw-oriented solid box (footprint OBB in XZ + vertical range) built from an upright carved stone piece. */
+class SolidBox {
     var cx = 0f
     var cz = 0f
     var ax = 1f // local X axis in XZ
@@ -41,15 +41,15 @@ class KitBox {
     var maxY = 0f
 }
 
-/** Static collision world rebuilt every frame from the kit's visible carved stone nodes. */
-class KitCollisionWorld {
+/** Static collision world rebuilt every frame from the visible carved stone nodes. */
+class CollisionWorld {
     /** When true the open ground follows [Terrain.height] instead of the flat y = 0 plane. */
     var useTerrain = false
-    val boxes = ArrayList<KitBox>(256)
-    private val pool = ArrayList<KitBox>(256)
+    val boxes = ArrayList<SolidBox>(256)
+    private val pool = ArrayList<SolidBox>(256)
     private val tmp = Vector3()
 
-    fun rebuild(nodes: List<KitStoneNode>) {
+    fun rebuild(nodes: List<StoneNode>) {
         boxes.clear()
         var used = 0
         for (i in 0 until nodes.size) {
@@ -70,7 +70,7 @@ class KitCollisionWorld {
                 (bb.min.z + bb.max.z) * 0.5f,
             ).mul(n.worldMatrix)
 
-            val box = if (used < pool.size) pool[used] else KitBox().also { pool.add(it) }
+            val box = if (used < pool.size) pool[used] else SolidBox().also { pool.add(it) }
             used++
 
             var axx = m[com.badlogic.gdx.math.Matrix4.M00]
@@ -98,7 +98,7 @@ class KitCollisionWorld {
 
     private fun hypot3(a: Float, b: Float, c: Float) = sqrt(a * a + b * b + c * c)
 
-    private fun overlaps(box: KitBox, x: Float, z: Float, r: Float): Boolean {
+    private fun overlaps(box: SolidBox, x: Float, z: Float, r: Float): Boolean {
         val dx = x - box.cx
         val dz = z - box.cz
         val lx = dx * box.ax + dz * box.az
@@ -172,7 +172,7 @@ class KitCollisionWorld {
 }
 
 /** Vertical capsule body: gravity, ledge stepping, jumping, ceilings and wall sliding. */
-class KitBody(val radius: Float, val height: Float) {
+class Body(val radius: Float, val height: Float) {
     val pos = Vector3()
     var vy = 0f
     var grounded = true
@@ -187,7 +187,7 @@ class KitBody(val radius: Float, val height: Float) {
         justLeftGround = true
     }
 
-    fun step(world: KitCollisionWorld, dt: Float, hVel: Vector3) {
+    fun step(world: CollisionWorld, dt: Float, hVel: Vector3) {
         justLanded = false
         justLeftGround = false
 
@@ -195,7 +195,7 @@ class KitBody(val radius: Float, val height: Float) {
         val n = max(1, ceil(travel / 0.12f).toInt())
         val sx = hVel.x * dt / n
         val sz = hVel.z * dt / n
-        val wallTol = if (grounded) KitUnits.STEP_UP else 0.02f
+        val wallTol = if (grounded) Units.STEP_UP else 0.02f
         for (i in 0 until n) {
             pos.x += sx
             pos.z += sz
@@ -203,12 +203,12 @@ class KitBody(val radius: Float, val height: Float) {
         }
 
         val footR = radius * 0.8f
-        val tol = if (grounded) KitUnits.STEP_UP else 0.02f + max(0f, -vy * dt)
+        val tol = if (grounded) Units.STEP_UP else 0.02f + max(0f, -vy * dt)
         val gy = world.groundHeight(pos.x, pos.z, footR, pos.y, tol)
         groundY = gy
 
         if (grounded && vy <= 0f) {
-            if (pos.y - gy <= KitUnits.STEP_UP + 0.001f) {
+            if (pos.y - gy <= Units.STEP_UP + 0.001f) {
                 pos.y = gy
                 vy = 0f
                 return
@@ -216,7 +216,7 @@ class KitBody(val radius: Float, val height: Float) {
             grounded = false // walked off a ledge
         }
 
-        vy -= KitUnits.GRAVITY * dt
+        vy -= Units.GRAVITY * dt
         var ny = pos.y + vy * dt
         if (vy > 0f) {
             val ceil = world.ceilingY(pos.x, pos.z, footR, pos.y + height, vy * dt)

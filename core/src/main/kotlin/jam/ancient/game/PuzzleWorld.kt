@@ -1,4 +1,4 @@
-package jam.ancient.kit
+package jam.ancient.game
 
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.math.Vector3
@@ -16,7 +16,7 @@ import kotlin.math.sin
 /**
  * The sanctuary puzzles, laid out on one shared lattice of [CELL] m cells with heights in whole metres.
  *
- * Rules (one role per kit piece):
+ * Rules (one role per piece):
  *  - Sun magnifier: fixed source, fires one way.
  *  - Laser relay: [E] turns it 90° clockwise; whatever light reaches its crystal leaves where its arrow points.
  *  - Splitter: same, but light leaves through both nozzles (arrow and 90° to its left).
@@ -28,7 +28,7 @@ import kotlin.math.sin
  *  - Light flies [BEAM_H] above the floor it starts on and stops at walls two levels higher, crates and closed gates.
  *  - Each wing's last beam leaves through its exit and crosses the causeway into the hub's core cradle.
  */
-class PuzzleWorld(private val kit: ArchitecturalKit) {
+class PuzzleWorld(private val structures: Structures) {
 
     enum class Dir(val dx: Int, val dz: Int) {
         N(0, -1), E(1, 0), S(0, 1), W(-1, 0);
@@ -47,12 +47,12 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
         val powered: Boolean get() = links.any { it.on }
     }
 
-    private class Sun(gx: Int, gz: Int, level: Int, val dir: Dir, val mech: ArchitecturalKit.Mechanism) : Piece(gx, gz, level)
+    private class Sun(gx: Int, gz: Int, level: Int, val dir: Dir, val mech: Structures.Mechanism) : Piece(gx, gz, level)
 
     private class Relay(
         gx: Int, gz: Int, level: Int,
         val startDir: Dir, val solveDir: Dir, val splitter: Boolean,
-        val mech: ArchitecturalKit.Mechanism,
+        val mech: Structures.Mechanism,
     ) : Piece(gx, gz, level) {
         var dir = startDir
         var lit = false
@@ -60,21 +60,21 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
         fun outputs(): Array<Dir> = if (splitter) arrayOf(dir, dir.ccw) else arrayOf(dir)
     }
 
-    private class Obelisk(gx: Int, gz: Int, level: Int, val mech: ArchitecturalKit.Mechanism) : Piece(gx, gz, level), Source {
+    private class Obelisk(gx: Int, gz: Int, level: Int, val mech: Structures.Mechanism) : Piece(gx, gz, level), Source {
         var lit = false
         override val powerOut: Boolean get() = lit
     }
 
-    private class Plate(gx: Int, gz: Int, level: Int, val mech: ArchitecturalKit.Mechanism) : Piece(gx, gz, level), Source {
+    private class Plate(gx: Int, gz: Int, level: Int, val mech: Structures.Mechanism) : Piece(gx, gz, level), Source {
         var pressed = false
         override val powerOut: Boolean get() = pressed
     }
 
-    private class Shutter(gx: Int, gz: Int, level: Int, val mech: ArchitecturalKit.Mechanism) : Piece(gx, gz, level) {
+    private class Shutter(gx: Int, gz: Int, level: Int, val mech: Structures.Mechanism) : Piece(gx, gz, level) {
         var open = 0f
     }
 
-    private class Lift(gx: Int, gz: Int, level: Int, val rise: Int, val mech: ArchitecturalKit.Mechanism) : Piece(gx, gz, level) {
+    private class Lift(gx: Int, gz: Int, level: Int, val rise: Int, val mech: Structures.Mechanism) : Piece(gx, gz, level) {
         val top: Float get() = level + LIFT_REST + mech.platforms.first().curLift
     }
 
@@ -82,22 +82,22 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
         override val powerOut: Boolean get() = gp.ringSteps.all { ((it % 8) + 8) % 8 == 0 }
     }
 
-    private class Cradle(gx: Int, gz: Int, level: Int, val mech: ArchitecturalKit.Mechanism) : Piece(gx, gz, level), Source {
+    private class Cradle(gx: Int, gz: Int, level: Int, val mech: Structures.Mechanism) : Piece(gx, gz, level), Source {
         val inputs = HashSet<Dir>()
         var full = false
         override val powerOut: Boolean get() = full
     }
 
-    private class Altar(gx: Int, gz: Int, level: Int, val mech: ArchitecturalKit.Mechanism) : Piece(gx, gz, level)
+    private class Altar(gx: Int, gz: Int, level: Int, val mech: Structures.Mechanism) : Piece(gx, gz, level)
 
     private class Block(gx: Int, gz: Int, level: Int, val top: Float, val radius: Float) : Piece(gx, gz, level)
 
-    private class Link(val source: Source, val run: ArchitecturalKit.ConduitRun, val path: List<Vector3>, val length: Float) {
+    private class Link(val source: Source, val run: Structures.ConduitRun, val path: List<Vector3>, val length: Float) {
         val on: Boolean get() = source.powerOut
-        val beads = ArrayList<KitNode>()
+        val beads = ArrayList<SceneNode>()
     }
 
-    private class Crate(val startGx: Int, val startGz: Int, val solveGx: Int, val solveGz: Int, val startLevel: Int, val node: KitNode) {
+    private class Crate(val startGx: Int, val startGz: Int, val solveGx: Int, val solveGz: Int, val startLevel: Int, val node: SceneNode) {
         var level = startLevel
         var gx = startGx
         var gz = startGz
@@ -126,9 +126,9 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
 
     private class BeamSeg(val start: Vector3 = Vector3(), val end: Vector3 = Vector3(), var open: Boolean = false, var grand: Boolean = false)
 
-    private class BeamVis(val root: KitNode, val body: KitNode, val tail: KitNode, val halo: KitNode)
+    private class BeamVis(val root: SceneNode, val body: SceneNode, val tail: SceneNode, val halo: SceneNode)
 
-    val root = KitNode()
+    val root = SceneNode()
     var onEvent: (String) -> Unit = {}
 
     val spawn = Vector3()
@@ -140,7 +140,7 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
     var swordPulled = false
         private set
     val cradleCorePos = Vector3()
-    private var cradleCore: KitNode? = null
+    private var cradleCore: SceneNode? = null
     private var time = 0f
 
     private val areas = ArrayList<Area>()
@@ -157,33 +157,33 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
     private val foldRecs = ArrayList<FoldRec>()
     private lateinit var cradle: Cradle
     private lateinit var altar: Altar
-    private lateinit var swordNode: KitNode
+    private lateinit var swordNode: SceneNode
 
     private val segs = ArrayList<BeamSeg>()
     private var segCount = 0
     private val beamPool = ArrayList<BeamVis>()
-    private val beadPool = ArrayList<KitNode>()
+    private val beadPool = ArrayList<SceneNode>()
     private val visited = HashSet<Long>()
     private lateinit var beadMesh: com.badlogic.gdx.graphics.Mesh
-    private lateinit var beadMat: KitStandardMat
-    private lateinit var beamBeadMat: KitBasicMat
+    private lateinit var beadMat: StandardMaterial
+    private lateinit var beamBeadMat: BasicMaterial
 
     private var pullT = 1f
     private val pullFrom = Vector3()
     private val pullTo = Vector3()
     private var pullYaw = 0f
 
-    private val runeOn = KitColors.hexToLinear(0x36efff)
-    private val runeOff = KitColors.hexToLinear(0x2c3236)
+    private val runeOn = Colors.hexToLinear(0x36efff)
+    private val runeOff = Colors.hexToLinear(0x2c3236)
 
     private val tmpA = Vector3()
     private val tmpB = Vector3()
     private val tmpP = Vector3()
 
     init {
-        beadMesh = kit.track(PolyhedronBuilder.createBoxMesh(0.13f, 0.06f, 0.13f))
-        beadMat = KitStandardMat(KitColors.hexToLinear(0xb8faff), KitColors.hexToLinear(0xb8faff), 2.5f, 0.25f, 0.1f)
-        beamBeadMat = KitBasicMat(KitColors.hexToLinear(0xfff4d8), 1f)
+        beadMesh = structures.track(PolyhedronBuilder.createBoxMesh(0.13f, 0.06f, 0.13f))
+        beadMat = StandardMaterial(Colors.hexToLinear(0xb8faff), Colors.hexToLinear(0xb8faff), 2.5f, 0.25f, 0.1f)
+        beamBeadMat = BasicMaterial(Colors.hexToLinear(0xfff4d8), 1f)
         buildHub()
         buildEast()
         buildWest()
@@ -210,10 +210,10 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
     private fun buildHub() {
         val a = area(0, 0, Array(13) { "............." }, null)
         cradle = Cradle(a.gx(6), a.gz(6), 0, mech("core_cradle", a.gx(6), a.gz(6), 0, 0f)).also { put(it) }
-        cradleCore = kit.lastCradleCore
+        cradleCore = structures.lastCradleCore
         cradleCorePos.set(wx(a.gx(6)), baseY + CRADLE_CORE_Y, wz(a.gz(6)))
         altar = Altar(a.gx(6), a.gz(9), 0, mech("sword_altar", a.gx(6), a.gz(9), 0, PI.toFloat())).also { put(it) }
-        swordNode = kit.altarSword ?: error("altar sword")
+        swordNode = structures.altarSword ?: error("altar sword")
         link(cradle, altar, listOf(a.gx(6) to a.gz(6), a.gx(6) to a.gz(9)), 1.7f, 2.4f)
         for ((c, r) in listOf(3 to 3, 9 to 3, 3 to 9, 9 to 9)) decor("capital", a.gx(c), a.gz(r), 0)
     }
@@ -370,7 +370,7 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
 
     private fun cells(a: Area, vararg corners: Pair<Int, Int>): List<Pair<Int, Int>> = corners.map { a.gx(it.first) to a.gz(it.second) }
 
-    private fun place(node: KitNode, gx: Int, gz: Int, level: Float, rotY: Float = 0f, cull: Float = 16f): KitNode {
+    private fun place(node: SceneNode, gx: Int, gz: Int, level: Float, rotY: Float = 0f, cull: Float = 16f): SceneNode {
         node.position.set(wx(gx), baseY + level, wz(gz))
         node.rotY = rotY
         node.cullRadius = cull
@@ -378,8 +378,8 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
         return node
     }
 
-    private fun mech(key: String, gx: Int, gz: Int, level: Int, rotY: Float, lift: Float = 0f): ArchitecturalKit.Mechanism {
-        val m = kit.buildMechanism(key)
+    private fun mech(key: String, gx: Int, gz: Int, level: Int, rotY: Float, lift: Float = 0f): Structures.Mechanism {
+        val m = structures.buildMechanism(key)
         place(m.node, gx, gz, level.toFloat() + lift, rotY)
         return m
     }
@@ -395,7 +395,7 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
         val gx = a.gx(c)
         val gz = a.gz(r)
         val lv = a.height(gx, gz)
-        place(kit.buildLedge(1.6f, 1.6f, PLINTH), gx, gz, lv.toFloat())
+        place(structures.buildLedge(1.6f, 1.6f, PLINTH), gx, gz, lv.toFloat())
         val m = mech(if (splitter) "splitter" else "laser", gx, gz, lv, 0f, PLINTH)
         return Relay(gx, gz, lv, start, solve, splitter, m).also { relays.add(it); put(it) }
     }
@@ -425,7 +425,7 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
         val gx = a.gx(c)
         val gz = a.gz(r)
         val lv = a.height(gx, gz)
-        val m = kit.buildMechanism("platform", rise - LIFT_REST)
+        val m = structures.buildMechanism("platform", rise - LIFT_REST)
         place(m.node, gx, gz, lv + LIFT_REST - LIFT_TOP)
         m.node.scale.set(LIFT_SCALE, 1f, LIFT_SCALE)
         return Lift(gx, gz, lv, rise, m).also { lifts.add(it); put(it) }
@@ -434,8 +434,8 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
     private fun gearMachine(a: Area, c: Int, r: Int, level: Int): Gears {
         val gx = a.gx(c)
         val gz = a.gz(r)
-        val node = place(kit.buildStructure("gears") ?: error("gears"), gx, gz, level.toFloat(), cull = 20f)
-        val gp = kit.animatedGearPuzzles.last()
+        val node = place(structures.buildStructure("gears") ?: error("gears"), gx, gz, level.toFloat(), cull = 20f)
+        val gp = structures.animatedGearPuzzles.last()
         val levers = node.children.filter { it.leverIndex != null }.sortedBy { it.leverIndex }
             .map { Vector3(node.position).add(it.position) }
         val g = Gears(gx, gz, level, gp, levers)
@@ -448,17 +448,17 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
     private fun stairs(a: Area, c: Int, r: Int, from: Int, up: Dir) {
         val gx = a.gx(c)
         val gz = a.gz(r)
-        place(kit.buildStairFlight(from.toFloat(), run = CELL, width = CELL), gx, gz, 0f, atan2(-up.dx.toFloat(), -up.dz.toFloat()))
+        place(structures.buildStairFlight(from.toFloat(), run = CELL, width = CELL), gx, gz, 0f, atan2(-up.dx.toFloat(), -up.dz.toFloat()))
         put(Block(gx, gz, 0, from + 1f, 1f))
     }
 
     private fun decor(key: String, gx: Int, gz: Int, level: Int) {
-        place(kit.buildStructure(key) ?: error(key), gx, gz, level.toFloat())
+        place(structures.buildStructure(key) ?: error(key), gx, gz, level.toFloat())
         put(Block(gx, gz, level, level + 4f, 0.5f))
     }
 
     private fun crate(a: Area, c: Int, r: Int, sc: Int, sr: Int) {
-        val node = kit.buildStructure("crate") ?: error("crate")
+        val node = structures.buildStructure("crate") ?: error("crate")
         node.scale.set(CRATE_SCALE, CRATE_SCALE, CRATE_SCALE)
         node.cullRadius = 8f
         root.add(node)
@@ -507,13 +507,13 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
         pts.reverse()
         trim(pts, trimB)
         pts.reverse()
-        val run = kit.buildConduitRun(pts)
+        val run = structures.buildConduitRun(pts)
         root.add(run.node.also { it.cullRadius = 0f })
         var len = 0f
         for (i in 0 until pts.size - 1) len += pts[i].dst(pts[i + 1])
         val l = Link(from, run, pts, len)
         val n = max(2, (len / 1.6f).toInt())
-        repeat(n) { l.beads.add(KitStandardNode(beadMesh, beadMat).also { b -> root.add(b) }) }
+        repeat(n) { l.beads.add(StandardNode(beadMesh, beadMat).also { b -> root.add(b) }) }
         links.add(l)
         to.links.add(l)
         if (from is Obelisk && pts.size >= 2) {
@@ -550,7 +550,7 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
                 d++
             }
             for (dr in 0 until d) for (k in 0 until w) done[r + dr][c + k] = true
-            val node = kit.buildLedge(w * CELL, d * CELL, h + SINK)
+            val node = structures.buildLedge(w * CELL, d * CELL, h + SINK)
             node.position.set(wx(a.gx(c)) + (w - 1) * CELL * 0.5f, baseY - SINK, wz(a.gz(r)) + (d - 1) * CELL * 0.5f)
             node.cullRadius = max(w, d) * CELL + 6f
             root.add(node)
@@ -567,7 +567,7 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
                 for (side in intArrayOf(-2, 2)) {
                     val gx = gx0 + dx * k + dz * side
                     val gz = gz0 + dz * k + dx * side
-                    place(kit.buildStructure("small") ?: error("small"), gx, gz, 0f)
+                    place(structures.buildStructure("small") ?: error("small"), gx, gz, 0f)
                 }
                 k += 5
             }
@@ -594,7 +594,7 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
 
     // ------------------------------------------------------------------ awakening fold
 
-    private class FoldRec(val node: KitNode, val pos: Vector3, val rx: Float, val ry: Float, val rz: Float, val scale: Vector3, val cull: Float, val h1: Float, val h2: Float)
+    private class FoldRec(val node: SceneNode, val pos: Vector3, val rx: Float, val ry: Float, val rz: Float, val scale: Vector3, val cull: Float, val h1: Float, val h2: Float)
 
     /** Freezes the puzzles and records every piece so [fold] can fly them into the Colossus. */
     fun beginFold() {
@@ -759,7 +759,7 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
         if (locked(t)) return false
         when (t) {
             is Target.Turn -> t.relay.dir = t.relay.dir.cw
-            is Target.Lever -> kit.applyGearLever(t.gears.gp, t.index)
+            is Target.Lever -> structures.applyGearLever(t.gears.gp, t.index)
             is Target.Pull -> startPull(t.crate, p)
             is Target.Sword -> {
                 if (swordPulled) return false
@@ -839,7 +839,7 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
         c.push = 0f
     }
 
-    private fun updateCrates(dt: Float, ctrl: KitPlayerController?) {
+    private fun updateCrates(dt: Float, ctrl: PlayerController?) {
         for (c in crates) {
             if (c.moving) {
                 c.t = min(1f, c.t + dt / CRATE_MOVE)
@@ -877,14 +877,14 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
 
     // ------------------------------------------------------------------ simulation
 
-    fun update(dt: Float, t: Float, ctrl: KitPlayerController) {
+    fun update(dt: Float, t: Float, ctrl: PlayerController) {
         time = t
         collectTargets(ctrl.body.pos)
         step(dt, t, ctrl.body.pos, ctrl)
         sync(dt, t)
     }
 
-    private fun step(dt: Float, t: Float, p: Vector3, ctrl: KitPlayerController?) {
+    private fun step(dt: Float, t: Float, p: Vector3, ctrl: PlayerController?) {
         updateCrates(dt, ctrl)
         for (pl in plates) {
             val onIt = abs(p.x - wx(pl.gx)) < 0.95f && abs(p.z - wz(pl.gz)) < 0.95f && abs(p.y - (baseY + pl.level)) < 0.4f
@@ -980,22 +980,22 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
     // ------------------------------------------------------------------ visuals
 
     private fun sync(dt: Float, t: Float) {
-        for (s in suns) kit.updateMechanism(s.mech, dt, t)
+        for (s in suns) structures.updateMechanism(s.mech, dt, t)
         for (r in relays) {
             val l = r.mech.lasers.first()
             l.stepIndex = stepIndex(r.dir)
             r.mech.powered = r.lit
-            kit.updateMechanism(r.mech, dt, t)
+            structures.updateMechanism(r.mech, dt, t)
             l.runeMat?.let { m ->
                 m.colorLinear.set(if (r.locked) runeOff else runeOn)
                 m.emissiveIntensity = if (r.locked) 0f else 1.45f
             }
         }
-        for (o in obelisks) { o.mech.powered = o.lit; kit.updateMechanism(o.mech, dt, t) }
-        for (pl in plates) { pl.mech.powered = pl.pressed; kit.updateMechanism(pl.mech, dt, t) }
-        for (s in shutters) { s.mech.powered = s.powered; kit.updateMechanism(s.mech, dt, t) }
+        for (o in obelisks) { o.mech.powered = o.lit; structures.updateMechanism(o.mech, dt, t) }
+        for (pl in plates) { pl.mech.powered = pl.pressed; structures.updateMechanism(pl.mech, dt, t) }
+        for (s in shutters) { s.mech.powered = s.powered; structures.updateMechanism(s.mech, dt, t) }
         for (l in lifts) {
-            kit.updateMechanism(l.mech, dt, t)
+            structures.updateMechanism(l.mech, dt, t)
             val lp = l.mech.platforms.first()
             val glow = if (l.powered) 1f else 0f
             lp.slabGlowMat.emissiveIntensity = 0.25f + 1.55f * glow
@@ -1003,9 +1003,9 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
             lp.liftLight.intensity = 0.15f + 1.95f * glow
         }
         cradle.mech.powered = cradle.full
-        kit.updateMechanism(cradle.mech, dt, t)
+        structures.updateMechanism(cradle.mech, dt, t)
         altar.mech.powered = altar.powered || swordPulled
-        kit.updateMechanism(altar.mech, dt, t)
+        structures.updateMechanism(altar.mech, dt, t)
         val pulse = 0.85f + 0.15f * sin(t * 3.2f)
         for (l in links) {
             l.run.glowMat.colorLinear.set(if (l.on) runeOn else runeOff)
@@ -1036,10 +1036,10 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
         out.set(path.last())
     }
 
-    private fun layers(holder: KitNode, tapered: Boolean) {
+    private fun layers(holder: SceneNode, tapered: Boolean) {
         fun layer(r: Float, hex: Int, scale: Float, opacity: Float) {
-            val m = kit.track(PolyhedronBuilder.createCylinderMesh(if (tapered) r * 0.04f else r, r, 1f, 8))
-            holder.add(KitBasicNode(m, KitBasicMat(KitColors.hexToLinear(hex).scl(scale), opacity)).apply {
+            val m = structures.track(PolyhedronBuilder.createCylinderMesh(if (tapered) r * 0.04f else r, r, 1f, 8))
+            holder.add(BasicNode(m, BasicMaterial(Colors.hexToLinear(hex).scl(scale), opacity)).apply {
                 rotX = (PI / 2.0).toFloat()
                 position.set(0f, 0f, 0.5f)
             })
@@ -1050,16 +1050,16 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
     }
 
     private fun beamVis(): BeamVis {
-        val n = KitNode()
+        val n = SceneNode()
         n.cullRadius = 70f
-        val body = KitNode()
+        val body = SceneNode()
         layers(body, false)
-        val tail = KitNode()
+        val tail = SceneNode()
         layers(tail, true)
-        val halo = KitNode()
-        halo.add(KitBasicNode(kit.track(PolyhedronBuilder.createIcosahedronMesh(0.5f, 1)), KitBasicMat(KitColors.hexToLinear(0xff6a1a).scl(0.8f), 0.12f)))
-        halo.add(KitBasicNode(kit.track(PolyhedronBuilder.createIcosahedronMesh(0.24f, 1)), KitBasicMat(KitColors.hexToLinear(0xffa040), 0.3f)))
-        halo.add(KitBasicNode(kit.track(PolyhedronBuilder.createIcosahedronMesh(0.1f, 1)), KitBasicMat(KitColors.hexToLinear(0xfff0d0), 0.85f)))
+        val halo = SceneNode()
+        halo.add(BasicNode(structures.track(PolyhedronBuilder.createIcosahedronMesh(0.5f, 1)), BasicMaterial(Colors.hexToLinear(0xff6a1a).scl(0.8f), 0.12f)))
+        halo.add(BasicNode(structures.track(PolyhedronBuilder.createIcosahedronMesh(0.24f, 1)), BasicMaterial(Colors.hexToLinear(0xffa040), 0.3f)))
+        halo.add(BasicNode(structures.track(PolyhedronBuilder.createIcosahedronMesh(0.1f, 1)), BasicMaterial(Colors.hexToLinear(0xfff0d0), 0.85f)))
         n.add(body)
         n.add(tail)
         root.add(n)
@@ -1068,8 +1068,8 @@ class PuzzleWorld(private val kit: ArchitecturalKit) {
         return BeamVis(n, body, tail, halo)
     }
 
-    private fun beamBead(): KitNode {
-        val n = KitBasicNode(kit.track(PolyhedronBuilder.createOctahedronMesh(0.11f)), beamBeadMat)
+    private fun beamBead(): SceneNode {
+        val n = BasicNode(structures.track(PolyhedronBuilder.createOctahedronMesh(0.11f)), beamBeadMat)
         n.cullRadius = 6f
         root.add(n)
         return n

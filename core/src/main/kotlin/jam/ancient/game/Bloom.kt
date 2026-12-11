@@ -1,4 +1,4 @@
-package jam.ancient.kit
+package jam.ancient.game
 
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.GL20
@@ -14,7 +14,7 @@ import jam.ancient.render.Atmosphere
 import jam.ancient.render.shader
 
 /** Glow for emissive surfaces: the display-encoded scene is rendered offscreen, its saturated highlights are blurred and added back. */
-class KitBloom : Disposable {
+class Bloom : Disposable {
     var rayScale = 1f
     private val quad = Mesh(true, 3, 3, VertexAttribute.Position()).apply {
         setVertices(floatArrayOf(-1f, -1f, 0f, 3f, -1f, 0f, -1f, 3f, 0f))

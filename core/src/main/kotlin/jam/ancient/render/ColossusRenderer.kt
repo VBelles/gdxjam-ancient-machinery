@@ -324,7 +324,7 @@ vec3 displayEncode(vec3 x) {
     return c * mix(vec3(1.00, 0.96, 0.96), vec3(1.04, 1.00, 0.92), smoothstep(0.18, 0.78, luma));
 }
 
-vec3 kitFog(vec3 color, vec3 worldPos, vec3 camPos, vec3 fogCol, float fogScale) {
+vec3 sceneFog(vec3 color, vec3 worldPos, vec3 camPos, vec3 fogCol, float fogScale) {
     float d = length(camPos - worldPos);
     float f = 1.0 - exp(-0.00005 * d * d);
     return mix(color, fogCol, clamp(f * fogScale, 0.0, 1.0));
@@ -335,8 +335,8 @@ vec3 kitFog(vec3 color, vec3 worldPos, vec3 camPos, vec3 fogCol, float fogScale)
             if (!enabled) return src
             return src
                 .replace("void main()", DISPLAY_GLSL + "\nvoid main()")
-                .replace("color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, fogScale);", "color = kitFog(displayEncode(color), v_world, u_camPos, u_fog, fogScale);")
-                .replace("color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);", "color = kitFog(displayEncode(color), v_world, u_camPos, u_fog, 1.0);")
+                .replace("color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, fogScale);", "color = sceneFog(displayEncode(color), v_world, u_camPos, u_fog, fogScale);")
+                .replace("color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);", "color = sceneFog(displayEncode(color), v_world, u_camPos, u_fog, 1.0);")
         }
 
         val DEPTH_VERTEX = """
