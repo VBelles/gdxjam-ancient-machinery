@@ -1,6 +1,6 @@
 # Audio Credits & Licenses (100% CC0 Public Domain — Non-AI)
 
-All music and sound effects in `assets/audio/` are derived from human-created **CC0 1.0 Universal (Public Domain)** recordings on OpenGameArt.org, edited/layered/mastered with `ffmpeg` (pitch shifting, filtering, reverb, trimming, and loudness leveling) to fit *Ancient Machinery*.
+All music and sound effects in `assets/audio/` are derived from human-created **CC0 1.0 Universal (Public Domain)** recordings on OpenGameArt.org, edited/layered/mastered with `ffmpeg` (pitch shifting, filtering, reverb, trimming, and loudness leveling) to fit *Colossus Awake*.
 
 ## Music Sources (CC0 1.0)
 - **`music_dormant.mp3`** — Adapted from *Dungeon Ambience* (`dungeon002_0.ogg`) by yd

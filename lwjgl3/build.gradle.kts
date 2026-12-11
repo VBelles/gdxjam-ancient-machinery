@@ -1,4 +1,6 @@
 import io.github.fourlastor.construo.Target
+import java.nio.file.Files
+import java.nio.file.Paths
 
 plugins {
     application
@@ -12,7 +14,7 @@ dependencies {
 }
 
 application {
-    mainClass.set("jam.ancient.lwjgl3.Lwjgl3LauncherKt")
+    mainClass.set("jam.colossusawake.lwjgl3.Lwjgl3LauncherKt")
     if (System.getProperty("os.name").contains("Mac")) {
         applicationDefaultJvmArgs = listOf("-XstartOnFirstThread")
     }
@@ -64,6 +66,31 @@ construo {
             architecture.set(Target.Architecture.AARCH64)
             jdkUrl.set("${jdk}_aarch64_mac_hotspot_21.0.13.1_2.tar.gz")
             identifier.set("io.github.vbelles.colossusawake")
+        }
+    }
+}
+
+// macOS keeps the signature of non-binary files inside Contents/MacOS in extended attributes, which zips drop, so a
+// downloaded app looks "damaged". Move them to Resources behind symlinks, sign ad hoc and zip with symlinks intact.
+listOf("MacM1" to "macM1", "MacX64" to "macX64").forEach { (task, dir) ->
+    tasks.matching { it.name == "package$task" }.configureEach {
+        doLast {
+            val root = layout.buildDirectory.dir("construo/$dir").get().asFile
+            val contents = File(root, "Colossus Awake.app/Contents")
+            fun run(vararg cmd: String) = providers.exec { workingDir(root); commandLine(*cmd) }.result.get()
+            run("chmod", "-R", "u+w", contents.parent)
+            File(contents, "Resources").mkdirs()
+            for (name in listOf("app", "runtime", "colossus-awake.jar")) {
+                val link = File(contents, "MacOS/$name").toPath()
+                if (Files.isSymbolicLink(link)) continue
+                Files.move(link, File(contents, "Resources/$name").toPath())
+                Files.createSymbolicLink(link, Paths.get("../Resources/$name"))
+            }
+            run("xattr", "-cr", contents.parent)
+            run("codesign", "--force", "--deep", "--sign", "-", contents.parent)
+            val zip = layout.buildDirectory.file("construo/dist/colossus-awake-$dir.zip").get().asFile
+            zip.delete()
+            run("zip", "-qry", zip.absolutePath, "Colossus Awake.app")
         }
     }
 }

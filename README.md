@@ -8,7 +8,7 @@ unlike the old GWT backend.
 
 | Module   | What                                      |
 |----------|-------------------------------------------|
-| `core`   | The game (`jam.ancient.AncientMachinery`) |
+| `core`   | The game (`jam.colossusawake.ColossusAwake`) |
 | `lwjgl3` | Desktop launcher                          |
 | `web`    | TeaVM web launcher                        |
 | `assets` | Shared assets, working dir for desktop    |

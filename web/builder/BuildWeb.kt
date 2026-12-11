@@ -11,13 +11,13 @@ fun main(args: Array<String>) {
 
     val backend = WebBackend()
         .setWebAssembly(target == "wasm")
-        .setHtmlTitle("Ancient Machinery")
+        .setHtmlTitle("Colossus Awake")
         .setStartJettyAfterBuild(serve)
         .setJettyPort(8080)
 
     TeaBuilder(backend)
         .addAssets(AssetFileHandle("assets"))
-        .setMainClass("jam.ancient.web.WebLauncherKt")
+        .setMainClass("jam.colossusawake.web.WebLauncherKt")
         .setOptimizationLevel(TeaVMOptimizationLevel.SIMPLE)
         .setObfuscated(false)
         .build(output)

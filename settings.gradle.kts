@@ -11,5 +11,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "ancient-machinery"
+rootProject.name = "colossus-awake"
 include("core", "lwjgl3", "web")

@@ -12,7 +12,7 @@ gdxTeaVM {
     assets(rootProject.file("assets"))
 
     webDefaults {
-        mainClass.set("jam.ancient.web.WebLauncherKt")
+        mainClass.set("jam.colossusawake.web.WebLauncherKt")
         htmlTitle.set("Colossus Awake")
         obfuscated.set(false)
     }

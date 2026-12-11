@@ -47,7 +47,7 @@ when (args.firstOrNull()) {
         val classes = File(out, "desktop/classes")
         compile(classes, desktopCp, "core/src/main/kotlin", "lwjgl3/src/main/kotlin")
         val jvmArgs = listOfNotNull("-XstartOnFirstThread".takeIf { isMac }, "--enable-native-access=ALL-UNNAMED")
-        run(java, *jvmArgs.toTypedArray(), "-cp", cp(classes, stdlib, desktopCp), "jam.ancient.lwjgl3.Lwjgl3LauncherKt", dir = File(root, "assets"))
+        run(java, *jvmArgs.toTypedArray(), "-cp", cp(classes, stdlib, desktopCp), "jam.colossusawake.lwjgl3.Lwjgl3LauncherKt", dir = File(root, "assets"))
     }
     "js", "wasm" -> {
         val target = args[0]
