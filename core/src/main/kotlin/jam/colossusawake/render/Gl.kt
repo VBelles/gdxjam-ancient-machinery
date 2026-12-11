@@ -19,6 +19,24 @@ object Atmosphere {
     /** Prevailing desert wind direction for drifting sand, grass sway, and cloak physics. */
     val windDir: Vector3 = Vector3(0.85f, 0.05f, 0.52f).nor()
 
+    const val HORIZON_GLSL = """
+vec3 horizonHaze(vec3 dir, vec3 lightDir, vec3 fog) {
+    float sunDot = max(dot(dir, lightDir), 0.0);
+    vec3 coolHaze = vec3(0.56, 0.66, 0.78);
+    vec3 warmHaze = vec3(0.95, 0.78, 0.56);
+    vec3 horizonCol = mix(coolHaze, fog, 0.72);
+    return mix(horizonCol, warmHaze, pow(sunDot, 3.0) * 0.68);
+}
+"""
+
+    /** Distance in optical depths. Keep some terrain contrast beyond the first valley wall. */
+    const val LANDSCAPE_GLSL = HORIZON_GLSL + """
+float landscapeMist(float d) {
+    float d2 = d * d;
+    return 1.0 - exp(-d2 / (1.0 + 0.56 * d2));
+}
+"""
+
     /**
      * Cohesive aerial perspective fog: cool cerulean-apricot atmospheric scatter
      * with warm golden Mie glow toward the sun and clean horizon dissolve.

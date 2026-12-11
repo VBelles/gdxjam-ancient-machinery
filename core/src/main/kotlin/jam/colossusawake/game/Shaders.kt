@@ -13,6 +13,8 @@ import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.RandomXS128
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
+import jam.colossusawake.render.Atmosphere
+import jam.colossusawake.render.ColossusRenderer
 import jam.colossusawake.render.ShadowMapper
 import jam.colossusawake.render.shader
 import kotlin.math.PI
@@ -196,6 +198,13 @@ class RenderContext : Disposable {
         shadowFbo.end()
     }
 
+    fun bindLandscape(s: ShaderProgram, projView: Matrix4, camPos: Vector3, fogScale: Float) {
+        bindCommonLighting(s, projView, camPos)
+        val f = Atmosphere.fog
+        s.setUniformf("u_hzFog", f.r, f.g, f.b)
+        s.setUniformf("u_fogScale", fogScale)
+    }
+
     fun bindCommonLighting(s: ShaderProgram, projView: Matrix4, camPos: Vector3) {
         farFbo.colorBufferTexture.bind(SHADOW_TEX_UNIT + 1)
         shadowFbo.colorBufferTexture.bind(SHADOW_TEX_UNIT)
@@ -371,7 +380,7 @@ object Shaders {
     /**
      * Shared GLSL: PBR lighting, soft shadows, exp2 fog, ACES tone mapping and sRGB encoding.
      */
-    val GLSL_THREE_PBR_COMMON = jam.colossusawake.world.Terrain.GLSL_HEIGHT.replace("terrainFlatten", "aoFlatten").replace("terrainHeight", "aoHeight") + """
+    val GLSL_THREE_PBR_COMMON = jam.colossusawake.world.Terrain.GLSL_HEIGHT.replace("terrainHeight", "aoHeight") + """
 uniform vec3 u_camPos;
 uniform vec3 u_sunDir;
 uniform vec3 u_sunColor;
@@ -498,7 +507,13 @@ vec3 evalThreeStandardLighting(
         }
     }
 
+#ifdef DESERT_GROUND
+    // Interpolated triangle heights deviate from the analytical hills on the coarse outer grid.
+    // The ground is its own AO reference, so never re-sample the heightfield here.
+    float aoH = 0.0;
+#else
     float aoH = worldPos.y - aoHeight(worldPos.xz);
+#endif
     float aoGround = mix(0.5, 1.0, smoothstep(0.0, 1.1, aoH));
     float aoSide = mix(0.78, 1.0, smoothstep(-0.2, 0.6, N.y));
     float ao = aoGround * aoSide;
@@ -553,6 +568,18 @@ vec3 srgbToLinear(vec3 c) {
     vec3 lo = c / 12.92;
     vec3 hi = pow((c + 0.055) / 1.055, vec3(2.4));
     return mix(lo, hi, step(vec3(0.04045), c));
+}
+"""
+
+    val LANDSCAPE = GLSL_THREE_PBR_COMMON + ColossusRenderer.DISPLAY_GLSL + Atmosphere.LANDSCAPE_GLSL + """
+uniform vec3 u_hzFog;
+uniform float u_fogScale;
+
+vec3 landscapeColor(vec3 lit, vec3 ray, float edge) {
+    float mist = landscapeMist(length(ray) * u_fogDensity * u_fogScale);
+    vec3 surface = linearToSRGB(ACESFilmicToneMapping(lit));
+    vec3 haze = displayEncode(horizonHaze(normalize(ray), u_sunDir, u_hzFog));
+    return mix(surface, haze, mix(mist, 1.0, edge));
 }
 """
 

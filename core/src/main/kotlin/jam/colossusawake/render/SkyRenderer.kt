@@ -70,6 +70,8 @@ uniform vec3 u_fog;
 uniform float u_time;
 out vec4 fragColor;
 
+${Atmosphere.HORIZON_GLSL}
+
 float hash21(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
     p += dot(p, p + 45.32);
@@ -138,10 +140,7 @@ void main() {
 
     // Seamless sunlit horizon mist band matching applyVolumetricFog at far distance.
     float horizonMist = exp(-abs(dir.y) * 7.5);
-    vec3 coolHaze = vec3(0.56, 0.66, 0.78);
-    vec3 warmHaze = vec3(0.95, 0.78, 0.56);
-    vec3 horizonCol = mix(coolHaze, u_fog, 0.72);
-    horizonCol = mix(horizonCol, warmHaze, pow(sunDot, 3.0) * 0.68);
+    vec3 horizonCol = horizonHaze(dir, u_lightDir, u_fog);
     sky = mix(sky, horizonCol, horizonMist * 0.92);
 
     fragColor = vec4(sky, 1.0);

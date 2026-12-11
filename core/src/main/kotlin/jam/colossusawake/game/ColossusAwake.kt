@@ -1135,7 +1135,7 @@ class ColossusAwake(
         val s = if (depth) renderCtx.decorDepthShader else renderCtx.decorShader
         s.bind()
         if (depth) s.setUniformMatrix("u_projView", view.combined)
-        else renderCtx.bindCommonLighting(s, view.combined, view.position)
+        else renderCtx.bindLandscape(s, view.combined, view.position, ground.fogScale)
         decor.render(view, renderCtx.cullCenter, s)
         decorSmall.render(view, renderCtx.cullCenter, s)
     }
@@ -1181,13 +1181,13 @@ class ColossusAwake(
         val bg = renderCtx.clearColorSRGB()
         ScreenUtils.clear(bg.r, bg.g, bg.b, 1f, true)
 
-        sky.render(camera, time)
-        mountains.render(camera)
         fx.waveRipples(ground.ripples)
         val hb = horizonBlend()
         ground.stretch = HORIZON_STRETCH
         ground.fogScale = MathUtils.lerp(PLAY_GROUND_FOG, HORIZON_GROUND_FOG, hb)
         ground.render(renderCtx, camera.combined, camera.position)
+        sky.render(camera, time)
+        mountains.render(camera)
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glDepthMask(true)
         Gdx.gl.glDisable(GL20.GL_BLEND)

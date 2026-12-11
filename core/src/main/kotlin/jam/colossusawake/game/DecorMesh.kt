@@ -172,7 +172,7 @@ void main() {
     fragColor = vec4(enc - enc.yzz * vec3(1.0 / 255.0, 1.0 / 255.0, 0.0), 1.0);
 }
 """
-    val COLOR = FADE + Shaders.GLSL_THREE_PBR_COMMON + """
+    val COLOR = FADE + Shaders.LANDSCAPE + """
 in vec3 v_worldPos;
 in vec3 v_normal;
 in vec4 v_material;
@@ -192,7 +192,7 @@ void main() {
         color = mix(color, color * 1.24 + vec3(0.05, 0.04, 0.02), highlight * 0.52);
     }
     vec3 lit = evalThreeStandardLighting(v_worldPos, N, color, v_material.w, stone ? 0.02 : 0.0, vec3(0.0), 1.0);
-    fragColor = vec4(linearToSRGB(ACESFilmicToneMapping(applyFogExp2(lit, v_worldPos))), 1.0);
+    fragColor = vec4(landscapeColor(lit, v_worldPos - u_camPos, 0.45 * (1.0 - v_fade)), 1.0);
 }
 """
 }

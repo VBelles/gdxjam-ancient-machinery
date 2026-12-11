@@ -450,7 +450,7 @@ vec3 horizonFog(vec3 worldPos, vec3 camPos, vec3 fog) {
         fun withDisplayOutput(src: String, enabled: Boolean): String {
             if (!enabled) return src
             return src
-                .replace("void main()", DISPLAY_GLSL + jam.colossusawake.game.DistantMountains.HAZE_GLSL + HORIZON_FOG_GLSL + "\nvoid main()")
+                .replace("void main()", DISPLAY_GLSL + Atmosphere.HORIZON_GLSL + HORIZON_FOG_GLSL + "\nvoid main()")
                 .replace("color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, fogScale);", "color = sceneFog(displayEncode(color), v_world, u_camPos, horizonFog(v_world, u_camPos, u_fog), fogScale * mistAmount(v_world));")
                 .replace("color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);", "color = sceneFog(displayEncode(color), v_world, u_camPos, horizonFog(v_world, u_camPos, u_fog), mistAmount(v_world));")
                 .replace("fragColor = vec4(color, 1.0);", "fragColor = vec4(color, u_alpha);")
