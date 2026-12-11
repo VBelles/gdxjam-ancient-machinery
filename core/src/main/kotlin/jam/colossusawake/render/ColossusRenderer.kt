@@ -71,10 +71,8 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     private val boneBounds = DrawBounds()
     private var rockBones = 0
     private val rockCenter = Vector3()
-    private var visibleIndices = IntArray(0)
-    private var cachedCount = 0
-    private var visibleMesh: Mesh? = null
-    private var visibleData = FloatArray(0)
+    private val visibleRocks = RockSubset()
+    private val shadowCasters = RockSubset()
 
     private val eyePos0 = Vector3()
     private val eyePos1 = Vector3()
@@ -136,7 +134,8 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     /** Call after changing any voxel part. Computes 3D voxel AO and smoothed macro anatomical normals. */
     fun rebuild() {
         rockBones = 0
-        cachedCount = 0
+        visibleRocks.invalidate()
+        shadowCasters.invalidate()
         for (box in boneBoxes) box.inf()
         var ro = 0
         var lo = 0
@@ -254,40 +253,60 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
             if (boneBounds.inView(camera, padding)) mask = mask or bit
         }
         if (mask == 0) return null
-        // A single limb can fill the screen. Test its stones without changing their
-        // draw order, and reuse the GPU buffer while the visible sequence is stable.
-        if (visibleIndices.size < rockCount) visibleIndices = IntArray(rockCount)
-        var count = 0
-        var changed = false
-        for (i in 0 until rockCount * FLOATS step FLOATS) {
+        return visibleRocks.select { i ->
             val bone = rockData[i + 3].toInt()
-            if (mask and (1 shl bone) == 0) continue
-            rockCenter.set(rockData[i], rockData[i + 1], rockData[i + 2])
-                .mul(colossus.skeleton.bones[bone].world)
-            if (!camera.frustum.sphereInFrustum(rockCenter, padding)) continue
-            if (visibleIndices[count] != i) changed = true
-            visibleIndices[count++] = i
+            mask and (1 shl bone) != 0 && camera.frustum.sphereInFrustum(centerOfRock(i), padding)
         }
-        if (count == 0 || count == rockCount) {
-            cachedCount = 0
-            return if (count == 0) null else rockMeshFull
-        }
-        if (!changed && count == cachedCount) return visibleMesh
+    }
 
-        if (visibleData.size < rockCount * FLOATS) {
-            visibleMesh?.dispose()
-            visibleMesh = jaggedBasaltMesh().also { enableInstances(it, false, rockCount) }
-            visibleData = FloatArray(rockCount * FLOATS)
+    private fun centerOfRock(i: Int): Vector3 {
+        val bone = rockData[i + 3].toInt()
+        return rockCenter.set(rockData[i], rockData[i + 1], rockData[i + 2])
+            .mul(colossus.skeleton.bones[bone].world)
+    }
+
+    // Colour and depth have different visibility sets. Reuse each buffer while
+    // its ordered list of bone-local instances is unchanged.
+    private inner class RockSubset : Disposable {
+        private var visibleIndices = IntArray(0)
+        private var cachedCount = 0
+        private var visibleMesh: Mesh? = null
+        private var visibleData = FloatArray(0)
+
+        fun invalidate() { cachedCount = 0 }
+
+        override fun dispose() { visibleMesh?.dispose() }
+
+        inline fun select(include: (Int) -> Boolean): Mesh? {
+            if (visibleIndices.size < rockCount) visibleIndices = IntArray(rockCount)
+            var count = 0
+            var changed = false
+            for (i in 0 until rockCount * FLOATS step FLOATS) {
+                if (!include(i)) continue
+                if (visibleIndices[count] != i) changed = true
+                visibleIndices[count++] = i
+            }
+            if (count == 0 || count == rockCount) {
+                cachedCount = 0
+                return if (count == 0) null else rockMeshFull
+            }
+            if (!changed && count == cachedCount) return visibleMesh
+
+            if (visibleData.size < rockCount * FLOATS) {
+                visibleMesh?.dispose()
+                visibleMesh = jaggedBasaltMesh().also { enableInstances(it, false, rockCount) }
+                visibleData = FloatArray(rockCount * FLOATS)
+            }
+            val mesh = checkNotNull(visibleMesh)
+            var size = 0
+            for (k in 0 until count) {
+                val i = visibleIndices[k]
+                for (j in 0 until FLOATS) visibleData[size++] = rockData[i + j]
+            }
+            mesh.setInstanceData(visibleData, 0, size)
+            cachedCount = count
+            return mesh
         }
-        val mesh = checkNotNull(visibleMesh)
-        var size = 0
-        for (k in 0 until count) {
-            val i = visibleIndices[k]
-            for (j in 0 until FLOATS) visibleData[size++] = rockData[i + j]
-        }
-        mesh.setInstanceData(visibleData, 0, size)
-        cachedCount = count
-        return mesh
     }
 
     /** Draws an instanced [mesh]. Its vertex array keeps the divisors of whichever shader drew it last, and the depth and
@@ -305,7 +324,34 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
         mesh.unbind(s)
     }
 
-    fun renderShadow(shadow: ShadowMapper) {
+    private val rayDots = FloatArray(6)
+
+    // Intersect a ray travelling away from the sun with the expanded camera frustum.
+    // Off-screen casters still matter whenever their shadows can reach a visible point.
+    private fun reachesView(camera: Camera, center: Vector3, radius: Float): Boolean {
+        var enter = 0f
+        var exit = Float.POSITIVE_INFINITY
+        for (i in rayDots.indices) {
+            val distance = camera.frustum.planes[i].distance(center) + radius
+            val slope = rayDots[i]
+            if (slope < 0f) exit = minOf(exit, -distance / slope)
+            else if (slope > 0f) enter = maxOf(enter, -distance / slope)
+            else if (distance < 0f) return false
+            if (enter > exit) return false
+        }
+        return true
+    }
+
+    private fun shadowRocks(camera: Camera?, shadow: ShadowMapper): Mesh? {
+        if (rockCount == 0) return null
+        if (camera == null || lowDetail) return rockMesh
+        for (i in rayDots.indices) rayDots[i] = -camera.frustum.planes[i].normal.dot(Atmosphere.lightDir)
+        // Basalt bounds at the depth shader's scale, normal bias and PCF footprint.
+        val radius = 1.42f * colossus.cell + 0.15f + 3f * shadow.worldTexel
+        return shadowCasters.select { reachesView(camera, centerOfRock(it), radius) }
+    }
+
+    fun renderShadow(shadow: ShadowMapper, camera: Camera? = null) {
         if (colossus.assembly < 0.85f) return
         if (resting) uploadInstances(false)
         val bones = colossus.skeleton.bones
@@ -314,7 +360,7 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
         depthShader.setUniformMatrix("u_lightProjView", shadow.lightProjView)
         depthShader.setUniformMatrix4fv("u_bones[0]", boneMatrices, 0, bones.size * 16)
         depthShader.setUniformf("u_cell", colossus.cell)
-        if (rockCount > 0) draw(rockMesh, depthShader)
+        shadowRocks(camera, shadow)?.let { draw(it, depthShader) }
         if (ledgeCount > 0) draw(ledgeMesh, depthShader)
     }
 
@@ -468,7 +514,8 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     }
 
     override fun dispose() {
-        visibleMesh?.dispose()
+        visibleRocks.dispose()
+        shadowCasters.dispose()
         rockMeshFull.dispose()
         rockMeshFar.dispose()
         ledgeMesh.dispose()

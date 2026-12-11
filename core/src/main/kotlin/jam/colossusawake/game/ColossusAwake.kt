@@ -1171,7 +1171,7 @@ class ColossusAwake(
         } else if (bigColossus) {
             tmpShadowCenter.set(colossus.position.x, 24f, colossus.position.z)
             colossusShadow.begin(tmpShadowCenter, 56f)
-            colossusRenderer.renderShadow(colossusShadow)
+            colossusRenderer.renderShadow(colossusShadow, camera)
             colossusShadow.end()
         }
 

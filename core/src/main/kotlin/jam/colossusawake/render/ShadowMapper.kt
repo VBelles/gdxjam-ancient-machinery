@@ -51,6 +51,7 @@ class ShadowMapper(
     var lightProjView: Matrix4 = dynamicCam.combined
         private set
 
+    val worldTexel get() = dynamicCam.viewportWidth * invMapSize
     val invMapSize: Float = 1f / mapSize
     val invStaticMapSize: Float = 1f / staticMapSize
 
