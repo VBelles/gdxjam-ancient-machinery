@@ -368,6 +368,7 @@ class ColossusAwake(
             "teleported"
         }
         c.command("nomenu", "") { menu.close(); "menu hidden" }
+        c.command("cover", "") { menu.close(); coverShot = true; "store cover" }
         c.command("mute", "") { Audio.toggleMute(); if (Audio.muted) "muted" else "sound on" }
     }
     private var stickX = 0
@@ -1585,7 +1586,23 @@ class ColossusAwake(
             ui.rect(0f, 0f, w, h, if (white) Color(1f, 0.96f, 0.85f, flash * 0.6f) else Color(0.9f, 0.1f, 0.05f, flash * 0.35f))
         }
         if (stage == Stage.ENDING) drawEnding(k, w, h)
+        if (coverShot) drawCover(k, w, h)
         ui.end()
+    }
+
+    private var coverShot = false
+
+    /** Store cover: the title over the title scene, darkened top and bottom so it reads at thumbnail size. */
+    private fun drawCover(k: Float, w: Float, h: Float) {
+        ui.gradient(h * 0.45f, h, Ui.INK, 0f, 0.8f)
+        ui.gradient(0f, h * 0.3f, Ui.INK, 0.45f, 0f)
+        val name = "COLOSSUS AWAKE"
+        val px = 78f * k * (w * 0.86f) / ui.measure(ui.title, name, 78f * k)
+        val ty = h - px * 1.25f
+        ui.text(ui.title, name, w * 0.5f, ty, px, Ui.CREAM, Align.center)
+        val lw = w * 0.22f
+        ui.rect(w * 0.5f - lw, ty - px * 0.66f, lw * 2f, 2f * k, Ui.GOLD, 0.85f)
+        ui.diamond(w * 0.5f, ty - px * 0.66f + k, 6f * k, Ui.GOLD, 1f)
     }
 
     private fun drawHearts(k: Float, h: Float) {

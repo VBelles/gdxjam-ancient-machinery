@@ -18,7 +18,8 @@ fun main(args: Array<String>) {
 
     val config = Lwjgl3ApplicationConfiguration().apply {
         setTitle("Colossus Awake")
-        setWindowedMode(1280, 720)
+        val size = arg("size")?.split('x')?.map { it.toInt() }
+        setWindowedMode(size?.get(0) ?: 1280, size?.get(1) ?: 720)
         setWindowPosition(80, 80)
         setBackBufferConfig(8, 8, 8, 8, 24, 0, 4)
         useVsync(true)
