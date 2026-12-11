@@ -516,12 +516,16 @@ class ColossusArena {
         i0Cube.reset()
         i0Plate.reset()
         i0PylonStep = 0
+        i0PylonAngle = 0f
         i0ShutterUnlocked = false
         i0ShutterOpen = 0f
         for (bm in i0Beams) bm.active = false
         i1PylonAStep = 0
         i1PylonBStep = 3
         i1PylonCStep = 1
+        i1PylonAAngle = 0f
+        i1PylonBAngle = 0f
+        i1PylonCAngle = 0f
         i1PylonCUnlocked = false
         for (bm in i1Beams) bm.active = false
         i2OuterStep = 1
@@ -540,6 +544,8 @@ class ColossusArena {
         nearestInteract = null
         nearLockedInteract = false
         nearLockedHarpoon = false
+        lastSupport = null
+        lastIslandSupport = null
         justTriggeredLaunchPad = null
         justExpandedAnyIsland = false
         justCollapsedAnyIsland = false
@@ -670,9 +676,13 @@ class ColossusArena {
                 i0CubeLocalR += (tmpLocal.z - i0CubeLocalR) * alpha
             }
         } else if (!i0Cube.onPlate && !isl0.solved && colossus.stepAge < 0.28f && colossus.stepStrength > 0.25f) {
-            // Subtle seismic footstep tremor from the marching 64m Colossus nudges an unsecured cube!
+            // Subtle seismic footstep tremor from the marching 64m Colossus nudges an unsecured cube (clamped to walkable deck!).
             val tremor = sin(time * 28f) * 0.45f * colossus.stepStrength * dt
-            i0CubeLocalT = MathUtils.clamp(i0CubeLocalT - 0.42f * colossus.stepStrength * dt + tremor, -8.2f, if (shutterBlocking) 1.75f else 8.8f)
+            val nextT = i0CubeLocalT - 0.42f * colossus.stepStrength * dt + tremor
+            isl0.clampLocalCube(nextT, i0CubeLocalR, tmpLocal)
+            if (shutterBlocking && tmpLocal.x > 1.75f) tmpLocal.x = 1.75f
+            i0CubeLocalT = tmpLocal.x
+            i0CubeLocalR = tmpLocal.z
         }
         // Magnetic snap onto Right Wing Pressure Plate at (+7.2, 0.0)!
         val plateDist = sqrt((i0CubeLocalT - 7.2f) * (i0CubeLocalT - 7.2f) + i0CubeLocalR * i0CubeLocalR)
@@ -1167,9 +1177,15 @@ class ColossusArena {
                 if (abs(relR) < 3.55f + radius && abs(relT) < 0.48f + radius) {
                     val pushT = (0.48f + radius) - abs(relT)
                     val sign = if (relT >= 0f) 1f else -1f
-                    pos.x += isl0.tangX * sign * pushT
-                    pos.z += isl0.tangZ * sign * pushT
+                    val nx = isl0.tangX * sign
+                    val nz = isl0.tangZ * sign
+                    pos.x += nx * pushT
+                    pos.z += nz * pushT
                     hitAny = true
+                    if (0f > bestUpY) {
+                        bestUpY = 0f
+                        outNormal.set(nx, 0f, nz)
+                    }
                 }
             }
         }

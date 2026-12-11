@@ -33,7 +33,9 @@ class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
     private val structShader = shader(STRUCT_VERTEX, STRUCT_FRAGMENT)
     private val structDepthShader = shader(STRUCT_DEPTH_VERTEX, ShadowMapper.DEPTH_FRAGMENT)
     private val boulderShader = shader(BOULDER_VERTEX, BOULDER_FRAGMENT)
+    private val boulderDepthShader = shader(BOULDER_DEPTH_VERTEX, ShadowMapper.DEPTH_FRAGMENT)
     private val treeShader = shader(TREE_VERTEX, TREE_FRAGMENT)
+    private val treeDepthShader = shader(TREE_DEPTH_VERTEX, ShadowMapper.DEPTH_FRAGMENT)
 
     private val boxData = FloatArray(MAX_BOXES * 12)
     private val cylData = FloatArray(MAX_CYLS * 12)
@@ -87,11 +89,22 @@ class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
     }
 
     fun renderShadow(shadow: ShadowMapper) {
-        if (boxCount <= 0 && cylCount <= 0) return
-        structDepthShader.bind()
-        structDepthShader.setUniformMatrix("u_lightProjView", shadow.lightProjView)
-        if (boxCount > 0) boxMesh.render(structDepthShader, GL20.GL_TRIANGLES)
-        if (cylCount > 0) cylMesh.render(structDepthShader, GL20.GL_TRIANGLES)
+        if (boxCount > 0 || cylCount > 0) {
+            structDepthShader.bind()
+            structDepthShader.setUniformMatrix("u_lightProjView", shadow.lightProjView)
+            if (boxCount > 0) boxMesh.render(structDepthShader, GL20.GL_TRIANGLES)
+            if (cylCount > 0) cylMesh.render(structDepthShader, GL20.GL_TRIANGLES)
+        }
+        if (boulderCount > 0) {
+            boulderDepthShader.bind()
+            boulderDepthShader.setUniformMatrix("u_lightProjView", shadow.lightProjView)
+            boulderMesh.render(boulderDepthShader, GL20.GL_TRIANGLES)
+        }
+        if (treeCount > 0) {
+            treeDepthShader.bind()
+            treeDepthShader.setUniformMatrix("u_lightProjView", shadow.lightProjView)
+            treeMesh.render(treeDepthShader, GL20.GL_TRIANGLES)
+        }
     }
 
     fun render(camera: Camera, colossusPos: Vector3, time: Float, shadow: ShadowMapper? = null) {
@@ -189,7 +202,9 @@ class RuinsRenderer(private val worldProps: WorldProps) : Disposable {
         structShader.dispose()
         structDepthShader.dispose()
         boulderShader.dispose()
+        boulderDepthShader.dispose()
         treeShader.dispose()
+        treeDepthShader.dispose()
     }
 
     private companion object {
@@ -558,6 +573,42 @@ void main() {
     vec3 color = evalPBR(rock, surfN, viewDir, u_lightDir, roughness, 0.0, ao, shadow);
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);
+}
+"""
+
+        const val BOULDER_DEPTH_VERTEX = """
+in vec3 a_position;
+in vec4 a_inst0;
+in vec4 a_inst1;
+uniform mat4 u_lightProjView;
+
+void main() {
+    float yaw = a_inst0.w;
+    float tilt = a_inst1.w;
+    float cy = cos(yaw), sy = sin(yaw);
+    float ct = cos(tilt), st = sin(tilt);
+    mat3 rot = mat3(cy, 0.0, sy, 0.0, 1.0, 0.0, -sy, 0.0, cy) *
+               mat3(1.0, 0.0, 0.0, 0.0, ct, -st, 0.0, st, ct);
+    vec3 world = a_inst0.xyz + rot * (a_position * a_inst1.xyz);
+    gl_Position = u_lightProjView * vec4(world, 1.0);
+}
+"""
+
+        const val TREE_DEPTH_VERTEX = """
+in vec3 a_position;
+in vec4 a_inst0;
+in vec4 a_inst1;
+uniform mat4 u_lightProjView;
+
+void main() {
+    float yaw = a_inst1.x;
+    float tilt = a_inst1.y;
+    float cy = cos(yaw), sy = sin(yaw);
+    float ct = cos(tilt), st = sin(tilt);
+    mat3 rot = mat3(cy, 0.0, sy, 0.0, 1.0, 0.0, -sy, 0.0, cy) *
+               mat3(1.0, 0.0, 0.0, 0.0, ct, -st, 0.0, st, ct);
+    vec3 world = a_inst0.xyz + rot * (a_position * a_inst0.w);
+    gl_Position = u_lightProjView * vec4(world, 1.0);
 }
 """
 

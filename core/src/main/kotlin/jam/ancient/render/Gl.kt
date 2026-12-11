@@ -10,12 +10,12 @@ import com.badlogic.gdx.math.Vector3
 
 /** Shared moody Shadow-of-the-Colossus overcast-dusk atmosphere & volumetric fog constants/GLSL. */
 object Atmosphere {
-    /** Luminous sunlit golden-peach horizon haze (Journey / BotW aerial perspective). */
-    val fog = Color(0.74f, 0.66f, 0.56f, 1f)
+    /** Luminous sunlit golden-cream horizon haze (warm painterly aerial perspective). */
+    val fog = Color(0.84f, 0.76f, 0.64f, 1f)
     /** Rich golden-hour sunlight. */
-    val lightColor = Color(1.00f, 0.88f, 0.66f, 1f)
-    /** Crisp cerulean-indigo sky fill for vibrant warm-light / cool-shadow contrast. */
-    val skyColor = Color(0.32f, 0.48f, 0.72f, 1f)
+    val lightColor = Color(1.00f, 0.90f, 0.72f, 1f)
+    /** Soft warm-tinted sky fill for luminous, non-muddy desert shadows. */
+    val skyColor = Color(0.56f, 0.54f, 0.58f, 1f)
     /** Dramatic golden-hour sun angle for long sweeping shadows and sunlit dune crests. */
     val lightDir: Vector3 = Vector3(-0.48f, 0.38f, -0.79f).nor()
     /** Prevailing desert wind direction for drifting sand, grass sway, and cloak physics. */
@@ -34,21 +34,22 @@ vec3 applyVolumetricFog(vec3 color, vec3 worldPos, vec3 camPos, vec3 lightDir, v
     float midY = 0.5 * (camPos.y + worldPos.y);
     float heightFactor = exp(-max(midY + 4.0, 0.0) * 0.038);
 
-    // Crisp clear air up close, airy cerulean-gold desert perspective in the distance.
-    float density = (0.0022 + 0.0024 * heightFactor) * fogScale;
-    float fogAmount = 1.0 - exp(-dist * density);
+    // Crystal-clear foreground & midground (0..32m zero fog), warm golden-peach aerial haze in the far distance!
+    float fogDist = max(dist - 30.0, 0.0);
+    float density = (0.0020 + 0.0020 * heightFactor) * fogScale;
+    float fogAmount = 1.0 - exp(-fogDist * density);
 
     // Smoothly dissolve distant geometry into the horizon before the 235m cull boundary.
-    float horizonFade = smoothstep(155.0, 232.0, dist);
+    float horizonFade = smoothstep(160.0, 232.0, dist);
     fogAmount = mix(fogAmount, 1.0, horizonFade * clamp(fogScale, 0.25, 1.0));
     fogAmount = clamp(fogAmount, 0.0, 1.0);
 
-    // Warm golden-apricot glow toward the sun vs airy cerulean-lavender haze away from it.
+    // Creamy golden-peach haze toward the sun vs soft warm sand-lavender distance haze away from it.
     float sunDot = max(dot(viewDir, lightDir), 0.0);
-    vec3 coolHaze = vec3(0.56, 0.66, 0.78);
-    vec3 warmHaze = vec3(0.95, 0.78, 0.56);
-    vec3 fogColor = mix(coolHaze, fogBase, 0.45 + 0.35 * heightFactor);
-    fogColor = mix(fogColor, warmHaze, pow(sunDot, 3.0) * 0.68);
+    vec3 coolHaze = vec3(0.76, 0.72, 0.66);
+    vec3 warmHaze = vec3(0.96, 0.84, 0.66);
+    vec3 fogColor = mix(coolHaze, fogBase, 0.52 + 0.32 * heightFactor);
+    fogColor = mix(fogColor, warmHaze, pow(sunDot, 2.8) * 0.58);
 
     return mix(color, fogColor, fogAmount);
 }
@@ -104,24 +105,24 @@ vec3 evalPBR(
     vec3 spec = (D * G * F) / max(4.0 * NdotV * NdotL, 0.001);
     vec3 kD = (1.0 - F) * (1.0 - metallic);
 
-    // Crisp sun-drenched golden key light (strongly separated from cool blue shadows!)
-    vec3 sunRadiance = vec3(3.15, 2.68, 1.98);
+    // Crisp golden-hour sunlight with rich, sculpted warm-umber bounce shadows (bold 3D form, never flat or muddy!).
+    vec3 sunRadiance = vec3(3.12, 2.68, 2.02);
     vec3 direct = (kD * albedo * 0.31831 + spec) * sunRadiance * NdotL * shadow;
 
-    // Vibrant warm/cool hemisphere IBL: warm terracotta sand bounce below, cool cerulean-indigo sky above!
+    // Warm desert hemisphere IBL: warm ochre sand bounce below, deeper dusty-taupe sky fill above for crisp shadow depth.
     float skyFactor = 0.5 + 0.5 * N.y;
-    vec3 sandBounce = vec3(0.42, 0.30, 0.21);
-    vec3 skyFill = vec3(0.28, 0.42, 0.66);
+    vec3 sandBounce = vec3(0.36, 0.26, 0.19);
+    vec3 skyFill = vec3(0.32, 0.30, 0.33);
     vec3 skyIrradiance = mix(sandBounce, skyFill, skyFactor);
     vec3 diffuseIBL = kD * albedo * skyIrradiance * ao;
 
-    // Specular environment reflection (makes burnished gold & patina bronze gleam against the blue sky!)
+    // Soft warm-gold specular environment reflection
     vec3 R = reflect(-V, N);
     float rSky = smoothstep(-0.20, 0.60, R.y);
     float sunRefl = pow(max(dot(R, L), 0.0), mix(24.0, 3.0, r)) * (1.0 - r * 0.60) * shadow;
-    vec3 envCol = mix(vec3(0.58, 0.42, 0.28), vec3(0.38, 0.60, 0.88), rSky) + vec3(1.15, 0.94, 0.64) * sunRefl * 0.65;
+    vec3 envCol = mix(vec3(0.66, 0.52, 0.38), vec3(0.62, 0.66, 0.76), rSky) + vec3(1.15, 0.96, 0.68) * sunRefl * 0.55;
     vec3 F_env = F0 + (max(vec3(1.0 - r), F0) - F0) * pow(1.0 - NdotV, 5.0);
-    vec3 specIBL = F_env * envCol * mix(0.78, 0.12, r) * ao;
+    vec3 specIBL = F_env * envCol * mix(0.72, 0.10, r) * ao;
 
     return direct + diffuseIBL + specIBL;
 }
@@ -278,12 +279,11 @@ fun facetedRockMesh(): Mesh {
 
     // Apply multi-frequency organic rock erosion displacement.
     for (p in vertsList) {
-        val lump = 0.80f +
-            0.18f * kotlin.math.sin(p.x * 3.4f + p.y * 2.5f) +
-            0.13f * kotlin.math.cos(p.z * 3.9f - p.x * 2.7f) +
-            0.07f * kotlin.math.sin(p.y * 6.2f + p.z * 5.1f)
+        val lump = 0.84f +
+            0.14f * kotlin.math.sin(p.x * 2.6f + p.y * 2.1f) +
+            0.10f * kotlin.math.cos(p.z * 3.1f - p.x * 2.3f)
         p.scl(lump)
-        if (p.y < -0.35f) p.y *= 0.70f // flatter underside
+        if (p.y < -0.35f) p.y *= 0.68f // flatter underside so rocks sit naturally in sand
     }
 
     // Blend smooth averaged vertex normals with face normals (70% smooth, 30% chiseled).
@@ -310,7 +310,7 @@ fun facetedRockMesh(): Mesh {
         fn.set(e1).crs(e2).nor()
         for (vi in intArrayOf(i0, i1, i2)) {
             val p = vertsList[vi]
-            mixedN.set(smoothNormals[vi]).scl(0.65f).mulAdd(fn, 0.35f).nor()
+            mixedN.set(smoothNormals[vi]).scl(0.94f).mulAdd(fn, 0.06f).nor()
             verts[v++] = p.x; verts[v++] = p.y; verts[v++] = p.z
             verts[v++] = mixedN.x; verts[v++] = mixedN.y; verts[v++] = mixedN.z
         }
@@ -512,13 +512,13 @@ fun weatheredStoneMesh(): Mesh {
                 val cz = n[2] + u[2] * su + w[2] * sw
                 pos.set(cx, cy, cz)
                 val sphereLen = pos.len()
-                // Blend 90% cube + 10% sphere -> crisp cut masonry with gently beveled edges and subtle organic chip.
-                val bx = cx * 0.90f + (cx / sphereLen) * 0.10f * 1.04f
-                val by = cy * 0.90f + (cy / sphereLen) * 0.10f * 1.04f
-                val bz = cz * 0.90f + (cz / sphereLen) * 0.10f * 1.04f
-                val chip = 1.0f + 0.018f * kotlin.math.sin(bx * 5.2f + by * 3.7f) * kotlin.math.cos(bz * 4.5f)
+                // Blend 86% cube + 14% sphere -> sun-worn masonry with soft beveled corners.
+                val bx = cx * 0.86f + (cx / sphereLen) * 0.14f * 1.05f
+                val by = cy * 0.86f + (cy / sphereLen) * 0.14f * 1.05f
+                val bz = cz * 0.86f + (cz / sphereLen) * 0.14f * 1.05f
+                val chip = 1.0f + 0.012f * kotlin.math.sin(bx * 4.5f + by * 3.2f) * kotlin.math.cos(bz * 4.0f)
                 pos.set(bx, by, bz).scl(0.5f * chip)
-                norm.set(n[0] * 0.86f + cx * 0.14f, n[1] * 0.86f + cy * 0.14f, n[2] * 0.86f + cz * 0.14f).nor()
+                norm.set(n[0] * 0.78f + cx * 0.22f, n[1] * 0.78f + cy * 0.22f, n[2] * 0.78f + cz * 0.22f).nor()
 
                 verts[v++] = pos.x; verts[v++] = pos.y; verts[v++] = pos.z
                 verts[v++] = norm.x; verts[v++] = norm.y; verts[v++] = norm.z

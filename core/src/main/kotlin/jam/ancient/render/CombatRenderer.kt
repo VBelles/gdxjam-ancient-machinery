@@ -27,11 +27,15 @@ class CombatRenderer : Disposable {
     private val reticleQuad = quadMesh()
 
     private val shardShader = shader(SHARD_VERTEX, SHARD_FRAGMENT)
+    private val shardDepthShader = shader(SHARD_DEPTH_VERTEX, ShadowMapper.DEPTH_FRAGMENT)
     private val gearShader = shader(GEAR_VERTEX, GEAR_FRAGMENT)
+    private val gearDepthShader = shader(GEAR_DEPTH_VERTEX, ShadowMapper.DEPTH_FRAGMENT)
     private val reticleShader = shader(RETICLE_VERTEX, RETICLE_FRAGMENT)
 
     private val shardData = FloatArray(MAX_SHARDS * 12)
     private val gearData = FloatArray(MAX_SENTINELS * 8)
+    private var packedShardFloats = 0
+    private var packedGearFloats = 0
 
     private val camRight = Vector3()
     private val camUp = Vector3()
@@ -50,7 +54,7 @@ class CombatRenderer : Disposable {
         )
     }
 
-    fun render(camera: Camera, sentinels: SentinelManager, debris: DebrisSystem, lockedTarget: Sentinel?, time: Float) {
+    private fun packInstances(sentinels: SentinelManager, debris: DebrisSystem) {
         var so = 0
         var go = 0
 
@@ -120,11 +124,35 @@ class CombatRenderer : Disposable {
             shardData[so++] = 0f; shardData[so++] = 0f
         }
 
+        packedShardFloats = so
+        packedGearFloats = go
+        if (so > 0) shardMesh.setInstanceData(shardData, 0, so)
+        if (go > 0) gearMesh.setInstanceData(gearData, 0, go)
+    }
+
+    fun renderShadow(shadow: ShadowMapper, sentinels: SentinelManager, debris: DebrisSystem) {
+        packInstances(sentinels, debris)
+        if (packedShardFloats > 0) {
+            shardDepthShader.bind()
+            shardDepthShader.setUniformMatrix("u_lightProjView", shadow.lightProjView)
+            shardMesh.render(shardDepthShader, GL20.GL_TRIANGLES)
+        }
+        if (packedGearFloats > 0) {
+            gearDepthShader.bind()
+            gearDepthShader.setUniformMatrix("u_lightProjView", shadow.lightProjView)
+            gearMesh.render(gearDepthShader, GL20.GL_TRIANGLES)
+        }
+    }
+
+    fun render(camera: Camera, sentinels: SentinelManager, debris: DebrisSystem, time: Float) {
+        if (packedShardFloats == 0 && packedGearFloats == 0 && (sentinels.sentinels.any { it.alive } || debris.activeCount > 0)) {
+            packInstances(sentinels, debris)
+        }
+
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
 
-        if (so > 0) {
-            shardMesh.setInstanceData(shardData, 0, so)
+        if (packedShardFloats > 0) {
             shardShader.bind()
             shardShader.setUniformMatrix("u_projView", camera.combined)
             shardShader.setUniformf("u_camPos", camera.position)
@@ -134,8 +162,7 @@ class CombatRenderer : Disposable {
             shardMesh.render(shardShader, GL20.GL_TRIANGLES)
         }
 
-        if (go > 0) {
-            gearMesh.setInstanceData(gearData, 0, go)
+        if (packedGearFloats > 0) {
             gearShader.bind()
             gearShader.setUniformMatrix("u_projView", camera.combined)
             gearShader.setUniformf("u_camPos", camera.position)
@@ -144,8 +171,10 @@ class CombatRenderer : Disposable {
             gearShader.setUniformf("u_time", time)
             gearMesh.render(gearShader, GL20.GL_TRIANGLES)
         }
+    }
 
-        // 3. Ocarina-of-Time style Z-target lock-on diamond reticle hovering over locked enemy!
+    /** Ocarina-of-Time style Z-target lock-on diamond reticle (called after SkyRenderer!). */
+    fun renderReticlePass(camera: Camera, lockedTarget: Sentinel?, time: Float) {
         if (lockedTarget != null && lockedTarget.alive) {
             renderReticle(camera, lockedTarget.pos, time)
         }
@@ -181,13 +210,53 @@ class CombatRenderer : Disposable {
         gearMesh.dispose()
         reticleQuad.dispose()
         shardShader.dispose()
+        shardDepthShader.dispose()
         gearShader.dispose()
+        gearDepthShader.dispose()
         reticleShader.dispose()
     }
 
     private companion object {
         const val MAX_SENTINELS = 48
         const val MAX_SHARDS = 2200
+
+        const val SHARD_DEPTH_VERTEX = """
+in vec3 a_position;
+in vec4 a_inst0;
+in vec4 a_inst1;
+uniform mat4 u_lightProjView;
+
+mat3 eulerRot(float rx, float ry, float rz) {
+    float cx = cos(rx), sx = sin(rx);
+    float cy = cos(ry), sy = sin(ry);
+    float cz = cos(rz), sz = sin(rz);
+    return mat3(cy, 0.0, sy, 0.0, 1.0, 0.0, -sy, 0.0, cy) *
+           mat3(1.0, 0.0, 0.0, 0.0, cx, -sx, 0.0, sx, cx) *
+           mat3(cz, -sz, 0.0, sz, cz, 0.0, 0.0, 0.0, 1.0);
+}
+
+void main() {
+    mat3 rot = eulerRot(a_inst1.x, a_inst1.y, a_inst1.z);
+    vec3 world = a_inst0.xyz + rot * (a_position * a_inst0.w);
+    gl_Position = u_lightProjView * vec4(world, 1.0);
+}
+"""
+
+        const val GEAR_DEPTH_VERTEX = """
+in vec3 a_position;
+in vec4 a_inst0;
+in vec4 a_inst1;
+uniform mat4 u_lightProjView;
+
+void main() {
+    float ang = a_inst1.x;
+    float ca = cos(ang), sa = sin(ang);
+    vec3 pFlat = vec3(a_position.x, a_position.z, -a_position.y);
+    vec3 pRot = vec3(pFlat.x * ca - pFlat.z * sa, pFlat.y, pFlat.x * sa + pFlat.z * ca);
+    vec3 world = a_inst0.xyz + pRot * vec3(a_inst0.w, 0.55, a_inst0.w);
+    gl_Position = u_lightProjView * vec4(world, 1.0);
+}
+"""
 
         val SHARD_VERTEX = """
 in vec3 a_position;
@@ -344,8 +413,8 @@ out vec4 fragColor;
 void main() {
     // Crisp rotating Ocarina-style lock-on diamond with glowing corner brackets.
     float d = abs(v_uv.x) + abs(v_uv.y);
-    float ring = smoothstep(0.08, 0.0, abs(d - 0.88));
-    float inner = smoothstep(0.05, 0.0, abs(d - 0.48)) * 0.5;
+    float ring = 1.0 - smoothstep(0.0, 0.08, abs(d - 0.88));
+    float inner = (1.0 - smoothstep(0.0, 0.05, abs(d - 0.48))) * 0.5;
     float gap = smoothstep(0.18, 0.28, abs(v_uv.x)) * smoothstep(0.18, 0.28, abs(v_uv.y));
     float alpha = ring * (0.35 + 0.65 * (1.0 - gap)) + inner;
     if (alpha < 0.02) discard;

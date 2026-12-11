@@ -100,6 +100,9 @@ class AwakeningCinematic(private val audio: AudioDirector) {
         mainThemeFired = false
         trailTimer = 0f
         rumbleTimer = 0f
+        leapEndPos.setZero()
+        leapLandedFired = false
+        strikeBlastFired = false
 
         sanctuary.reset()
         colossus.resetEncounter()
@@ -113,6 +116,7 @@ class AwakeningCinematic(private val audio: AudioDirector) {
         player.pullAnim = -1f
         player.resetResonance()
         player.clearAttachments()
+        player.resetTransientTimers()
         player.position.set(sanctuary.spawnPos.x, Terrain.height(sanctuary.spawnPos.x, sanctuary.spawnPos.z) + Player.HALF_HEIGHT, sanctuary.spawnPos.z)
         player.velocity.setZero()
         player.faceDirection(MathUtils.PI)
@@ -129,6 +133,9 @@ class AwakeningCinematic(private val audio: AudioDirector) {
         coreVisibility = 0f
         coreScale = 1f
         corePulseBoost = 0f
+        leapEndPos.setZero()
+        leapLandedFired = false
+        strikeBlastFired = false
 
         colossus.resetEncounter()
         colossus.assembly = 1f

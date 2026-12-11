@@ -8,6 +8,7 @@ import jam.ancient.world.Terrain
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -32,6 +33,9 @@ class Colossus(seed: Long) {
     val position = Vector3()
     var heading = 0f
     var walking = true
+    /** When set, the march steers toward this heading (radians) instead of following the valley. */
+    var steerHeading: Float? = null
+    private var walkBlend = 0f
     /** 0 = scattered across the desert floor as ancient rubble, 1 = fully assembled 64m titan. */
     var assembly = 1f
     /** 0 = dormant dark obsidian, 1 = blazing hellfire eyes, furnace & weak point. */
@@ -108,6 +112,10 @@ class Colossus(seed: Long) {
     private val weakPointLocal = Vector3()
     private val chestCoreLocal = Vector3()
     private val jawCoreLocal = Vector3()
+    private val footRuneLocal = arrayOf(Vector3(), Vector3())
+    private val footSoleLocal = Vector3()
+    var stompSide = -1
+    var stompLift = 0f
 
     init {
         // Truly titanic ~64m tall diabolical volcanic titan with predatory V-tapered proportions
@@ -445,6 +453,8 @@ class Colossus(seed: Long) {
             }
             // Rear heel climbing entry terrace (~2.2m off ground, jumpable right from the desert floor!)
             addCorbeledLedge(footPart, topY = -footHeight * 0.34f, cx = 0f, cz = -legHalf * 0.98f, rx = legHalf * 1.38f, rz = legHalf * 1.28f, depth = 2.1f)
+            footRuneLocal[side].set(sign * legHalf * 1.55f, -footHeight * 0.55f, legHalf * 1.3f)
+            footSoleLocal.set(0f, -footHeight, legHalf * 0.45f)
         }
 
         skeleton = Skeleton(bones)
@@ -467,6 +477,12 @@ class Colossus(seed: Long) {
 
     fun jawCoreWorldPos(out: Vector3): Vector3 =
         out.set(jawCoreLocal).mul(bones[head].world)
+
+    fun footRuneWorldPos(side: Int, out: Vector3): Vector3 =
+        out.set(footRuneLocal[side]).mul(bones[foot[side]].world)
+
+    fun footSoleWorldPos(side: Int, out: Vector3): Vector3 =
+        out.set(footSoleLocal).mul(bones[foot[side]].world)
 
     fun headForward(out: Vector3): Vector3 =
         out.set(0f, 0f, 1f).rot(bones[head].world).nor()
@@ -674,11 +690,13 @@ class Colossus(seed: Long) {
             }
         }
 
-        val walkActive = walking && fightState == ColossusFightState.PATROL
-        if (walkActive) phase += dt * cadence
+        val walkWanted = walking && fightState == ColossusFightState.PATROL
+        walkBlend = if (walkWanted) min(1f, walkBlend + dt * 1.2f) else max(0f, walkBlend - dt * 1.2f)
+        val walkActive = walkBlend > 0f
+        if (walkActive) phase += dt * cadence * walkBlend
         val s = sin(phase)
         val c = cos(phase)
-        val step = (if (walkActive) 1f else 0f) * (1f - kneelAmount)
+        val step = walkBlend * (1f - kneelAmount)
         val k = kneelAmount
         val strain = if (fightState == ColossusFightState.KNEELING) {
             val warn = if (!crownHitThisKneel && kneelTimeLeft < 5.0f) (1f - kneelTimeLeft / 5.0f) else 0f
@@ -694,9 +712,14 @@ class Colossus(seed: Long) {
             val kneelShin = if (side == 0) 1.24f else 1.18f
             val kneelFoot = -(kneelThigh + kneelShin) * 0.85f
 
-            val leg = MathUtils.lerp(walkLeg, kneelThigh, k)
-            val knee = MathUtils.lerp(walkKnee, kneelShin, k)
-            val footPitch = MathUtils.lerp(-(walkLeg + walkKnee), kneelFoot, k)
+            var leg = MathUtils.lerp(walkLeg, kneelThigh, k)
+            var knee = MathUtils.lerp(walkKnee, kneelShin, k)
+            var footPitch = MathUtils.lerp(-(walkLeg + walkKnee), kneelFoot, k)
+            if (side == stompSide && stompLift > 0f && k == 0f) {
+                leg = MathUtils.lerp(leg, STOMP_THIGH, stompLift)
+                knee = MathUtils.lerp(knee, STOMP_KNEE, stompLift)
+                footPitch = -(leg + knee) + 0.3f * stompLift
+            }
             bones[thigh[side]].rotation.setEulerAnglesRad(0f, leg, sign * (0.04f + 0.08f * k))
             bones[shin[side]].rotation.setEulerAnglesRad(0f, knee, -sign * (0.04f + 0.06f * k))
             bones[foot[side]].rotation.setEulerAnglesRad(0f, footPitch, 0f)
@@ -711,6 +734,7 @@ class Colossus(seed: Long) {
         val standPelvisY = pelvisHeight + legLength * (cos(stride * s * step) - 1f)
         val kneelPelvisY = pelvisHeight * 0.28f
         bones[pelvis].offset.y = MathUtils.lerp(standPelvisY, kneelPelvisY, k)
+        bones[pelvis].offset.x = if (stompSide >= 0 && k == 0f) (if (stompSide == 0) -1f else 1f) * 1.1f * stompLift else 0f
         bones[pelvis].rotation.setEulerAnglesRad(
             0.055f * s * step,
             MathUtils.lerp(0.03f, 0.22f, k),
@@ -735,12 +759,22 @@ class Colossus(seed: Long) {
         if (walkActive) {
             // Monumental endless march down the infinite desert valley!
             val forwardFlow = 0.30f + 0.70f * abs(c)
-            val speed = legLength * stride * forwardFlow * cadence * cos(stride * s)
-            val targetX = Terrain.valleyCenterX(position.z + 55f)
-            val steer = MathUtils.clamp((targetX - position.x) * 0.003f, -0.12f, 0.12f)
-            val targetHeading = steer * 2.0f
-            val headingErr = targetHeading - heading
-            heading += dt * (MathUtils.clamp(headingErr * 0.30f, -0.14f, 0.14f) + 0.02f * sin(time * 0.06f))
+            val speed = legLength * stride * forwardFlow * cadence * cos(stride * s) * walkBlend
+            val aim = steerHeading
+            if (fightState == ColossusFightState.PATROL) {
+                if (aim != null) {
+                    var err = aim - heading
+                    while (err > PI) err -= MathUtils.PI2
+                    while (err < -PI) err += MathUtils.PI2
+                    heading += dt * MathUtils.clamp(err * 0.8f, -0.32f, 0.32f) * walkBlend
+                } else {
+                    val targetX = Terrain.valleyCenterX(position.z + 55f)
+                    val steer = MathUtils.clamp((targetX - position.x) * 0.003f, -0.12f, 0.12f)
+                    val targetHeading = steer * 2.0f
+                    val headingErr = targetHeading - heading
+                    heading += dt * (MathUtils.clamp(headingErr * 0.30f, -0.14f, 0.14f) + 0.02f * sin(time * 0.06f))
+                }
+            }
             position.x += sin(heading) * speed * dt
             position.z += cos(heading) * speed * dt
         }
@@ -795,6 +829,8 @@ class Colossus(seed: Long) {
         const val STAGGER_DURATION = 1.85f
         const val KNEEL_DURATION = 36.0f
         const val RECOVER_DURATION = 2.20f
+        const val STOMP_THIGH = -1.0f
+        const val STOMP_KNEE = 1.6f
         private val FLOOR_OFFSETS = floatArrayOf(
             0f, 0f,
             0.24f, 0f,

@@ -158,13 +158,18 @@ class Player {
         launchGlideTimer = 0f
     }
 
-    /** Launches the rogue smoothly along a deterministic ballistic arc toward [target] (used by Aether Launch Pads & crown recoil!). */
+    /** Launches the rogue smoothly along an exact ballistic arc landing directly on [target] (used by Aether Launch Pads & crown recoil!). */
     fun launchToward(target: Vector3, flightTime: Float, extraApex: Float = 2.4f) {
         clearAttachments()
-        val t = flightTime.coerceIn(0.65f, 1.85f)
+        val apexY = max(position.y, target.y) + extraApex.coerceAtLeast(1.2f)
+        val riseH = (apexY - position.y).coerceAtLeast(0.25f)
+        val fallH = (apexY - target.y).coerceAtLeast(0.25f)
+        val vy = sqrt(2f * GRAVITY * riseH)
+        val tUp = vy / GRAVITY
+        val tDown = sqrt(2f * fallH / GRAVITY)
+        val t = (tUp + tDown).coerceIn(0.55f, 2.25f)
         val vx = (target.x - position.x) / t
         val vz = (target.z - position.z) / t
-        val vy = ((target.y - position.y) + 0.5f * GRAVITY * t * t) / t + extraApex
         velocity.set(vx, vy, vz)
         onGround = false
         coyoteTimer = 0f
@@ -174,6 +179,23 @@ class Player {
         if (hLen2 > 0.5f) {
             facingYaw = atan2(vx, vz)
         }
+    }
+
+    /** Resets transient movement/combat timers on full restart. */
+    fun resetTransientTimers() {
+        airTime = 0f
+        onGround = true
+        hurtTimer = 0f
+        attackTimer = 0f
+        attackCooldown = 0f
+        nearWeakPoint = false
+        coyoteTimer = 0f
+        jumpBuffer = 0f
+        justJumpedThisFrame = false
+        justSlashedThisFrame = false
+        justLandedAirTime = 0f
+        justMantledThisFrame = false
+        justSteppedFoot = false
     }
 
     fun faceDirection(yaw: Float) {
@@ -620,11 +642,12 @@ class Player {
                 coyoteTimer = COYOTE_TIME
             }
         }
-        if (attachedArenaPlat == null && !justJumped && velocity.y <= 1.6f) {
+        if (attachedArenaPlat == null && attachedIsland == null && !justJumped && velocity.y <= 1.6f) {
             queryPos.set(position.x, position.y - HALF_HEIGHT, position.z)
             val landArena = arena.findTopSupport(queryPos, margin = RADIUS * 0.40f, maxUp = 0.65f, maxDown = 0.42f)
             if (landArena != null) {
                 attachedArenaPlat = landArena
+                attachedIsland = null
                 position.y = max(groundY, landArena.topY + HALF_HEIGHT)
                 velocity.y = 0f
                 onGround = true
@@ -644,8 +667,9 @@ class Player {
                     val vn = velocity.dot(platNormal)
                     if (vn < 0f) velocity.mulAdd(platNormal, -vn)
                     val sup = arena.lastSupport
-                    if (isFeet && sup != null && platNormal.y > 0.55f && !justJumped && velocity.y <= 1.6f) {
+                    if (isFeet && sup != null && attachedIsland == null && platNormal.y > 0.55f && !justJumped && velocity.y <= 1.6f) {
                         attachedArenaPlat = sup
+                        attachedIsland = null
                         position.y = max(groundY, sup.topY + HALF_HEIGHT)
                         velocity.y = 0f
                         onGround = true
@@ -659,11 +683,12 @@ class Player {
                 }
             }
         }
-        if (hitArenaPlatSide && !onGround && velocity.y > -6.5f && hasInput) {
+        if (hitArenaPlatSide && !onGround && attachedIsland == null && velocity.y > -6.5f && hasInput) {
             queryPos.set(position.x, position.y - HALF_HEIGHT, position.z)
             val steppedArena = arena.findStepUpTop(queryPos, maxStepUp = 1.25f, outTopPos = stepUpTop)
             if (steppedArena != null) {
                 attachedArenaPlat = steppedArena
+                attachedIsland = null
                 position.set(stepUpTop.x, stepUpTop.y + HALF_HEIGHT, stepUpTop.z)
                 velocity.y = 0f
                 onGround = true

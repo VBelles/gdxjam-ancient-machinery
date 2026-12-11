@@ -34,17 +34,17 @@ class SanctuaryRenderer : Disposable {
     private val railMesh = cubeMesh()
     private val cylMesh = cylinderMesh(12)
     private val pillarMesh = loadObjMesh("models/temple_pillar.obj")
-    private val runeCubeMesh = loadObjMesh("models/rune_cube.obj", smoothThresholdDeg = 0f)
+    private val runeCubeMesh = loadObjMesh("models/rune_cube.obj", smoothThresholdDeg = 38f)
     private val magnifierMesh = loadObjMesh("models/sun_magnifier.obj")
     private val turretMesh = loadObjMesh("models/pylon_turret.obj")
     private val crankMesh = loadObjMesh("models/axle_crank.obj")
-    private val plateMesh = loadObjMesh("models/pressure_plate.obj", smoothThresholdDeg = 0f)
+    private val plateMesh = loadObjMesh("models/pressure_plate.obj", smoothThresholdDeg = 42f)
     private val crystalMesh = loadObjMesh("models/relay_crystal.obj", smoothThresholdDeg = 0f)
     private val swordMesh = loadObjMesh("models/relic_sword.obj", smoothThresholdDeg = 0f)
-    private val shutterMesh = loadObjMesh("models/shutter_gate.obj", smoothThresholdDeg = 0f)
-    private val slabMesh = loadObjMesh("models/floating_slab.obj", smoothThresholdDeg = 0f)
-    private val altarMesh = loadObjMesh("models/sword_altar.obj", smoothThresholdDeg = 0f)
-    private val coreCradleMesh = loadObjMesh("models/core_cradle.obj", smoothThresholdDeg = 0f)
+    private val shutterMesh = loadObjMesh("models/shutter_gate.obj", smoothThresholdDeg = 38f)
+    private val slabMesh = loadObjMesh("models/floating_slab.obj", smoothThresholdDeg = 42f)
+    private val altarMesh = loadObjMesh("models/sword_altar.obj", smoothThresholdDeg = 42f)
+    private val coreCradleMesh = loadObjMesh("models/core_cradle.obj", smoothThresholdDeg = 42f)
     private val flareQuad = quadMesh()
 
     private val solidShader = shader(SOLID_VERTEX, SOLID_FRAGMENT)
@@ -60,6 +60,7 @@ class SanctuaryRenderer : Disposable {
     private val axis = Vector3()
     private val colossusBodyTarget = Vector3()
     private val sunInStart = Vector3()
+    private val sunInEnd = Vector3()
     private val areaVisible = BooleanArray(4) { true }
     private var pieceIndex = 0
     private var shadowShader: ShaderProgram? = null
@@ -132,9 +133,11 @@ class SanctuaryRenderer : Disposable {
             solidShader.setUniformf("u_assembly", 0f)
             drawWeakPointCore(colossus.corePos, cinematic.coreScale, cinematic.corePulseBoost, time)
         }
+    }
 
-        // 11. Translucent Solar Magnifier Glass Lenses, Incoming Sun Shafts & Solar Beams (including Grand Wing Beams!)
-        if (!sanctuary.bladePulled && asm < 0.05f) {
+    /** Transparent/additive pass (called after SkyRenderer so sky-beams & sun shafts are never erased by sky!). */
+    fun renderTransparent(camera: Camera, sanctuary: IntroSanctuary, colossus: Colossus, time: Float) {
+        if (!sanctuary.bladePulled && colossus.assembly < 0.05f) {
             renderBeamsAndGlass(camera, sanctuary, time)
         }
     }
@@ -189,8 +192,11 @@ class SanctuaryRenderer : Disposable {
             }
         }
 
-        // 2. Desert Bronze Conduit Causeways leading from Central Hub to East, West, and North Precincts
+        // 2. Desert Bronze Conduit Causeways, Warm Stone Braziers & Wind-Fluttering Pennant Banners!
         drawCauseways(sanctuary)
+        if (areaVisible[IntroSanctuary.AREA_HUB]) {
+            drawHubBraziersAndBanners(sanctuary, time)
+        }
 
         // 3. Bronze Floor & Terrace Pressure Plates + Conduit Wiring
         drawPressurePlates(sanctuary, time)
@@ -272,27 +278,138 @@ class SanctuaryRenderer : Disposable {
             val a = pair.first
             val b = pair.second
             val solved = solvedArr.getOrElse(idx) { false }
-            val segs = 8
+            val segs = 11
             val dx = b.x - a.x
             val dz = b.z - a.z
             val yaw = kotlin.math.atan2(dx, dz)
             val totalLen = hypot(dx.toDouble(), dz.toDouble()).toFloat()
             val segLen = totalLen / segs
+            val perpX = cos(yaw)
+            val perpZ = -sin(yaw)
             for (k in 0 until segs) {
                 val f = (k + 0.5f) / segs
-                val cx = MathUtils.lerp(a.x, b.x, f)
-                val cz = MathUtils.lerp(a.z, b.z, f)
-                val cy = Terrain.height(cx, cz) + 0.08f
-                // Weathered stone waymarker flagstone + glowing central bronze conduit strip
-                drawBox(cx, cy - 0.02f, cz, 2.6f, 0.16f, segLen * 0.72f, yaw, 0f, 0f, 0.24f, 0.22f, 0.19f, 0f)
+                val jitter = (if (k % 2 == 0) 0.22f else -0.22f)
+                val cx = MathUtils.lerp(a.x, b.x, f) + perpX * jitter
+                val cz = MathUtils.lerp(a.z, b.z, f) + perpZ * jitter
+                val cy = Terrain.height(cx, cz) + 0.04f
+                // Sunken weathered sandstone stepping pavers nestled softly into the desert sand
+                val stoneW = if (k % 3 == 0) 2.25f else 1.85f
+                drawBox(cx, cy - 0.03f, cz, stoneW, 0.14f, segLen * 0.62f, yaw + jitter * 0.28f, 0f, 0f, 0.72f, 0.62f, 0.48f, 0f)
+                // Central inlaid conduit line linking the precincts
+                val mx = MathUtils.lerp(a.x, b.x, f)
+                val mz = MathUtils.lerp(a.z, b.z, f)
+                val my = Terrain.height(mx, mz) + 0.05f
                 drawBox(
-                    cx, cy + 0.07f, cz, 0.34f, 0.10f, segLen * 0.86f, yaw, 0f, 0f,
-                    if (solved) 2.5f else 0.50f,
-                    if (solved) 0.68f else 0.30f,
-                    if (solved) 0.16f else 0.14f,
-                    if (solved) 0.92f else 0.18f,
+                    mx, my + 0.04f, mz, 0.26f, 0.08f, segLen * 0.88f, yaw, 0f, 0f,
+                    if (solved) 2.6f else 0.66f,
+                    if (solved) 0.88f else 0.48f,
+                    if (solved) 0.20f else 0.24f,
+                    if (solved) 0.92f else 0.16f,
                 )
             }
+        }
+    }
+
+    /** Warm stone fire braziers & wind-fluttering terracotta/gold cloth pennant banners framing the Sanctuary Hub! */
+    private fun drawHubBraziersAndBanners(sanctuary: IntroSanctuary, time: Float) {
+        val cx = sanctuary.altarPos.x
+        val cz = sanctuary.altarPos.z
+        val offsets = arrayOf(
+            -6.2f to 5.6f,
+            6.2f to 5.6f,
+            -6.4f to -5.2f,
+            6.4f to -5.2f,
+        )
+        for ((idx, off) in offsets.withIndex()) {
+            val bx = cx + off.first
+            val bz = cz + off.second
+            val by = Terrain.height(bx, bz)
+            // Carved stone brazier plinth & bronze fire bowl
+            drawBox(bx, by + 0.42f, bz, 0.92f, 0.84f, 0.92f, 0.35f * idx, 0f, 0f, 0.72f, 0.62f, 0.48f, 0f)
+            drawCyl(bx, by + 0.96f, bz, 0.68f, 0.26f, 0f, 0.64f, 0.46f, 0.22f, 0f)
+            // Flickering warm ember coals & flame core
+            val flick = 0.86f + 0.14f * sin(time * 9.5f + idx * 2.1f)
+            drawBox(bx, by + 1.18f, bz, 0.44f, 0.46f * flick, 0.44f, time * 1.4f + idx, 0.35f, 0.25f, 2.95f * flick, 1.05f * flick, 0.20f, 0.96f)
+        }
+
+        // Strung terracotta-red & ochre-gold cloth pennant banners hanging from a rope between twin entrance posts!
+        for (side in -1..1 step 2) {
+            val p1x = cx + side * 8.6f
+            val p1z = cz + 8.4f
+            val p2x = cx + side * 13.8f
+            val p2z = cz + 5.2f
+            val y1 = Terrain.height(p1x, p1z)
+            val y2 = Terrain.height(p2x, p2z)
+            drawMesh(pillarMesh, p1x, y1 + 1.85f, p1z, 0.40f, 1.0f, 0.40f, 0f, 0f, 0f, 0.72f, 0.62f, 0.48f, 0f)
+            drawMesh(pillarMesh, p2x, y2 + 1.85f, p2z, 0.40f, 1.0f, 0.40f, 0f, 0f, 0f, 0.72f, 0.62f, 0.48f, 0f)
+            val dx = p2x - p1x
+            val dz = p2z - p1z
+            val lineLen = hypot(dx.toDouble(), dz.toDouble()).toFloat()
+            val lineYaw = kotlin.math.atan2(dx, dz)
+            // Taut rope strung between the two post capitals
+            drawBox((p1x + p2x) * 0.5f, (y1 + y2) * 0.5f + 3.45f, (p1z + p2z) * 0.5f, 0.06f, 0.06f, lineLen, lineYaw, 0f, 0f, 0.22f, 0.16f, 0.12f, 0f)
+            for (k in 0..4) {
+                val f = (k + 0.5f) / 5f
+                val sag = sin(f * MathUtils.PI) * 0.22f
+                val fx = MathUtils.lerp(p1x, p2x, f)
+                val fz = MathUtils.lerp(p1z, p2z, f)
+                val fy = MathUtils.lerp(y1, y2, f) + 3.05f - sag
+                val sway = sin(time * 3.8f + k * 0.9f + side) * 0.22f
+                val isRed = (k % 2 == 0)
+                drawBox(
+                    fx, fy, fz, 0.07f, 0.76f, 0.58f,
+                    lineYaw, 0f, sway,
+                    if (isRed) 0.76f else 0.88f,
+                    if (isRed) 0.20f else 0.62f,
+                    if (isRed) 0.14f else 0.20f,
+                    0f,
+                )
+            }
+        }
+
+        // Weathered dark-timber desert fences, supply crates & glowing amber/turquoise crystal clusters around the Hub!
+        for (side in -1..1 step 2) {
+            val fx0 = cx + side * 11.2f
+            val fz0 = cz + 11.6f
+            val fYaw = if (side < 0) 0.38f else -0.42f
+            val cosF = cos(fYaw); val sinF = sin(fYaw)
+            for (k in 0..2) {
+                val off = (k - 1) * 1.9f
+                val px = fx0 + cosF * off
+                val pz = fz0 - sinF * off
+                val py = Terrain.height(px, pz)
+                drawBox(px, py + 0.62f, pz, 0.16f, 1.28f, 0.16f, fYaw, 0f, 0f, 0.125f, 0.082f, 0.055f, 0f)
+            }
+            val railY = Terrain.height(fx0, fz0)
+            drawBox(fx0, railY + 0.92f, fz0, 4.1f, 0.12f, 0.10f, fYaw, 0f, 0f, 0.13f, 0.088f, 0.058f, 0f)
+            drawBox(fx0, railY + 0.48f, fz0, 4.1f, 0.12f, 0.10f, fYaw, 0f, 0f, 0.13f, 0.088f, 0.058f, 0f)
+
+            // Stacked dark weathered supply crates right beside the fence
+            val crX = fx0 + cosF * 2.5f
+            val crZ = fz0 - sinF * 2.5f
+            val crY = Terrain.height(crX, crZ)
+            drawBox(crX, crY + 0.42f, crZ, 0.88f, 0.84f, 0.88f, fYaw + 0.25f, 0f, 0f, 0.135f, 0.092f, 0.060f, 0f)
+            drawBox(crX + 0.52f, crY + 0.32f, crZ + 0.48f, 0.66f, 0.64f, 0.66f, fYaw - 0.40f, 0f, 0f, 0.12f, 0.080f, 0.052f, 0f)
+        }
+
+        // Glowing amber & turquoise crystal outcrops framing the Sanctuary altar dais
+        val crystalClusters = arrayOf(
+            Triple(cx - 4.2f, cz - 3.6f, true),   // warm amber cluster
+            Triple(cx + 4.4f, cz - 3.2f, false),  // cool turquoise cluster
+            Triple(cx + 8.8f, cz + 2.4f, false),  // turquoise outcrop along East path
+        )
+        for ((idx, cl) in crystalClusters.withIndex()) {
+            val kx = cl.first; val kz = cl.second; val isAmber = cl.third
+            val ky = Terrain.height(kx, kz)
+            // Dark rock base cradling the crystal spires
+            drawBox(kx, ky + 0.18f, kz, 1.15f, 0.42f, 1.05f, idx * 0.7f, 0f, 0f, 0.12f, 0.11f, 0.11f, 0f)
+            val cr = if (isAmber) 2.85f else 0.25f
+            val cg = if (isAmber) 1.35f else 2.15f
+            val cb = if (isAmber) 0.18f else 2.85f
+            val pulse = 0.82f + 0.16f * sin(time * 3.4f + idx * 1.7f)
+            drawMesh(crystalMesh, kx, ky + 0.68f, kz, 0.44f, 0.82f, 0.44f, idx * 0.9f, 0.10f, -0.08f, cr, cg, cb, pulse)
+            drawMesh(crystalMesh, kx + 0.34f, ky + 0.48f, kz + 0.18f, 0.30f, 0.56f, 0.30f, idx * 1.3f, 0.28f, -0.22f, cr, cg, cb, pulse)
+            drawMesh(crystalMesh, kx - 0.30f, ky + 0.42f, kz - 0.20f, 0.26f, 0.48f, 0.26f, idx * 0.5f, -0.24f, 0.26f, cr, cg, cb, pulse)
         }
     }
 
@@ -757,9 +874,9 @@ class SanctuaryRenderer : Disposable {
             beamShader.setUniformf("u_fadeTail", 0f)
             cylMesh.render(beamShader, GL20.GL_TRIANGLES)
 
-            mid.set(sp.x, ringY, sp.z)
-            sunInStart.set(mid).mulAdd(Atmosphere.lightDir, 22f)
-            drawBeamCylinder(sunInStart, mid, coreR = 0.68f, auraR = 1.32f, r = 1.45f, g = 1.05f, b = 0.48f, alpha = 0.14f, fadeTail = 1f, invertFade = true)
+            sunInEnd.set(sp.x, ringY, sp.z)
+            sunInStart.set(sunInEnd).mulAdd(Atmosphere.lightDir, 26f)
+            drawBeamCylinder(sunInStart, sunInEnd, coreR = 0.68f, auraR = 1.32f, r = 1.45f, g = 1.05f, b = 0.48f, alpha = 0.16f, fadeTail = 1f, invertFade = true)
         }
 
         // 2. All Active Focused Solar Conduit Beams + Grand Wing Convergence Sky-Beams!
@@ -804,6 +921,23 @@ class SanctuaryRenderer : Disposable {
             flareShader.setUniformf("u_size", 2.3f + sin(time * 17f) * 0.32f)
             flareShader.setUniformf("u_intensity", 1.12f)
             flareQuad.render(flareShader, GL20.GL_TRIANGLES)
+        }
+
+        // Warm flickering flame glow halos above the Sanctuary Hub braziers!
+        if (areaVisible[IntroSanctuary.AREA_HUB]) {
+            val cx = sanctuary.altarPos.x
+            val cz = sanctuary.altarPos.z
+            val offsets = arrayOf(-6.2f to 5.6f, 6.2f to 5.6f, -6.4f to -5.2f, 6.4f to -5.2f)
+            for ((idx, off) in offsets.withIndex()) {
+                val bx = cx + off.first
+                val bz = cz + off.second
+                val by = Terrain.height(bx, bz) + 1.35f
+                val flick = 0.85f + 0.15f * sin(time * 11f + idx * 1.9f)
+                flareShader.setUniformf("u_center", bx, by, bz)
+                flareShader.setUniformf("u_size", 2.1f * flick)
+                flareShader.setUniformf("u_intensity", 0.78f * flick)
+                flareQuad.render(flareShader, GL20.GL_TRIANGLES)
+            }
         }
 
         Gdx.gl.glDisable(GL20.GL_BLEND)
@@ -1018,6 +1152,7 @@ uniform vec3 u_color;
 uniform float u_emissive;
 out vec4 fragColor;
 
+${Terrain.GLSL_HEIGHT}
 ${Atmosphere.GLSL_FOG}
 ${Atmosphere.GLSL_PBR}
 ${ShadowMapper.GLSL_SHADOW_SAMPLE}
@@ -1073,8 +1208,8 @@ void main() {
     vec3 viewDir = toCam / max(camDist, 0.0001);
     float detailFade = 1.0 - smoothstep(18.0, 82.0, camDist);
 
-    // Detect warm burnished-bronze/gold trim (r-b ~ 0.44) vs sun-bleached cream sandstone (r-b ~ 0.24).
-    float bronzeMask = smoothstep(0.30, 0.40, u_color.r - u_color.b);
+    // Detect warm burnished-bronze/gold trim (r-b ~ 0.44, r-g < 0.28) without catching terracotta-red cloth banners!
+    float bronzeMask = smoothstep(0.30, 0.40, u_color.r - u_color.b) * (1.0 - smoothstep(0.24, 0.34, u_color.r - u_color.g));
     bool isFloor = abs(normalize(v_localN).y) > 0.6;
 
     // Sample in object-local meter space so moving elevators, shutters, gears & dragged cubes never swim!
@@ -1096,21 +1231,23 @@ void main() {
         blockTone = 0.94 + 0.10 * sHash(floor(courseUv));
     }
 
-    // Subtle chiseled relief normal map (clean, never gritty).
-    float bumpH = mix(mortar * 0.65 + softGrain * 0.35, softGrain, bronzeMask);
-    float bumpStrength = mix(0.16, 0.08, bronzeMask) * detailFade;
+    // Crisp chiseled relief normal map + deep carved stone mortar & warm ground-contact AO!
+    float bumpH = mix(mortar * 0.72 + softGrain * 0.28, softGrain, bronzeMask);
+    float bumpStrength = mix(0.28, 0.10, bronzeMask) * detailFade;
     vec3 n = perturbNormal(v_world, geomN, bumpH, bumpStrength);
 
     float shadow = sampleShadow(v_world, geomN, u_lightDir);
 
-    // Lift any remaining dark grey stone pieces to cohesive warm sandstone & add verdigris patina hints on bronze!
-    vec3 stoneCol = mix(u_color, vec3(0.72, 0.62, 0.48), smoothstep(0.45, 0.22, u_color.r) * (1.0 - clamp(u_emissive, 0.0, 1.0)));
+    // Lift medium-dark grey masonry to warm sandstone while preserving intentional dark obsidian/wood (u_color.r < 0.14)!
+    float liftMask = smoothstep(0.14, 0.18, u_color.r) * (1.0 - smoothstep(0.22, 0.45, u_color.r)) * (1.0 - clamp(u_emissive, 0.0, 1.0));
+    vec3 stoneCol = mix(u_color, vec3(0.74, 0.64, 0.50), liftMask);
     float patina = smoothstep(0.58, 0.86, broad * 0.65 + softGrain * 0.35) * 0.42;
     vec3 bronzeCol = mix(max(u_color, vec3(0.68, 0.50, 0.24)), vec3(0.24, 0.56, 0.52), patina);
 
-    float stoneMod = mix(1.0, blockTone * (0.93 + 0.12 * broad) * (0.88 + 0.12 * mortar), detailFade);
+    float stoneMod = mix(1.0, blockTone * (0.92 + 0.14 * broad) * (0.68 + 0.32 * mortar), detailFade);
     vec3 albedo = mix(stoneCol * stoneMod, bronzeCol * (0.94 + 0.12 * softGrain), bronzeMask);
-    float ao = mix(mix(0.84, 1.0, mortar), 1.0, bronzeMask);
+    float groundContactAO = mix(0.58, 1.0, smoothstep(-0.10, 0.75, v_world.y - terrainHeight(v_world.xz)));
+    float ao = mix(mix(0.66, 1.0, mortar), 1.0, bronzeMask) * groundContactAO;
 
     float roughness = mix(mix(0.86, 0.70, softGrain), mix(0.24, 0.58, patina), bronzeMask);
     float metallic = bronzeMask * (0.84 * (1.0 - patina * 0.65));

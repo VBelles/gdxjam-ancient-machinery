@@ -107,7 +107,7 @@ class HudRenderer : Disposable {
                 renderWorldPrompts(camera, sanctuary, player, time)
                 renderSanctuarySealPips(sanctuary, time)
             } else if (cinematic.isAwakened && arena.active) {
-                renderArenaPrompts(camera, arena, colossus, player, time)
+                renderArenaPrompts(camera, arena, colossus, player, time, touch != null)
             }
 
             // 2. Bottom-left controls strip with keycaps & mouse icons, or on-screen touch controls
@@ -187,6 +187,7 @@ class HudRenderer : Disposable {
         colossus: Colossus,
         player: Player,
         time: Float,
+        touchMode: Boolean,
     ) {
         val bob = sin(time * 3.8f) * 0.14f
         val pulse = 0.82f + 0.18f * sin(time * 5.2f)
@@ -237,9 +238,9 @@ class HudRenderer : Disposable {
             }
         }
 
-        // Pulsing LMB icon above Island 2's slashable Crimson Seal Crystal when nearby!
+        // Pulsing LMB icon above Island 2's slashable Crimson Seal Crystal when nearby (desktop only; touch pulses Attack)!
         val isl2 = arena.islands[2]
-        if (!arena.i2OuterCrankUnlocked && isl2.expand > 0.70f) {
+        if (!touchMode && !arena.i2OuterCrankUnlocked && isl2.expand > 0.70f) {
             val cDist = player.position.dst(arena.i2LockCrystalPos)
             if (cDist < 9.5f) {
                 worldTmp.set(arena.i2LockCrystalPos.x, arena.i2LockCrystalPos.y + 1.85f + bob, arena.i2LockCrystalPos.z)
@@ -872,7 +873,7 @@ void main() {
     vec2 rel = v_px - vec2(radius);
     float d = length(rel);
     float fw = max(fwidth(d), 0.75);
-    float outerA = smoothstep(radius, radius - fw, d);
+    float outerA = 1.0 - smoothstep(radius - fw, radius, d);
     if (outerA <= 0.0) discard;
     float innerEdge = max(0.0, radius - u_borderPx);
     float borderT = smoothstep(innerEdge - fw, innerEdge + fw, d);

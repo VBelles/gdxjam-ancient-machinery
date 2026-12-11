@@ -20,18 +20,18 @@ import kotlin.math.sqrt
  * 3. Recessed blackened-iron infernal clockwork gears glowing dimly inside joints & ribcage
  * 4. Piercing slanted demonic hellfire eye glare burning through the valley mist
  */
-class ColossusRenderer(private val colossus: Colossus) : Disposable {
+class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = false) : Disposable {
     private val rockMesh = jaggedBasaltMesh()
     private val ledgeMesh = weatheredStoneMesh()
-    private val shader = shader(VERTEX, FRAGMENT)
+    private val shader = shader(VERTEX, withDisplayOutput(FRAGMENT, displayOutput))
     private val depthShader = shader(DEPTH_VERTEX, ShadowMapper.DEPTH_FRAGMENT)
 
     private val gearMesh = gearMesh(12)
-    private val gearShader = shader(GEAR_VERTEX, GEAR_FRAGMENT)
+    private val gearShader = shader(GEAR_VERTEX, withDisplayOutput(GEAR_FRAGMENT, displayOutput))
     private var gearCount = 0
 
     private val eyeQuad = quadMesh()
-    private val eyeShader = shader(EYE_VERTEX, EYE_FRAGMENT)
+    private val eyeShader = shader(EYE_VERTEX, withDisplayOutput(EYE_FRAGMENT, displayOutput))
 
     private val boneMatrices = FloatArray(MAX_BONES * 16)
     private val hitPosUniform = FloatArray(Colossus.MAX_HITS * 4)
@@ -312,9 +312,34 @@ class ColossusRenderer(private val colossus: Colossus) : Disposable {
         eyeShader.dispose()
     }
 
-    private companion object {
+    companion object {
         const val MAX_BONES = 32
         const val FLOATS = 12
+
+        const val DISPLAY_GLSL = """
+vec3 displayEncode(vec3 x) {
+    x *= 1.04;
+    vec3 c = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(vec3(luma), c, 1.14);
+    c = mix(c, c * c * (3.0 - 2.0 * c), 0.16);
+    return c * mix(vec3(1.00, 0.96, 0.96), vec3(1.04, 1.00, 0.92), smoothstep(0.18, 0.78, luma));
+}
+
+vec3 kitFog(vec3 color, vec3 worldPos, vec3 camPos, vec3 fogCol, float fogScale) {
+    float d = length(camPos - worldPos);
+    float f = 1.0 - exp(-0.00005 * d * d);
+    return mix(color, fogCol, clamp(f * fogScale, 0.0, 1.0));
+}
+"""
+
+        fun withDisplayOutput(src: String, enabled: Boolean): String {
+            if (!enabled) return src
+            return src
+                .replace("void main()", DISPLAY_GLSL + "\nvoid main()")
+                .replace("color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, fogScale);", "color = kitFog(displayEncode(color), v_world, u_camPos, u_fog, fogScale);")
+                .replace("color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);", "color = kitFog(displayEncode(color), v_world, u_camPos, u_fog, 1.0);")
+        }
 
         val DEPTH_VERTEX = """
 in vec3 a_position;
@@ -353,6 +378,7 @@ uniform float u_assembly;
 uniform vec3 u_colossusOrigin;
 uniform vec3 u_corePos;
 uniform vec2 u_sanctuaryXZ;
+uniform vec3 u_camPos;
 out vec3 v_normal;
 out vec3 v_macroN;
 out vec3 v_world;
@@ -427,7 +453,7 @@ void main() {
         float dStep = length(worldCenter - u_stepInfo.xyz);
         float localT = stepAge - dStep * 0.052;
         if (localT > 0.0 && localT < 3.1) {
-            float env = smoothstep(0.0, 0.30, localT) * exp(-localT * 0.92) * smoothstep(3.1, 2.1, localT);
+            float env = smoothstep(0.0, 0.30, localT) * exp(-localT * 0.92) * (1.0 - smoothstep(2.1, 3.1, localT));
             float weightScale = 0.72 + 0.45 / (1.0 + dStep * 0.028);
             float clusterPhase = flowA * 2.1 + flowB * 1.6 + seed * 0.85;
             float amp = env * weightScale * u_stepStrength;
@@ -483,8 +509,19 @@ void main() {
 
         // Spread pieces naturally across the ENTIRE ~360m desert valley (uniform area density, subtle & organic!)
         float scAng = h4 * 6.2831853;
-        float scDist = 20.0 + sqrt(h5) * 175.0;
+        float scDist = 30.0 + sqrt(h5) * 230.0;
         vec2 scXZ = u_colossusOrigin.xz + vec2(cos(scAng) * scDist * 1.05, sin(scAng) * scDist + 32.0);
+        // Natural rubble: pieces gather in loose outcrops, densest at the heart of each, a few strays between.
+        bool stray = fract(h6 * 61.0) < 0.12;
+        if (!stray) {
+            float cl = floor(h4 * 42.0);
+            float ca = fract(sin(cl * 12.9898 + seed * 3.1) * 43758.5453) * 6.2831853;
+            float cd = 30.0 + sqrt(fract(sin(cl * 78.233 + seed) * 43758.5453)) * 190.0;
+            float cr = 3.0 + fract(sin(cl * 39.346 + seed * 1.7) * 43758.5453) * 6.5;
+            float rr = cr * sqrt(h5);
+            float ra = h7 * 6.2831853;
+            scXZ = u_colossusOrigin.xz + vec2(cos(ca) * cd * 1.05, sin(ca) * cd + 32.0) + vec2(cos(ra), sin(ra)) * rr;
+        }
         // Keep all 4 sanctuary precincts (Hub + East + West + North) clean of stray dormant colossus rocks
         vec2 c0 = u_sanctuaryXZ;
         vec2 c1 = u_sanctuaryXZ + vec2(60.0, 0.0);
@@ -500,8 +537,13 @@ void main() {
         }
 
         // Most pieces rest half-buried or submerged under the desert sand so the desert looks serene until awakening!
-        float buryDepth = h7 < 0.68 ? (-0.75 - h6 * 1.35) : (-0.28 + h6 * 0.42);
-        float scY = terrainHeight(scXZ) + buryDepth;
+        // Seat each stone on the lowest sand around it so no edge hangs over a slope, just sunk in a little.
+        float buryDepth = -0.2 - h6 * 0.4;
+        float hLow = min(
+            min(terrainHeight(scXZ + vec2(1.3, 0.0)), terrainHeight(scXZ - vec2(1.3, 0.0))),
+            min(terrainHeight(scXZ + vec2(0.0, 1.3)), terrainHeight(scXZ - vec2(0.0, 1.3)))
+        );
+        float scY = min(terrainHeight(scXZ), hLow) + buryDepth;
         vec3 scatterCenter = vec3(scXZ.x, scY, scXZ.y);
 
         // Bottom-to-top + randomized stagger so pieces erupt out of the dunes in a massive tectonic wave!
@@ -525,11 +567,14 @@ void main() {
 
         // Smaller weathered stones while buried in sand -> full titanic basalt slabs as they rip upward!
         float restAmt = 1.0 - ease;
-        float restScale = mix(0.45 + 0.35 * h6, 1.0, smoothstep(0.0, 0.22, localT));
+        float restShown = fract(h4 * 53.0 + h6 * 17.0) < (stray ? 0.1 : 0.3) ? (0.45 + 0.45 * h6) : 0.0;
+        // Far resting stones would only read as specks in the haze.
+        restShown *= smoothstep(170.0, 120.0, length(scXZ - u_camPos.xz));
+        float restScale = mix(restShown, 1.0, smoothstep(0.0, 0.22, localT));
         mat3 scatterRot = smallRot(
-            (h4 - 0.5) * 3.14 * restAmt + mid * (h5 - 0.5) * 6.0,
+            (h4 - 0.5) * 0.3 * restAmt + mid * (h5 - 0.5) * 6.0,
             (h5 - 0.5) * 6.28 * restAmt + mid * swirlSign * 4.5,
-            (h6 - 0.5) * 3.14 * restAmt + mid * (h4 - 0.5) * 5.0
+            (h6 - 0.5) * 0.3 * restAmt + mid * (h4 - 0.5) * 5.0
         );
         vec3 pieceOffset = boneRot * (jitter + rot * (a_position * scale * restScale));
         world.xyz = curCenter + scatterRot * pieceOffset + disp * ease;
@@ -670,7 +715,7 @@ void main() {
     float veinField = snoise(v_bonePos.xy * 0.62 + vec2(u_time * 0.05, -u_time * 0.07)) *
                       snoise(v_bonePos.zy * 0.72 - vec2(u_time * 0.04, v_bonePos.x * 0.28));
     float veinMask = smoothstep(0.46, 0.74, veinField);
-    float deepCrevice = smoothstep(0.42, 0.18, voxelAO);
+    float deepCrevice = 1.0 - smoothstep(0.18, 0.42, voxelAO);
     float breathPulse = 0.66 + 0.34 * sin(u_gaitPhase * 2.0 - v_world.y * 0.08 + u_time * 0.7);
     vec3 magmaCol = mix(vec3(0.95, 0.07, 0.015), vec3(2.1, 0.40, 0.04), veinMask);
     color += magmaCol * deepCrevice * veinMask * 0.62 * breathPulse * max(glowAmt, clamp(v_energy, 0.0, 1.0));
@@ -742,7 +787,7 @@ void main() {
         float dStep = length(world.xyz - u_stepInfo.xyz);
         float localT = stepAge - dStep * 0.052;
         if (localT > 0.0 && localT < 3.1) {
-            float env = smoothstep(0.0, 0.30, localT) * exp(-localT * 0.92) * smoothstep(3.1, 2.1, localT) * u_stepStrength;
+            float env = smoothstep(0.0, 0.30, localT) * exp(-localT * 0.92) * (1.0 - smoothstep(2.1, 3.1, localT)) * u_stepStrength;
             vec3 outDir = normalize(mat3(bone) * vec3(a_inst0.x, 0.05, a_inst0.z) + vec3(0.001, 0.01, 0.0));
             world.xyz += outDir * (env * 0.38) + vec3(0.0, -sin(localT * 3.5) * env * 0.30, 0.0);
         }
@@ -781,7 +826,7 @@ void main() {
 
     vec3 color = ironBronze * (diff * vec3(1.04, 0.86, 0.68) + sky * vec3(0.24, 0.28, 0.35)) + vec3(0.86, 0.64, 0.44) * spec;
     // Molten crimson-orange heat radiating from the inner axle hub of each infernal cog
-    float hubHeat = smoothstep(0.58, 0.08, v_rad) * (0.75 + 0.25 * sin(u_time * 2.1 + v_phase));
+    float hubHeat = (1.0 - smoothstep(0.08, 0.58, v_rad)) * (0.75 + 0.25 * sin(u_time * 2.1 + v_phase));
     color += vec3(1.45, 0.22, 0.04) * hubHeat * 0.85 * clamp(u_eyeGlow, 0.0, 1.0);
 
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
@@ -825,7 +870,7 @@ void main() {
 
     // Sharp predatory almond/slit core + furious overhanging brow cut + searing horizontal flare
     float slit = exp(-(p.x * p.x * 16.0 + p.y * p.y * 85.0));
-    float browCut = smoothstep(0.16, -0.02, p.y);
+    float browCut = 1.0 - smoothstep(-0.02, 0.16, p.y);
     float innerCore = slit * (0.35 + 0.65 * browCut);
     float halo = exp(-r * r * 6.8) * 0.56;
     float streak = exp(-abs(p.y) * 20.0) * exp(-abs(p.x) * 3.0) * 0.44;

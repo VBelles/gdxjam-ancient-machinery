@@ -12,12 +12,12 @@ import com.badlogic.gdx.utils.Disposable
  * Fullscreen procedural dark overcast sky dome with drifting storm clouds,
  * pale atmospheric scatter, and a deep misty horizon matching the volumetric fog.
  */
-class SkyRenderer : Disposable {
+class SkyRenderer(displayOutput: Boolean = false) : Disposable {
     private val mesh = Mesh(true, 3, 3, VertexAttribute.Position()).apply {
         setVertices(floatArrayOf(-1f, -1f, 0f, 3f, -1f, 0f, -1f, 3f, 0f))
         setIndices(shortArrayOf(0, 1, 2))
     }
-    private val shader = shader(VERTEX, FRAGMENT)
+    private val shader = shader(VERTEX, if (displayOutput) displayFragment() else FRAGMENT)
     private val invProjView = Matrix4()
 
     fun render(camera: Camera, time: Float) {
@@ -48,6 +48,10 @@ class SkyRenderer : Disposable {
     }
 
     private companion object {
+        fun displayFragment(): String = FRAGMENT
+            .replace("void main()", ColossusRenderer.DISPLAY_GLSL + "\nvoid main()")
+            .replace("fragColor = vec4(sky, 1.0);", "fragColor = vec4(displayEncode(sky), 0.5);")
+
         const val VERTEX = """
 in vec3 a_position;
 out vec2 v_ndc;

@@ -42,19 +42,47 @@ object Terrain {
     private val northX = hubX
     private val northZ = 34f
 
-    private val hubY = rawHeight(hubX, hubZ)
-    private val eastY = rawHeight(eastX, eastZ)
-    private val westY = rawHeight(westX, westZ)
-    private val northY = rawHeight(northX, northZ)
+    /**
+     * Wide level disc (y = 0) where the Colossus fight takes place: it spans the sanctuary itself, from the sword
+     * altar to the spot north of it where the Colossus lies scattered, so the fight starts where the awakening ends.
+     */
+    const val COLOSSUS_DIST = 112f
+    const val ARENA_Z = 98f - COLOSSUS_DIST * 0.5f
+    val ARENA_X = hubX
+    const val ARENA_FLAT_R = 210f
+    const val ARENA_EDGE_R = 270f
+
+    private val hubY = 0f
+    // Every precinct and the causeways between them share the hub's level, so the long beams run flat.
+    private val eastY = hubY
+    private val westY = hubY
+    private val northY = hubY
+
+    var flatHeight: Float? = null
 
     fun height(x: Float, z: Float): Float {
+        flatHeight?.let { return it }
         var h = rawHeight(x, z)
+        h = flattenBasin(h, x, z, ARENA_X, ARENA_Z, 0f, ARENA_FLAT_R, ARENA_EDGE_R)
         h = flattenBasin(h, x, z, hubX, hubZ, hubY, 21f, 33f)
         h = flattenBasin(h, x, z, eastX, eastZ, eastY, 23f, 35f)
         h = flattenBasin(h, x, z, westX, westZ, westY, 23f, 35f)
         h = flattenBasin(h, x, z, northX, northZ, northY, 23f, 35f)
+        h = flattenStrip(h, x, z, westX, westZ, eastX, eastZ)
+        h = flattenStrip(h, x, z, northX, northZ, hubX, hubZ)
         return h
     }
+
+    private fun flattenStrip(h: Float, x: Float, z: Float, ax: Float, az: Float, bx: Float, bz: Float): Float {
+        val dx = bx - ax
+        val dz = bz - az
+        val t = (((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)).coerceIn(0f, 1f)
+        val d = hypot(x - (ax + dx * t), z - (az + dz * t))
+        return hubY + (h - hubY) * smoothstep(STRIP_IN, STRIP_OUT, d)
+    }
+
+    private const val STRIP_IN = 7f
+    private const val STRIP_OUT = 16f
 
     private fun flattenBasin(
         h: Float,
@@ -93,6 +121,12 @@ float terrainFlatten(float h, vec2 p, vec2 c, float ty, float rIn, float rOut) {
     return mix(ty, h, smoothstep(rIn, rOut, dist));
 }
 
+float terrainStrip(float h, vec2 p, vec2 a, vec2 b, float ty) {
+    vec2 ab = b - a;
+    float t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);
+    return mix(ty, h, smoothstep($STRIP_IN, $STRIP_OUT, length(p - (a + ab * t))));
+}
+
 float terrainHeight(vec2 p) {
     float center = sin(p.y * 0.0045) * 38.0 + cos(p.y * 0.0019) * 24.0;
     float d = abs(p.x - center);
@@ -105,10 +139,13 @@ float terrainHeight(vec2 p) {
         cos(p.x * 0.041 - p.y * 0.033) * 0.72 +
         sin(p.x * 0.087 + p.y * 0.064) * 0.24;
     float h = walls + swell + dunes;
+    h = terrainFlatten(h, p, vec2($ARENA_X, $ARENA_Z), 0.0, $ARENA_FLAT_R, $ARENA_EDGE_R);
     h = terrainFlatten(h, p, vec2($hubX, $hubZ), $hubY, 21.0, 33.0);
     h = terrainFlatten(h, p, vec2($eastX, $eastZ), $eastY, 23.0, 35.0);
     h = terrainFlatten(h, p, vec2($westX, $westZ), $westY, 23.0, 35.0);
     h = terrainFlatten(h, p, vec2($northX, $northZ), $northY, 23.0, 35.0);
+    h = terrainStrip(h, p, vec2($westX, $westZ), vec2($eastX, $eastZ), $hubY);
+    h = terrainStrip(h, p, vec2($northX, $northZ), vec2($hubX, $hubZ), $hubY);
     return h;
 }
 """

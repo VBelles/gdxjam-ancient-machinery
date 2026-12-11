@@ -21,18 +21,23 @@ import kotlin.math.sqrt
  * - Sculpted faceted boulders, stone slabs, and rocky rubble with mossy tops
  * - Gnarled dry valley scrub / twisted dead shrubs
  */
-class GroundDetailRenderer(mobile: Boolean = false) : Disposable {
+class GroundDetailRenderer(mobile: Boolean = false, displayOutput: Boolean = false, cacti: Boolean = true) : Disposable {
     private val grassCount = if (mobile) 3600 else GRASS_COUNT
     private val rockCount = if (mobile) 650 else ROCK_COUNT
     private val shrubCount = if (mobile) 200 else SHRUB_COUNT
+    private val cactusCount = if (!cacti) 0 else if (mobile) 65 else CACTUS_COUNT
     private val grassMesh = buildGrassTuftMesh()
-    private val grassShader = shader(GRASS_VERTEX, GRASS_FRAGMENT)
+    private val grassShader = shader(GRASS_VERTEX, ColossusRenderer.withDisplayOutput(GRASS_FRAGMENT, displayOutput))
 
     private val rockMesh = facetedRockMesh()
-    private val rockShader = shader(ROCK_VERTEX, ROCK_FRAGMENT)
+    private val rockShader = shader(ROCK_VERTEX, ColossusRenderer.withDisplayOutput(ROCK_FRAGMENT, displayOutput))
 
     private val shrubMesh = buildGnarledShrubMesh()
-    private val shrubShader = shader(SHRUB_VERTEX, SHRUB_FRAGMENT)
+    private val shrubShader = shader(SHRUB_VERTEX, ColossusRenderer.withDisplayOutput(SHRUB_FRAGMENT, displayOutput))
+
+    private val cactusMesh = loadObjMesh("models/cactus_saguaro.obj", smoothThresholdDeg = 55f)
+    private val cactusShader = shader(CACTUS_VERTEX, ColossusRenderer.withDisplayOutput(CACTUS_FRAGMENT, displayOutput))
+    private val cactusDepthShader = shader(CACTUS_DEPTH_VERTEX, ShadowMapper.DEPTH_FRAGMENT)
 
     init {
         val rnd = RandomXS128(1337L)
@@ -48,8 +53,8 @@ class GroundDetailRenderer(mobile: Boolean = false) : Disposable {
             val o = i * 8
             grassData[o] = rnd.nextFloat() * GRASS_SPAN
             grassData[o + 1] = rnd.nextFloat() * GRASS_SPAN
-            grassData[o + 2] = 0.24f + rnd.nextFloat() * 0.34f
-            grassData[o + 3] = 0.18f + rnd.nextFloat() * 0.34f
+            grassData[o + 2] = 0.42f + rnd.nextFloat() * 0.56f
+            grassData[o + 3] = 0.34f + rnd.nextFloat() * 0.58f
             grassData[o + 4] = rnd.nextFloat() * MathUtils.PI2
             grassData[o + 5] = rnd.nextFloat()
             grassData[o + 6] = rnd.nextFloat() * MathUtils.PI2
@@ -97,9 +102,36 @@ class GroundDetailRenderer(mobile: Boolean = false) : Disposable {
             shrubData[o + 7] = 0f
         }
         shrubMesh.setInstanceData(shrubData, 0, shrubData.size)
+
+        // 4. Stylized ribbed saguaro cacti scattered naturally across the sunlit desert dunes
+        if (cactusCount > 0) cactusMesh.enableInstancedRendering(
+            true, cactusCount,
+            VertexAttribute(Usage.Generic, 4, "a_inst0"), // x, z, scale, yaw
+            VertexAttribute(Usage.Generic, 4, "a_inst1"), // seed, tilt, unused, unused
+        )
+        val cactusData = FloatArray(cactusCount * 8)
+        for (i in 0 until cactusCount) {
+            val o = i * 8
+            cactusData[o] = rnd.nextFloat() * CACTUS_SPAN
+            cactusData[o + 1] = rnd.nextFloat() * CACTUS_SPAN
+            cactusData[o + 2] = 0.68f + rnd.nextFloat() * 0.64f
+            cactusData[o + 3] = rnd.nextFloat() * MathUtils.PI2
+            cactusData[o + 4] = rnd.nextFloat()
+            cactusData[o + 5] = (rnd.nextFloat() - 0.5f) * 0.14f
+            cactusData[o + 6] = 0f
+            cactusData[o + 7] = 0f
+        }
+        if (cactusCount > 0) cactusMesh.setInstanceData(cactusData, 0, cactusData.size)
     }
 
-    fun render(camera: Camera, colossusPos: Vector3, time: Float) {
+    fun renderShadow(shadow: ShadowMapper, camPos: Vector3) {
+        cactusDepthShader.bind()
+        cactusDepthShader.setUniformMatrix("u_lightProjView", shadow.lightProjView)
+        cactusDepthShader.setUniformf("u_camPos", camPos)
+        cactusMesh.render(cactusDepthShader, GL20.GL_TRIANGLES)
+    }
+
+    fun render(camera: Camera, colossusPos: Vector3, time: Float, shadow: ShadowMapper? = null) {
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
 
         // 1. Sculpted boulders & rocks
@@ -112,6 +144,16 @@ class GroundDetailRenderer(mobile: Boolean = false) : Disposable {
         rockShader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
         rockShader.setUniformf("u_time", time)
         rockMesh.render(rockShader, GL20.GL_TRIANGLES)
+
+        // 1b. Stylized Saguaro Cacti
+        cactusShader.bind()
+        cactusShader.setUniformMatrix("u_projView", camera.combined)
+        cactusShader.setUniformf("u_camPos", camera.position)
+        cactusShader.setUniformf("u_lightDir", Atmosphere.lightDir)
+        cactusShader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
+        cactusShader.setUniformf("u_time", time)
+        shadow?.bindToShader(cactusShader)
+        if (cactusCount > 0) cactusMesh.render(cactusShader, GL20.GL_TRIANGLES)
 
         // 2. Gnarled valley shrubs
         Gdx.gl.glDisable(GL20.GL_CULL_FACE)
@@ -145,6 +187,9 @@ class GroundDetailRenderer(mobile: Boolean = false) : Disposable {
         rockShader.dispose()
         shrubMesh.dispose()
         shrubShader.dispose()
+        cactusMesh.dispose()
+        cactusShader.dispose()
+        cactusDepthShader.dispose()
     }
 
     private companion object {
@@ -154,6 +199,8 @@ class GroundDetailRenderer(mobile: Boolean = false) : Disposable {
         const val ROCK_SPAN = 115f
         const val SHRUB_COUNT = 360
         const val SHRUB_SPAN = 125f
+        const val CACTUS_COUNT = 125
+        const val CACTUS_SPAN = 148f
 
         /**
          * 5 curved, tapered grass blades radiating from a natural tuft base.
@@ -434,26 +481,26 @@ out vec4 fragColor;
 ${Atmosphere.GLSL_FOG}
 
 void main() {
-    // Muted dusty highland flora palette harmonized with the dark valley earth.
-    vec3 olive = vec3(0.42, 0.44, 0.24);
-    vec3 dryOchre = vec3(0.64, 0.50, 0.28);
-    vec3 heather = vec3(0.54, 0.40, 0.26);
-    vec3 base = v_var < 0.55
-        ? mix(olive, dryOchre, v_var / 0.55)
-        : mix(dryOchre, heather, (v_var - 0.55) / 0.45);
+    // Warm golden-wheat & olive-sage desert grass harmonized with sun-drenched dunes.
+    vec3 sage = vec3(0.46, 0.52, 0.27);
+    vec3 goldenWheat = vec3(0.76, 0.62, 0.34);
+    vec3 dryOat = vec3(0.68, 0.54, 0.32);
+    vec3 base = v_var < 0.45
+        ? mix(sage, goldenWheat, v_var / 0.45)
+        : mix(goldenWheat, dryOat, (v_var - 0.45) / 0.55);
 
-    // Darker root occlusion, warmer sunlit tips.
-    base *= mix(0.40, 1.18, v_tip);
+    // Deeper warm root AO + sunlit golden tips so grass clumps read clearly against bright dunes.
+    base *= mix(0.42, 1.18, v_tip);
 
     vec3 n = normalize(gl_FrontFacing ? v_normal : -v_normal);
-    float diff = max(dot(n, u_lightDir) * 0.6 + 0.4, 0.0);
+    float diff = max(dot(n, u_lightDir) * 0.65 + 0.35, 0.0);
     vec3 viewDir = normalize(v_world - u_camPos);
     float backLit = pow(max(dot(viewDir, u_lightDir), 0.0), 3.0) * v_tip * 0.45;
 
     float dCol = length(v_world.xz - u_colossusPos.xz);
-    float colShadow = mix(0.45, 1.0, smoothstep(5.0, 20.0, dCol));
+    float colShadow = mix(0.50, 1.0, smoothstep(5.0, 20.0, dCol));
 
-    vec3 color = base * (diff * vec3(1.12, 0.95, 0.76) + vec3(0.32, 0.38, 0.44)) * colShadow;
+    vec3 color = base * (diff * vec3(1.16, 0.98, 0.76) + vec3(0.32, 0.28, 0.25)) * colShadow;
     color += vec3(0.36, 0.28, 0.16) * backLit;
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);
@@ -534,7 +581,7 @@ void main() {
     vec3 viewDir = normalize(u_camPos - v_world);
     float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 3.0) * 0.18;
 
-    vec3 color = rock * (diff * vec3(1.12, 0.94, 0.76) + sky * vec3(0.36, 0.42, 0.50)) * colShadow;
+    vec3 color = rock * (diff * vec3(1.12, 0.96, 0.78) + sky * vec3(0.46, 0.42, 0.39)) * colShadow;
     color += vec3(0.20, 0.21, 0.24) * rim;
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);
@@ -602,13 +649,123 @@ out vec4 fragColor;
 ${Atmosphere.GLSL_FOG}
 
 void main() {
-    vec3 bark = mix(vec3(0.36, 0.26, 0.18), vec3(0.46, 0.32, 0.22), v_seed);
-    vec3 tipCol = mix(vec3(0.56, 0.44, 0.26), vec3(0.44, 0.48, 0.26), fract(v_seed * 5.3));
-    vec3 base = mix(bark, tipCol, v_tip * 0.7);
+    // Lush olive-sage desert bush with warm sunlit tips and occasional soft desert-blossom hints!
+    vec3 sage = mix(vec3(0.34, 0.42, 0.22), vec3(0.44, 0.50, 0.26), v_seed);
+    vec3 tipCol = v_seed > 0.78
+        ? vec3(0.84, 0.52, 0.56) // tiny pink cactus/desert blossom tips on ~22% of bushes!
+        : mix(vec3(0.58, 0.62, 0.32), vec3(0.66, 0.56, 0.30), fract(v_seed * 5.3));
+    vec3 base = mix(sage, tipCol, v_tip * 0.65);
 
     vec3 n = normalize(gl_FrontFacing ? v_normal : -v_normal);
-    float diff = max(dot(n, u_lightDir) * 0.7 + 0.3, 0.0);
-    vec3 color = base * (diff * vec3(1.08, 0.92, 0.74) + vec3(0.30, 0.35, 0.42));
+    float diff = max(dot(n, u_lightDir) * 0.65 + 0.35, 0.0);
+    vec3 color = base * (diff * vec3(1.12, 0.96, 0.78) + vec3(0.44, 0.41, 0.38));
+    color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
+    fragColor = vec4(color, 1.0);
+}
+"""
+
+        val CACTUS_DEPTH_VERTEX = """
+in vec3 a_position;
+in vec4 a_inst0;
+in vec4 a_inst1;
+uniform mat4 u_lightProjView;
+uniform vec3 u_camPos;
+
+${Terrain.GLSL_HEIGHT}
+
+void main() {
+    float span = $CACTUS_SPAN;
+    vec2 cell = mod(a_inst0.xy - u_camPos.xz + span * 0.5, span) - span * 0.5 + u_camPos.xz;
+    // Keep clear of the central Sanctuary stone footprints so cacti never clip into temple floors.
+    float sanctDist = length(cell - vec2(0.0, -52.0));
+    float dist = length(cell - u_camPos.xz);
+    float distMask = 1.0 - smoothstep(span * 0.32, span * 0.48, dist);
+    if (distMask < 0.01 || sanctDist < 42.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
+    float baseY = terrainHeight(cell);
+    float yaw = a_inst0.w;
+    float cy = cos(yaw), sy = sin(yaw);
+    mat3 rotY = mat3(cy, 0.0, sy, 0.0, 1.0, 0.0, -sy, 0.0, cy);
+    float sc = a_inst0.z * distMask;
+    vec3 world = vec3(cell.x, baseY - 0.08, cell.y) + rotY * (a_position * sc);
+    gl_Position = u_lightProjView * vec4(world, 1.0);
+}
+"""
+
+        val CACTUS_VERTEX = """
+in vec3 a_position;
+in vec3 a_normal;
+in vec4 a_inst0;
+in vec4 a_inst1;
+uniform mat4 u_projView;
+uniform vec3 u_camPos;
+out vec3 v_normal;
+out vec3 v_world;
+out vec3 v_local;
+out float v_seed;
+
+${Terrain.GLSL_HEIGHT}
+
+void main() {
+    float span = $CACTUS_SPAN;
+    vec2 cell = mod(a_inst0.xy - u_camPos.xz + span * 0.5, span) - span * 0.5 + u_camPos.xz;
+    float sanctDist = length(cell - vec2(0.0, -52.0));
+    float dist = length(cell - u_camPos.xz);
+    float distMask = 1.0 - smoothstep(span * 0.32, span * 0.48, dist);
+    if (distMask < 0.01 || sanctDist < 42.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
+    float baseY = terrainHeight(cell);
+    float yaw = a_inst0.w;
+    float tilt = a_inst1.y;
+    float cy = cos(yaw), sy = sin(yaw);
+    float ct = cos(tilt), st = sin(tilt);
+    mat3 rot = mat3(cy, 0.0, sy, 0.0, 1.0, 0.0, -sy, 0.0, cy) *
+               mat3(1.0, 0.0, 0.0, 0.0, ct, -st, 0.0, st, ct);
+    float sc = a_inst0.z * distMask;
+    vec3 world = vec3(cell.x, baseY - 0.08, cell.y) + rot * (a_position * sc);
+    v_world = world;
+    v_local = a_position;
+    v_normal = normalize(rot * a_normal);
+    v_seed = a_inst1.x;
+    gl_Position = u_projView * vec4(world, 1.0);
+}
+"""
+
+        val CACTUS_FRAGMENT = """
+in vec3 v_normal;
+in vec3 v_world;
+in vec3 v_local;
+in float v_seed;
+uniform vec3 u_camPos;
+uniform vec3 u_lightDir;
+uniform vec3 u_fog;
+uniform float u_time;
+out vec4 fragColor;
+
+${Atmosphere.GLSL_FOG}
+${Atmosphere.GLSL_PBR}
+${ShadowMapper.GLSL_SHADOW_SAMPLE}
+
+void main() {
+    vec3 n = normalize(v_normal);
+    vec3 viewDir = normalize(u_camPos - v_world);
+    // Subtle vertical saguaro ribs + warm sunlit olive-green palette!
+    float ang = atan(v_local.x, v_local.z);
+    float rib = 0.5 + 0.5 * cos(ang * 10.0);
+    vec3 deepGreen = vec3(0.24, 0.38, 0.19);
+    vec3 sunlitGreen = vec3(0.42, 0.56, 0.28);
+    vec3 albedo = mix(deepGreen, sunlitGreen, mix(0.30, 0.85, rib) * (0.85 + 0.25 * v_seed));
+    // Soft pink cactus bloom right on the tip of ~35% of cacti!
+    if (v_seed > 0.65 && v_local.y > 2.34 && length(v_local.xz) < 0.14) {
+        albedo = vec3(0.88, 0.34, 0.52);
+    }
+    float shadow = sampleShadow(v_world, n, u_lightDir);
+    float ao = mix(0.65, 1.0, smoothstep(0.0, 0.55, v_local.y));
+    vec3 color = evalPBR(albedo, n, viewDir, u_lightDir, 0.72, 0.0, ao, shadow);
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);
 }

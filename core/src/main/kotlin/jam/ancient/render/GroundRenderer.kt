@@ -135,45 +135,55 @@ float vnoise(vec2 p) {
 void main() {
     vec3 n = normalize(v_normal);
 
-    // Clean Journey-inspired golden-ochre & warm terracotta desert dunes (broad painterly sweep, zero muddy noise).
-    float ripple = sin(v_world.x * 1.45 + v_world.z * 0.62 + sin(v_world.z * 0.16) * 2.0) * 0.5 + 0.5;
+    // Multi-scale wind-sculpted golden dunes: broad sweeping swells + crisp readable wind ripples + compacted trails!
+    float warp = vnoise(v_world.xz * 0.08) * 2.8 + sin(v_world.z * 0.14) * 1.8;
+    float rippleFine = sin(v_world.x * 2.25 + v_world.z * 0.95 + warp) * 0.5 + 0.5;
+    float rippleBroad = sin(v_world.x * 0.55 - v_world.z * 0.28 + warp * 0.5) * 0.5 + 0.5;
+    float ripple = rippleFine * 0.65 + rippleBroad * 0.35;
+    float microGrain = vnoise(v_world.xz * 2.4) * 0.5 + vnoise(v_world.xz * 6.5) * 0.5;
     float macroWave = 0.5 + 0.5 * sin(v_world.x * 0.022 + cos(v_world.z * 0.019) * 1.5);
-    float strata = 0.5 + 0.5 * sin(v_world.y * 0.75 + (v_world.x + v_world.z) * 0.05);
+    float strata = 0.5 + 0.5 * sin(v_world.y * 0.70 + (v_world.x + v_world.z) * 0.045);
 
-    vec3 goldenSand = vec3(0.76, 0.58, 0.38) * (0.95 + 0.08 * ripple);
-    vec3 warmOchre = vec3(0.68, 0.47, 0.30);
-    vec3 valleyFloor = mix(warmOchre, goldenSand, smoothstep(0.20, 0.80, macroWave));
+    vec3 creamySand = vec3(0.84, 0.72, 0.53) * (0.91 + 0.14 * ripple) * (0.96 + 0.08 * microGrain);
+    vec3 warmOchre = vec3(0.74, 0.59, 0.41) * (0.93 + 0.12 * ripple);
+    vec3 valleyFloor = mix(warmOchre, creamySand, smoothstep(0.18, 0.82, macroWave));
 
-    // Sun-baked red-terracotta & cream sandstone canyon walls.
-    vec3 terracottaCliff = vec3(0.56, 0.36, 0.25) * (0.88 + 0.20 * strata);
-    vec3 buffSandstone = vec3(0.68, 0.54, 0.39) * (0.90 + 0.16 * strata);
-    vec3 cliff = mix(terracottaCliff, buffSandstone, smoothstep(0.32, 0.72, strata));
+    // Worn compacted desert dirt trail with subtle warm ruts along the valley axis
+    float trailAxis = v_world.x - sin(v_world.z * 0.018) * 18.0;
+    float trailMask = 1.0 - smoothstep(2.2, 8.2, abs(trailAxis));
+    float rut = exp(-pow(abs(abs(trailAxis) - 1.35) * 1.8, 2.0));
+    valleyFloor = mix(valleyFloor, vec3(0.62, 0.51, 0.39), (trailMask * 0.30 + rut * 0.22));
 
-    float slope = smoothstep(0.14, 0.42, 1.0 - n.y);
+    // Soft sun-baked sandstone & warm clay canyon walls.
+    vec3 terracottaCliff = vec3(0.64, 0.47, 0.34) * (0.90 + 0.16 * strata);
+    vec3 buffSandstone = vec3(0.76, 0.64, 0.48) * (0.92 + 0.14 * strata);
+    vec3 cliff = mix(terracottaCliff, buffSandstone, smoothstep(0.30, 0.72, strata));
+
+    float slope = smoothstep(0.16, 0.45, 1.0 - n.y);
     vec3 base = mix(valleyFloor, cliff, slope);
 
     // Soft looming shadow pool cast on the ground beneath the giant colossus.
     float dCol = length(v_world.xz - u_colossusPos.xz);
-    float colShadow = mix(0.45, 1.0, smoothstep(5.0, 20.0, dCol));
+    float colShadow = mix(0.50, 1.0, smoothstep(5.0, 20.0, dCol));
 
     vec3 toCam = u_camPos - v_world;
     float camDist = length(toCam);
     vec3 viewDir = toCam / max(camDist, 0.0001);
-    float detailFade = 1.0 - smoothstep(16.0, 75.0, camDist);
+    float detailFade = 1.0 - smoothstep(18.0, 78.0, camDist);
 
-    // Silky wind-carved sand ripple normals (clean & smooth, never noisy).
-    float groundH = mix(ripple * 0.85, strata * 0.75, slope);
-    vec3 surfN = perturbNormal(v_world, n, groundH, mix(0.18, 0.28, slope) * detailFade);
+    // Sculpted wind-carved sand ripple normals (clearly readable sunlit ridges & shaded troughs!).
+    float groundH = mix(ripple * 0.82 + microGrain * 0.18 - rut * 0.25, strata * 0.75 + microGrain * 0.25, slope);
+    vec3 surfN = perturbNormal(v_world, n, groundH, mix(0.24, 0.30, slope) * detailFade);
 
     float shadow = sampleShadow(v_world, n, u_lightDir);
-    float roughness = mix(mix(0.82, 0.64, ripple), 0.74, slope);
-    vec3 color = evalPBR(base, surfN, viewDir, u_lightDir, roughness, 0.0, mix(1.0, colShadow, 0.40), shadow);
+    float roughness = mix(mix(0.84, 0.66, ripple), 0.78, slope);
+    vec3 color = evalPBR(base, surfN, viewDir, u_lightDir, roughness, 0.0, mix(1.0, colShadow, 0.38), shadow);
 
-    // Delicate Journey-style pinprick silica sparkle on sunlit sand crests!
-    float glintSeed = hash21(floor(v_world.xz * 28.0));
+    // Delicate silica sparkle on sunlit sand crests!
+    float glintSeed = hash21(floor(v_world.xz * 26.0));
     vec3 halfVec = normalize(u_lightDir + viewDir);
-    float glint = smoothstep(0.968, 0.996, glintSeed) * pow(max(dot(surfN, halfVec), 0.0), 28.0) * shadow * (1.0 - slope) * detailFade;
-    color += vec3(1.25, 1.08, 0.78) * glint * 0.65;
+    float glint = smoothstep(0.972, 0.996, glintSeed) * pow(max(dot(surfN, halfVec), 0.0), 26.0) * shadow * (1.0 - slope) * detailFade;
+    color += vec3(1.20, 1.06, 0.80) * glint * 0.48;
 
     color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);
     fragColor = vec4(color, 1.0);

@@ -16,7 +16,7 @@ import jam.ancient.world.FloatingPlatforms
  * surrounding mystical floating stone/obelisk/mote aura field so the platforms read
  * seamlessly as part of the giant's own ancient gravitational body.
  */
-class FloatingPlatformRenderer : Disposable {
+class FloatingPlatformRenderer(displayOutput: Boolean = false) : Disposable {
     private val slabMesh = cylinderMesh(12)
     private val gearMesh = gearMesh(12)
     private val coreMesh = organicRockMesh()
@@ -25,7 +25,13 @@ class FloatingPlatformRenderer : Disposable {
     private val slabShader = shader(SLAB_VERTEX, SLAB_FRAGMENT)
     private val gearShader = shader(GEAR_VERTEX, GEAR_FRAGMENT)
     private val coreShader = shader(CORE_VERTEX, CORE_FRAGMENT)
-    private val auraShader = shader(AURA_VERTEX, AURA_FRAGMENT)
+    private val auraShader = shader(
+        AURA_VERTEX,
+        ColossusRenderer.withDisplayOutput(
+            if (displayOutput) AURA_FRAGMENT.replace("col = applyVolumetricFog(col, v_world, u_camPos, u_lightDir, u_fog, u_time, 0.24);", "col = kitFog(col * 0.8, v_world, u_camPos, u_fog, 0.24);") else AURA_FRAGMENT,
+            displayOutput,
+        ),
+    )
 
     private val instData = FloatArray(MAX_PLATFORMS * 8)
     private var count = 0
@@ -231,7 +237,7 @@ void main() {
         float localT = stepAge - rise * 0.022;
         if (localT > 0.0 && localT < 3.6) {
             float attack = 1.0 - exp(-localT * 8.0);
-            float tail = smoothstep(3.6, 2.7, localT);
+            float tail = 1.0 - smoothstep(2.7, 3.6, localT);
             float env = attack * exp(-localT * 1.05) * tail * u_stepStrength;
             stepBob = -sin(localT * 3.8 + seed * 1.4) * env * (kind > 1.5 ? 1.15 : 0.72);
         }
@@ -245,9 +251,10 @@ void main() {
         ? rotEuler(sin(u_time * 0.25 + seed * 6.0) * 0.14, ang + u_time * 0.18 + seed * 6.28, cos(u_time * 0.22 + seed * 4.0) * 0.12)
         : rotEuler(u_time * (0.14 + seed * 0.20) + seed * 6.28, u_time * (0.18 + seed * 0.16) + seed * 3.1, seed * 6.28);
 
-    vec3 world = center + rot * (a_position * vec3(sXZ, sY, sXZ) * u_reveal);
+    vec3 scaleVec = vec3(sXZ, sY, sXZ);
+    vec3 world = center + rot * (a_position * scaleVec * u_reveal);
     v_world = world;
-    v_normal = normalize(rot * a_normal);
+    v_normal = normalize(rot * normalize(a_normal / max(scaleVec, vec3(0.0001))));
     v_seed = seed;
     v_kind = kind;
     v_swell = 0.0;
@@ -357,7 +364,7 @@ void main() {
     vec3 bronze = vec3(0.245, 0.19, 0.135);
     float topMask = smoothstep(0.45, 0.90, n.y);
     float rimRing = smoothstep(0.76, 0.86, r) * topMask;
-    float runeRing = smoothstep(0.05, 0.0, abs(r - 0.48)) * topMask;
+    float runeRing = (1.0 - smoothstep(0.0, 0.05, abs(r - 0.48))) * topMask;
     vec3 base = mix(stone, bronze, clamp(rimRing * 0.78 + runeRing * 0.45, 0.0, 1.0));
     base = mix(base, vec3(0.135, 0.17, 0.12), topMask * (1.0 - rimRing) * 0.34);
 

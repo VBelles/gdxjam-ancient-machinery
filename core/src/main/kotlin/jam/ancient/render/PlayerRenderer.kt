@@ -186,14 +186,17 @@ class PlayerRenderer : Disposable {
         shadow?.bindToShader(cloakShader)
         cloakMesh.render(cloakShader, GL20.GL_TRIANGLES)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
+    }
 
-        // 3. Soft additive compass glow hugging the Relic Blade when heading toward the Colossus
-        if (player.hasWeapon && player.pullAnim < 0.70f && player.colossusResonance > 0.01f) {
+    /** Additive blade compass glow & sword slash arc trail (called after SkyRenderer so sky never erases them!). */
+    fun renderTransparent(camera: Camera, player: Player, time: Float) {
+        if (!player.hasWeapon) return
+        val airborne = player.state == PlayerState.FREE && (player.velocity.y > 1.5f || player.airTime > 0.12f)
+        val bob = if (!airborne) kotlin.math.abs(sin(player.animPhase)) * 0.045f * player.moveRatio else 0f
+        if (player.pullAnim < 0.70f && player.colossusResonance > 0.01f) {
             renderBladeGlow(camera, player, time)
         }
-
-        // 4. Additive luminous Ocarina-style sword slash arc trail during active swings!
-        if (player.hasWeapon && player.isAttacking) {
+        if (player.isAttacking) {
             renderSlashArc(camera, player, bob)
         }
     }
@@ -509,7 +512,7 @@ void main() {
     if (behind < 0.0 || behind > 0.65) discard;
     float trail = (1.0 - behind / 0.65);
     trail = trail * trail;
-    float radial = smoothstep(0.0, 0.35, v_uv.y) * smoothstep(1.0, 0.65, v_uv.y);
+    float radial = smoothstep(0.0, 0.35, v_uv.y) * (1.0 - smoothstep(0.65, 1.0, v_uv.y));
     float edgeGlow = smoothstep(0.55, 0.95, v_uv.y) * 1.3;
     float a = trail * (radial + edgeGlow * 0.45) * u_alpha;
     vec3 col = mix(vec3(1.1, 0.16, 0.05), vec3(1.4, 0.95, 0.55), trail * smoothstep(0.3, 0.9, v_uv.y));
@@ -792,7 +795,7 @@ out vec4 fragColor;
 
 void main() {
     float across = abs(v_uv.x);
-    float along = smoothstep(0.0, 0.20, v_uv.y) * smoothstep(1.0, 0.68, v_uv.y);
+    float along = smoothstep(0.0, 0.20, v_uv.y) * (1.0 - smoothstep(0.68, 1.0, v_uv.y));
     float core = exp(-across * across * 18.0);
     float halo = exp(-across * across * 4.2) * 0.55;
     float shimmer = 0.86 + 0.14 * sin(v_uv.y * 9.0 - u_time * 4.4);
@@ -813,7 +816,9 @@ out vec3 v_world;
 out float v_localY;
 void main() {
     vec4 world = u_model * vec4(a_position, 1.0);
-    v_normal = normalize(mat3(u_model) * a_normal);
+    vec3 modelScale = max(vec3(length(u_model[0].xyz), length(u_model[1].xyz), length(u_model[2].xyz)), vec3(0.0001));
+    mat3 rotOnly = mat3(u_model[0].xyz / modelScale.x, u_model[1].xyz / modelScale.y, u_model[2].xyz / modelScale.z);
+    v_normal = normalize(rotOnly * normalize(a_normal / modelScale));
     v_world = world.xyz;
     v_localY = a_position.y;
     gl_Position = u_projView * world;
@@ -898,7 +903,7 @@ void main() {
     vec3 hemDust = vec3(0.46, 0.16, 0.12);
     vec3 base = mix(upperCloth, hemDust, smoothstep(0.55, 0.95, v_uv.y));
 
-    float trimBand = smoothstep(0.032, 0.0, abs(v_uv.y - 0.78)) * (0.65 + 0.35 * sin(v_uv.x * 48.0));
+    float trimBand = (1.0 - smoothstep(0.0, 0.032, abs(v_uv.y - 0.78))) * (0.65 + 0.35 * sin(v_uv.x * 48.0));
     base = mix(base, vec3(0.95, 0.78, 0.34), trimBand * 0.85);
 
     float weave = 0.92 + 0.08 * sin(v_uv.x * 90.0) * sin(v_uv.y * 120.0);

@@ -241,6 +241,7 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
                         cinematic.skipToAwakened(colossus, sanctuary, player, floatingPlatforms)
                         colossusArena.reset()
                         sentinels.reset()
+                        clearCombatAndInputState()
                         player.resetInFrontOf(colossus)
                         playerRenderer.resetCloak(player)
                         orbitYaw = player.facingYaw + MathUtils.PI
@@ -251,6 +252,8 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
                     }
                     Input.Keys.K -> {
                         if (cinematic.isAwakened) {
+                            sentinels.reset()
+                            clearCombatAndInputState()
                             cinematic.triggerCollapse(colossus, sanctuary, player, floatingPlatforms, debris)
                             cameraShake = max(cameraShake, 0.90f)
                         }
@@ -284,13 +287,13 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
                     }
                     Input.Keys.T -> {
                         if (cinematic.isAwakened) {
+                            clearCombatAndInputState()
                             player.resetInFrontOf(colossus)
+                            playerRenderer.resetCloak(player)
+                            snapCameraToTarget()
                         } else {
-                            cinematic.resetDormant(colossus, sanctuary, player, floatingPlatforms)
-        prevAltarUnsealed = false
+                            resetToDormant()
                         }
-                        playerRenderer.resetCloak(player)
-                        snapCameraToTarget()
                     }
                     else -> return false
                 }
@@ -299,12 +302,22 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
         }
     }
 
+    private fun clearCombatAndInputState() {
+        lockedTarget = null
+        lockToggled = false
+        rightButtonHeld = false
+        pendingClickAttack = false
+        cameraShake = 0f
+        touch?.releaseAll()
+    }
+
     private fun resetToDormant() {
         cinematic.resetDormant(colossus, sanctuary, player, floatingPlatforms)
         colossusArena.reset()
         prevAltarUnsealed = false
         sentinels.reset()
         debris.clear()
+        clearCombatAndInputState()
         playerRenderer.resetCloak(player)
         orbitYaw = 0.36f
         orbitPitch = 0.25f
@@ -393,6 +406,7 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
                 audioDirector.onGearCrank(g.aligned)
             }
             InteractKind.SWORD_ALTAR -> {
+                clearCombatAndInputState()
                 cinematic.startPullCinematic(colossus, sanctuary, player)
                 playerRenderer.resetCloak(player)
             }
@@ -628,7 +642,9 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
                 },
                 onWeakPointStrike = { _ ->
                     if (cinematic.isAwakened && !colossus.isDead && colossus.consumeCrownStrike()) {
-                        // Single lethal Crown Strike -> dramatic Crown Plunge, Heroic Leap-Off & Colossus Collapse Return Cinematic!
+                        // Single lethal Crown Strike -> clear sentinels & launch dramatic Crown Plunge, Leap-Off & Collapse!
+                        sentinels.reset()
+                        clearCombatAndInputState()
                         cinematic.startCrownFinisher(colossus, sanctuary, player, floatingPlatforms, debris)
                         cameraShake = max(cameraShake, 0.85f)
                     }
@@ -705,8 +721,10 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
         shadowMapper.begin(smoothTarget, shadowHalfExtent)
         ruinsRenderer.renderShadow(shadowMapper)
         sanctuaryRenderer.renderShadow(shadowMapper, sanctuary, colossus, time)
+        groundDetail.renderShadow(shadowMapper, camera.position)
         arenaRenderer.renderShadow(shadowMapper, colossusArena, colossus, time, reveal = cinematic.platformReveal)
         colossusRenderer.renderShadow(shadowMapper)
+        combatRenderer.renderShadow(shadowMapper, sentinels, debris)
         playerRenderer.renderShadow(shadowMapper, player)
         shadowMapper.end()
 
@@ -716,14 +734,19 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
         colossusRenderer.render(camera, time, sanctuary.centerX, sanctuary.centerZ, shadowMapper)
         ruinsRenderer.render(camera, colossus.position, time, shadowMapper)
         groundRenderer.render(camera, colossus.position, time, shadowMapper)
-        groundDetail.render(camera, colossus.position, time)
+        groundDetail.render(camera, colossus.position, time, shadowMapper)
         sanctuaryRenderer.render(camera, sanctuary, cinematic, colossus, time, shadowMapper)
         arenaRenderer.render(camera, colossusArena, colossus, time, reveal = cinematic.platformReveal, shadow = shadowMapper)
         floatingRenderer.render(camera, floatingPlatforms, colossus, time, reveal = cinematic.platformReveal)
-        combatRenderer.render(camera, sentinels, debris, lockedTarget, time)
+        combatRenderer.render(camera, sentinels, debris, time)
         playerRenderer.render(camera, player, time, shadowMapper)
         // Draw sky AFTER opaque geometry so hardware Early-Z skips cloud FBM behind terrain/ruins/colossus.
         skyRenderer.render(camera, time)
+        // Draw additive/transparent passes AFTER sky so beams, flares, slash arcs & reticles never get erased by sky!
+        sanctuaryRenderer.renderTransparent(camera, sanctuary, colossus, time)
+        arenaRenderer.renderTransparent(camera, colossusArena, colossus, time, reveal = cinematic.platformReveal)
+        playerRenderer.renderTransparent(camera, player, time)
+        combatRenderer.renderReticlePass(camera, lockedTarget, time)
         atmosphereParticles.render(camera, time)
         // Render eye glare & distant levitating Weak-Point Core beacon after mist so they pierce fog & god rays!
         sanctuaryRenderer.renderCoreBeacon(camera, colossus, cinematic, time)
@@ -786,8 +809,12 @@ class AncientMachinery(touchControlsEnabled: Boolean = false) : ApplicationAdapt
         if (touch.consumeJustPressed(touch.attack)) playerInput.attackJustPressed = true
         if (touch.consumeJustPressed(touch.interact)) handleInteract()
 
+        val nearArenaCrystal = cinematic.isAwakened && colossusArena.active &&
+            !colossusArena.i2OuterCrankUnlocked &&
+            colossusArena.islands[2].expand > 0.70f &&
+            player.position.dst2(colossusArena.i2LockCrystalPos) <= 4.5f * 4.5f
         touch.attackAvailable = player.hasWeapon
-        touch.attackUrgent = player.nearWeakPoint
+        touch.attackUrgent = player.nearWeakPoint || nearArenaCrystal
         touch.interactAvailable = when {
             cinematic.isDormant -> sanctuary.nearestInteract != null
             cinematic.isAwakened -> colossusArena.nearestInteract != null

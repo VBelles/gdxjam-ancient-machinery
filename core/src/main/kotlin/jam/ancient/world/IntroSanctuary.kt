@@ -599,14 +599,14 @@ class IntroSanctuary {
 
         // 4. North Colonnade Terrace (+5.2m) + Relay E-Lift + Flush Cube Elevator + High Plate 1 (E2)
         addAnchoredBox(AREA_EAST, ex + 4.0f, y0 + 5.20f, ez - 12.0f, 6.0f, 3.2f)
-        val relELiftPos = Vector3(ex + 6.0f, y0 + 2.45f, ez - 8.5f)
+        val relELiftPos = Vector3(ex + 6.0f, y0 + 2.45f, ez - 7.0f)
         addAnchoredBox(AREA_EAST, relELiftPos.x, y0 + 1.55f, relELiftPos.z, 1.0f, 0.9f)
         idxRelELift = relays.size
         relays += RelayCrystal("rel_e_lift", relELiftPos, AREA_EAST)
 
         // Flush Cube Elevator on West edge of North Balcony (`x = ex - 3.8`, overlaps balcony edge `ex - 2.0` by 0.5m!)
         platforms += SanctuaryPlatform(
-            ex - 3.8f, ez - 10.5f,
+            ex + 2.0f, ez - 6.7f,
             restY = y0 + 0.04f - 0.425f,
             activeY = y0 + 5.20f - 0.425f,
             radius = 2.30f, thickness = 0.85f, phase = 0.0f,
@@ -643,7 +643,7 @@ class IntroSanctuary {
             blockPoint = Vector3(shE2Pos.x, pyE2Pos.y, shE2Pos.z + 0.78f),
         )
 
-        val relETowerPos = Vector3(ex + 15.0f, y0 + 2.45f, ez)
+        val relETowerPos = Vector3(ex + 15.0f, y0 + 2.45f, ez + 3.9f)
         idxRelETower = relays.size
         relays += RelayCrystal("rel_e_tower", relETowerPos, AREA_EAST)
 
@@ -810,8 +810,8 @@ class IntroSanctuary {
         //    - Central Mid Stepping Pier (+4.2m): x [-1.45..+1.45], z [-7.7..-4.7] (jump-only for player, cubes can't cross!)
         //    - Mid-Tier Shutter Plinth (+4.2m): x [-1.8..+1.8], z [-3.2..+0.2] (holds Shutter N1 cleanly)
         //    - Upper Observatory Crown (+8.4m): x [-7.5..+7.5], z [-17.0..-10.0]
-        addAnchoredBox(AREA_NORTH, nx - 10.0f, y0 + 4.20f, nz - 3.0f, 6.5f, 5.5f)
-        addAnchoredBox(AREA_NORTH, nx + 10.0f, y0 + 4.20f, nz - 3.0f, 6.5f, 5.5f)
+        addAnchoredBox(AREA_NORTH, nx - 10.75f, y0 + 4.20f, nz - 3.0f, 5.75f, 5.5f)
+        addAnchoredBox(AREA_NORTH, nx + 10.75f, y0 + 4.20f, nz - 3.0f, 5.75f, 5.5f)
         addAnchoredBox(AREA_NORTH, nx, y0 + 4.20f, nz - 6.2f, 1.45f, 1.50f)
         addAnchoredBox(AREA_NORTH, nx, y0 + 4.20f, nz - 1.5f, 1.75f, 1.65f)
         addAnchoredBox(AREA_NORTH, nx, y0 + 8.40f, nz - 13.5f, 7.5f, 3.5f)
@@ -855,7 +855,7 @@ class IntroSanctuary {
 
         // West Ground Flush Elevator (`x = -18.5`, overlaps Mid-West Terrace edge `-16.5` by 0.25m!) + 2 West Climbing Slabs
         platforms += SanctuaryPlatform(
-            nx - 18.5f, nz - 3.0f,
+            nx - 10.0f, nz + 4.55f,
             restY = y0 + 0.04f - 0.425f,
             activeY = y0 + 4.20f - 0.425f,
             radius = 2.25f, thickness = 0.85f, phase = 0.0f,
@@ -869,13 +869,13 @@ class IntroSanctuary {
         idxPyN2 = pylons.size
         pylons += PylonNode("py_n2", pyN2Pos, defaultStep = 3, areaId = AREA_NORTH)
 
-        val relNEastPos = Vector3(nx + 12.0f, y0 + 2.45f, nz + 2.2f)
+        val relNEastPos = Vector3(nx + 12.0f, y0 + 2.45f, nz + 3.5f)
         idxRelNEast = relays.size
         relays += RelayCrystal("rel_n_east", relNEastPos, AREA_NORTH)
 
         // East Ground Flush Elevator (`x = +18.5`, overlaps Mid-East Terrace edge `+16.5` by 0.25m!) + 2 East Climbing Slabs
         platforms += SanctuaryPlatform(
-            nx + 18.5f, nz - 3.0f,
+            nx + 8.0f, nz + 4.55f,
             restY = y0 + 0.04f - 0.425f,
             activeY = y0 + 4.20f - 0.425f,
             radius = 2.25f, thickness = 0.85f, phase = 0.0f,
@@ -912,7 +912,7 @@ class IntroSanctuary {
         idxPyN4 = pylons.size
         pylons += PylonNode("py_n4", pyN4Pos, defaultStep = 1, areaId = AREA_NORTH)
 
-        val relNCrownPos = Vector3(nx - 8.0f, y0 + 6.20f, nz - 10.2f)
+        val relNCrownPos = Vector3(nx - 8.0f, y0 + 6.20f, nz - 7.6f)
         idxRelNCrown = relays.size
         relays += RelayCrystal("rel_n_crown", relNCrownPos, AREA_NORTH)
 
@@ -929,7 +929,7 @@ class IntroSanctuary {
         platforms += SanctuaryPlatform(nx - 9.0f, nz - 13.6f, y0 + 2.8f, y0 + 7.65f, 2.30f, 0.85f, 2.2f, "n_crown_lift", AREA_NORTH)
 
         // 6. Upper Observatory Crown (+8.4m): Crown Plate 6 (N2) -> Crown Solar Shield N2 -> North Wing Beacon Turret N5!
-        val shN2Pos = Vector3(nx, y0 + 8.40f, nz - 9.8f)
+        val shN2Pos = Vector3(nx, y0 + 8.40f, nz - 11.2f)
         idxShN2 = shutters.size
         shutters += StoneShutter(
             id = "sh_n2",
@@ -1000,6 +1000,9 @@ class IntroSanctuary {
         northWingSolved = false
         solarSealOpen = false
         altarUnsealed = false
+        lastSupport = null
+        nearestInteract = null
+        nearLockedTarget = false
         recomputeBeams(trackEvents = false)
         prevPowerFlags.clear()
         prevPowerFlags.putAll(powerFlags)

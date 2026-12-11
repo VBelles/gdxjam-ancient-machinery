@@ -147,9 +147,11 @@ class ShadowMapper(
         shader.setUniformi("u_shadowMap", SHADOW_TEX_UNIT)
         shader.setUniformMatrix("u_lightProjView", dynamicCam.combined)
         shader.setUniformf("u_shadowTexel", invMapSize)
-        shader.setUniformi("u_staticShadowMap", STATIC_SHADOW_TEX_UNIT)
-        shader.setUniformMatrix("u_staticLightProjView", staticCam.combined)
-        shader.setUniformf("u_staticShadowTexel", invStaticMapSize)
+        if (shader.hasUniform("u_staticShadowMap")) {
+            shader.setUniformi("u_staticShadowMap", STATIC_SHADOW_TEX_UNIT)
+            shader.setUniformMatrix("u_staticLightProjView", staticCam.combined)
+            shader.setUniformf("u_staticShadowTexel", invStaticMapSize)
+        }
     }
 
     override fun dispose() {
@@ -207,8 +209,23 @@ float unpackDepth24(vec3 rgb) {
     return dot(rgb, vec3(1.0, 1.0 / 255.0, 1.0 / 65025.0));
 }
 
+float samplePcf8(sampler2D map, vec3 proj, float texel, float bias, mat2 rot) {
+    float spread = texel * 2.15;
+    float current = proj.z - bias;
+    float lit = 0.0;
+    lit += step(current, unpackDepth24(texture(map, proj.xy + rot * vec2(-0.28, -0.18) * spread).rgb));
+    lit += step(current, unpackDepth24(texture(map, proj.xy + rot * vec2( 0.34,  0.12) * spread).rgb));
+    lit += step(current, unpackDepth24(texture(map, proj.xy + rot * vec2(-0.14,  0.48) * spread).rgb));
+    lit += step(current, unpackDepth24(texture(map, proj.xy + rot * vec2( 0.16, -0.58) * spread).rgb));
+    lit += step(current, unpackDepth24(texture(map, proj.xy + rot * vec2(-0.72, -0.26) * spread).rgb));
+    lit += step(current, unpackDepth24(texture(map, proj.xy + rot * vec2( 0.78, -0.18) * spread).rgb));
+    lit += step(current, unpackDepth24(texture(map, proj.xy + rot * vec2(-0.46,  0.76) * spread).rgb));
+    lit += step(current, unpackDepth24(texture(map, proj.xy + rot * vec2( 0.54,  0.72) * spread).rgb));
+    return lit * 0.125;
+}
+
 float samplePcf4(sampler2D map, vec3 proj, float texel, float bias, mat2 rot) {
-    float spread = texel * 1.85;
+    float spread = texel * 1.95;
     float current = proj.z - bias;
     float lit = 0.0;
     lit += step(current, unpackDepth24(texture(map, proj.xy + rot * vec2(-0.68, -0.32) * spread).rgb));
@@ -227,17 +244,17 @@ float sampleShadow(vec3 worldPos, vec3 normal, vec3 lightDir) {
     float sa = sin(angle);
     mat2 rot = mat2(ca, -sa, sa, ca);
 
-    vec3 biasedPos = worldPos + normal * (0.032 + 0.065 * (1.0 - max(ndl, 0.0)));
-    float bias = 0.00022 + 0.00055 * (1.0 - max(ndl, 0.0));
+    vec3 biasedPos = worldPos + normal * (0.048 + 0.088 * (1.0 - max(ndl, 0.0)));
+    float bias = 0.00045 + 0.00105 * (1.0 - max(ndl, 0.0));
 
     vec4 lsNear = u_lightProjView * vec4(biasedPos, 1.0);
     vec3 projNear = lsNear.xyz / lsNear.w * 0.5 + 0.5;
     float nearEdge = max(abs(projNear.x * 2.0 - 1.0), abs(projNear.y * 2.0 - 1.0));
     bool inNear = nearEdge < 0.96 && projNear.z < 0.999;
 
-    // Fast path: well inside near dynamic cascade -> only 4 taps.
+    // Fast path: well inside near dynamic cascade -> smooth 8-tap rotated Vogel-disk PCF.
     if (nearEdge < 0.72 && projNear.z < 0.999) {
-        return samplePcf4(u_shadowMap, projNear, u_shadowTexel, bias, rot);
+        return samplePcf8(u_shadowMap, projNear, u_shadowTexel, bias, rot);
     }
 
     // Wide baked static shadow map (250m x 250m) eliminates distant shadow popping.
@@ -253,7 +270,7 @@ float sampleShadow(vec3 worldPos, vec3 normal, vec3 lightDir) {
 
     if (!inNear) return staticLit;
 
-    float nearLit = samplePcf4(u_shadowMap, projNear, u_shadowTexel, bias, rot);
+    float nearLit = samplePcf8(u_shadowMap, projNear, u_shadowTexel, bias, rot);
     float nearWeight = 1.0 - smoothstep(0.72, 0.96, nearEdge);
     return mix(staticLit, nearLit, nearWeight);
 }

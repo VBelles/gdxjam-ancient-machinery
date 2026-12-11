@@ -32,16 +32,16 @@ class ArenaRenderer : Disposable {
     private val railMesh = cubeMesh()
     private val cylMesh = cylinderMesh(12)
     private val gearMesh = loadObjMesh("models/temple_gear.obj", zUpToYUp = false)
-    private val runeCubeMesh = loadObjMesh("models/rune_cube.obj", smoothThresholdDeg = 0f)
+    private val runeCubeMesh = loadObjMesh("models/rune_cube.obj", smoothThresholdDeg = 38f)
     private val crankMesh = loadObjMesh("models/axle_crank.obj")
-    private val plateMesh = loadObjMesh("models/pressure_plate.obj", smoothThresholdDeg = 0f)
+    private val plateMesh = loadObjMesh("models/pressure_plate.obj", smoothThresholdDeg = 42f)
     private val crystalMesh = loadObjMesh("models/relay_crystal.obj", smoothThresholdDeg = 0f)
-    private val slabMesh = loadObjMesh("models/floating_slab.obj", smoothThresholdDeg = 0f)
-    private val shutterMesh = loadObjMesh("models/shutter_gate.obj", smoothThresholdDeg = 0f)
+    private val slabMesh = loadObjMesh("models/floating_slab.obj", smoothThresholdDeg = 42f)
+    private val shutterMesh = loadObjMesh("models/shutter_gate.obj", smoothThresholdDeg = 38f)
     private val turretMesh = loadObjMesh("models/pylon_turret.obj")
-    private val harpoonMesh = loadObjMesh("models/solar_harpoon.obj", smoothThresholdDeg = 0f)
-    private val launchPadMesh = loadObjMesh("models/launch_pad.obj", smoothThresholdDeg = 0f)
-    private val obeliskMesh = loadObjMesh("models/seal_obelisk.obj", smoothThresholdDeg = 0f)
+    private val harpoonMesh = loadObjMesh("models/solar_harpoon.obj", smoothThresholdDeg = 42f)
+    private val launchPadMesh = loadObjMesh("models/launch_pad.obj", smoothThresholdDeg = 42f)
+    private val obeliskMesh = loadObjMesh("models/seal_obelisk.obj", smoothThresholdDeg = 42f)
     private val flareQuad = quadMesh()
 
     private val solidShader = shader(SOLID_VERTEX, SOLID_FRAGMENT)
@@ -88,8 +88,12 @@ class ArenaRenderer : Disposable {
         shadow?.bindToShader(solidShader)
 
         drawAllSolids(arena, colossus, easeRev, time)
+    }
 
-        // 5. Additive Solar Beams, Active Tether Beam, Island Guiding Beacons & Exposed Crown Beacon!
+    /** Additive beams, guiding beacons & tether flares (called after SkyRenderer so sky never erases them!). */
+    fun renderTransparent(camera: Camera, arena: ColossusArena, colossus: Colossus, time: Float, reveal: Float = 1f) {
+        if (!arena.active || reveal <= 0.01f) return
+        val easeRev = reveal * reveal * (3f - 2f * reveal)
         renderBeamsAndBeacons(camera, arena, colossus, time, easeRev)
     }
 
@@ -490,9 +494,9 @@ class ArenaRenderer : Disposable {
         val bodyR = when (ringIndex) { 0 -> 0.11f; 1 -> 0.56f; else -> 0.82f }
         val bodyG = when (ringIndex) { 0 -> 0.12f; 1 -> 0.39f; else -> 0.76f }
         val bodyB = when (ringIndex) { 0 -> 0.16f; 1 -> 0.17f; else -> 0.64f }
-        val toothR = when (ringIndex) { 0 -> 0.18f; 1 -> 0.68f; else -> 0.90f }
-        val toothG = when (ringIndex) { 0 -> 0.20f; 1 -> 0.48f; else -> 0.84f }
-        val toothB = when (ringIndex) { 0 -> 0.25f; 1 -> 0.22f; else -> 0.72f }
+        val toothR = when (ringIndex) { 0 -> 0.13f; 1 -> 0.68f; else -> 0.90f }
+        val toothG = when (ringIndex) { 0 -> 0.14f; 1 -> 0.48f; else -> 0.84f }
+        val toothB = when (ringIndex) { 0 -> 0.19f; 1 -> 0.22f; else -> 0.72f }
 
         val notchR = if (ringAligned) 2.85f else when (ringIndex) { 0 -> 0.22f; 1 -> 2.85f; else -> 2.95f }
         val notchG = if (ringAligned) 1.52f else when (ringIndex) { 0 -> 2.35f; 1 -> 1.80f; else -> 0.24f }
@@ -917,7 +921,8 @@ void main() {
     vec3 n = perturbNormal(v_world, geomN, bumpH, mix(0.16, 0.08, bronzeMask) * detailFade);
     float shadow = sampleShadow(v_world, geomN, u_lightDir);
 
-    vec3 stoneCol = mix(u_color, vec3(0.72, 0.62, 0.48), smoothstep(0.45, 0.22, u_color.r) * (1.0 - clamp(u_emissive, 0.0, 1.0)));
+    float liftMask = smoothstep(0.14, 0.18, u_color.r) * (1.0 - smoothstep(0.22, 0.45, u_color.r)) * (1.0 - clamp(u_emissive, 0.0, 1.0));
+    vec3 stoneCol = mix(u_color, vec3(0.72, 0.62, 0.48), liftMask);
     float patina = smoothstep(0.58, 0.86, broad * 0.65 + softGrain * 0.35) * 0.42;
     vec3 bronzeCol = mix(vec3(0.68, 0.50, 0.24), vec3(0.24, 0.56, 0.52), patina);
 

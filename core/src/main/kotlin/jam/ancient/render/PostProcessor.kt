@@ -91,7 +91,8 @@ class PostProcessor(private val maxMobileWidth: Int = 0) : Disposable {
         val sunU = sunNdc.x * 0.5f + 0.5f
         val sunV = sunNdc.y * 0.5f + 0.5f
         val sunDot = camera.direction.dot(Atmosphere.lightDir)
-        val rayStrength = ((sunDot + 0.08f) / 0.62f).coerceIn(0f, 1f)
+        // Gate strictly on sunDot > 0.02 so projection never divides by negative/zero w when sun is behind camera!
+        val rayStrength = if (sunDot <= 0.02f) 0f else ((sunDot - 0.02f) / 0.56f).coerceIn(0f, 1f)
 
         rays.begin()
         if (rayStrength <= 0.005f) {
@@ -125,7 +126,7 @@ class PostProcessor(private val maxMobileWidth: Int = 0) : Disposable {
             rays.end()
         }
 
-        // 4. Final composite to default backbuffer: Scene + Bloom + God Rays + ACES + Vignette/Grain
+        // 4. Final composite to default backbuffer: FXAA + Bloom + God Rays + ACES + Warm Golden-Hour Grade
         Gdx.gl.glViewport(0, 0, Gdx.graphics.backBufferWidth, Gdx.graphics.backBufferHeight)
         scene.colorBufferTexture.bind(0)
         bA.colorBufferTexture.bind(1)
@@ -134,6 +135,7 @@ class PostProcessor(private val maxMobileWidth: Int = 0) : Disposable {
         compositeShader.setUniformi("u_scene", 0)
         compositeShader.setUniformi("u_bloom", 1)
         compositeShader.setUniformi("u_rays", 2)
+        compositeShader.setUniformf("u_sceneTexel", 1f / fboWidth, 1f / fboHeight)
         quad.render(compositeShader, GL20.GL_TRIANGLES)
 
         Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0)
@@ -203,10 +205,14 @@ out vec4 fragColor;
 void main() {
     vec3 c = texture(u_scene, v_uv).rgb;
     float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    // Only bloom genuinely emissive energy beams, runes, and bright sun glints (never wash out sunlit sand!).
-    float bright = smoothstep(0.92, 1.35, luma);
-    float crimson = max(0.0, c.r - max(c.g, c.b) * 1.45 - 0.32) * 1.5;
-    vec3 outCol = c * bright + vec3(c.r, c.g * 0.5, c.b * 0.25) * crimson;
+    float maxC = max(c.r, max(c.g, c.b));
+    float minC = min(c.r, min(c.g, c.b));
+    float sat = maxC - minC;
+    // Only bloom genuine clipped highlights (> 0.94) OR high-saturation emissive beams/crystals/runes (never sunlit sand or stone!).
+    float bright = smoothstep(0.94, 1.0, luma);
+    float satEmissive = smoothstep(0.42, 0.76, sat) * smoothstep(0.72, 0.98, maxC);
+    float crimson = max(0.0, c.r - max(c.g, c.b) * 1.45 - 0.32) * 1.4;
+    vec3 outCol = c * max(bright, satEmissive * 0.88) + vec3(c.r, c.g * 0.5, c.b * 0.25) * crimson;
     fragColor = vec4(outCol, 1.0);
 }
 """
@@ -255,8 +261,8 @@ void main() {
         coord -= delta;
         if (coord.x >= 0.0 && coord.x <= 1.0 && coord.y >= 0.0 && coord.y <= 1.0) {
             // Smooth viewport edge taper prevents any horizontal cutoff band when the sun sits near/above top edge.
-            float edge = smoothstep(0.0, 0.08, coord.x) * smoothstep(1.0, 0.92, coord.x) *
-                         smoothstep(0.0, 0.08, coord.y) * smoothstep(1.0, 0.92, coord.y);
+            float edge = smoothstep(0.0, 0.08, coord.x) * (1.0 - smoothstep(0.92, 1.0, coord.x)) *
+                         smoothstep(0.0, 0.08, coord.y) * (1.0 - smoothstep(0.92, 1.0, coord.y));
             vec3 s = texture(u_scene, coord).rgb;
             float luma = dot(s, vec3(0.2126, 0.7152, 0.0722));
             // Only bright sunlit sky pixels cast god rays (ignore dark silhouettes & red eyes).
@@ -279,6 +285,7 @@ in vec2 v_uv;
 uniform sampler2D u_scene;
 uniform sampler2D u_bloom;
 uniform sampler2D u_rays;
+uniform vec2 u_sceneTexel;
 out vec4 fragColor;
 
 vec3 acesToneMap(vec3 x) {
@@ -290,25 +297,54 @@ vec3 acesToneMap(vec3 x) {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
 }
 
+// Fast WebGL2-safe FXAA edge anti-aliasing for silky-smooth silhouettes on pillars, grass & ruins.
+vec3 sampleFxaa(sampler2D tex, vec2 uv, vec2 invRes) {
+    vec3 rgbNW = texture(tex, uv + vec2(-1.0, -1.0) * invRes).rgb;
+    vec3 rgbNE = texture(tex, uv + vec2( 1.0, -1.0) * invRes).rgb;
+    vec3 rgbSW = texture(tex, uv + vec2(-1.0,  1.0) * invRes).rgb;
+    vec3 rgbSE = texture(tex, uv + vec2( 1.0,  1.0) * invRes).rgb;
+    vec3 rgbM  = texture(tex, uv).rgb;
+    vec3 lumaW = vec3(0.299, 0.587, 0.114);
+    float lumaNW = dot(rgbNW, lumaW);
+    float lumaNE = dot(rgbNE, lumaW);
+    float lumaSW = dot(rgbSW, lumaW);
+    float lumaSE = dot(rgbSE, lumaW);
+    float lumaM  = dot(rgbM,  lumaW);
+    float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+    float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+    if (lumaMax - lumaMin < max(0.05, lumaMax * 0.12)) return rgbM;
+    vec2 dir;
+    dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
+    dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
+    float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.03125, 0.0078125);
+    float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+    dir = clamp(dir * rcpDirMin, vec2(-5.0), vec2(5.0)) * invRes;
+    vec3 rgbA = 0.5 * (texture(tex, uv + dir * (1.0 / 3.0 - 0.5)).rgb + texture(tex, uv + dir * (2.0 / 3.0 - 0.5)).rgb);
+    vec3 rgbB = rgbA * 0.5 + 0.25 * (texture(tex, uv + dir * -0.5).rgb + texture(tex, uv + dir * 0.5).rgb);
+    float lumaB = dot(rgbB, lumaW);
+    return (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
+}
+
 void main() {
-    vec3 scene = texture(u_scene, v_uv).rgb;
+    vec3 scene = sampleFxaa(u_scene, v_uv, u_sceneTexel);
     vec3 bloom = texture(u_bloom, v_uv).rgb;
     vec3 rays = texture(u_rays, v_uv).rgb;
 
-    // Clean sunlit composite: crisp scene + focused emissive bloom + silky golden volumetric sun shafts.
-    vec3 color = scene + bloom * 0.42 + rays * vec3(1.12, 0.92, 0.62) * 0.40;
+    // Silky sunlit composite: anti-aliased scene + focused emissive bloom + warm golden volumetric shafts.
+    vec3 color = scene + bloom * 0.44 + rays * vec3(1.12, 0.94, 0.68) * 0.36;
 
-    // ACES filmic roll-off with clean, vibrant Journey/BotW color grade (no muddy desaturation!).
-    color = acesToneMap(color);
+    // ACES filmic roll-off with crisp, punchy warm-sunlit contrast (deep warm shadows, golden highlights).
+    color = acesToneMap(color * 1.04);
     float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
-    // Gentle vibrance boost + crisp cool-blue shadows / warm-gold highlights split.
-    color = mix(vec3(luma), color, 1.08);
-    color *= mix(vec3(0.95, 0.98, 1.04), vec3(1.03, 1.00, 0.95), smoothstep(0.18, 0.78, luma));
+    color = mix(vec3(luma), color, 1.14);
+    // Gentle S-curve micro-contrast so carved stone, dunes & foliage pop cleanly!
+    color = mix(color, color * color * (3.0 - 2.0 * color), 0.16);
+    color *= mix(vec3(1.00, 0.96, 0.96), vec3(1.04, 1.00, 0.92), smoothstep(0.18, 0.78, luma));
 
-    // Very subtle framing vignette (clean open sky, never murky).
+    // Very subtle warm framing vignette.
     vec2 centered = v_uv * 2.0 - 1.0;
-    float vig = 1.0 - dot(centered, centered) * 0.08;
-    color *= clamp(vig, 0.78, 1.0);
+    float vig = 1.0 - dot(centered, centered) * 0.06;
+    color *= clamp(vig, 0.82, 1.0);
 
     fragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
 }
