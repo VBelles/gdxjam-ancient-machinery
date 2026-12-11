@@ -49,7 +49,6 @@ object Gamepad {
 
     fun held(button: Int): Boolean = down[button]
     fun pressed(button: Int): Boolean = down[button] && !was[button]
-    fun released(button: Int): Boolean = !down[button] && was[button]
 
     /** Stick axis with a radial-ish dead zone, rescaled so it still reaches 1. */
     fun axis(i: Int): Float {

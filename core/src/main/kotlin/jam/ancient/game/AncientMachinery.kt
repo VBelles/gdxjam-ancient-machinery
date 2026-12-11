@@ -1709,13 +1709,6 @@ class AncientMachinery(
         }
     }
 
-    private fun drawHeart(cx: Float, cy: Float, r: Float, full: Boolean) {
-        shapes.color = if (full) Color(0.88f, 0.16f, 0.14f, 1f) else Color(0.16f, 0.14f, 0.13f, 0.8f)
-        shapes.circle(cx - r * 0.5f, cy + r * 0.25f, r * 0.58f, 16)
-        shapes.circle(cx + r * 0.5f, cy + r * 0.25f, r * 0.58f, 16)
-        shapes.triangle(cx - r * 1.04f, cy + r * 0.05f, cx + r * 1.04f, cy + r * 0.05f, cx, cy - r * 1.05f)
-    }
-
     private fun captureScreenshot(path: String) {
         val w = Gdx.graphics.width
         val h = Gdx.graphics.height
@@ -1779,7 +1772,6 @@ class AncientMachinery(
         const val TITLE_DIST = 380f
         const val HORIZON_TURN = 0.95f
         const val HORIZON_FOG = 0.34f
-        const val GROUND_EDGE = 205f
         const val HORIZON_STRETCH = 3f
         const val HORIZON_GROUND_FOG = 0.45f
         const val ENDING_DIST = 245f

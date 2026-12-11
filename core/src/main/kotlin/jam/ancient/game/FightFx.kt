@@ -118,10 +118,7 @@ class FightFx : Disposable {
         StandardMaterial(Colors.hexToLinear(0x8a7964), roughness = 0.85f, metalness = 0.05f),
         StandardMaterial(Colors.hexToLinear(0x4a4038), roughness = 0.85f, metalness = 0.05f),
         StandardMaterial(Colors.hexToLinear(Colors.GOLD_HEX), roughness = 0.4f, metalness = 0.5f),
-        StandardMaterial(Colors.hexToLinear(0x9e2124), roughness = 0.85f, metalness = 0.03f, doubleSided = true),
         glow(0xff5a22, 2.0f),
-        glow(0x7cf4ff, 2.2f),
-        StandardMaterial(Colors.hexToLinear(0xe6f6ff), roughness = 0.25f, metalness = 0.7f),
     )
     private val shards = Array(MAX_SHARDS) { Shard(StandardNode(shardMesh, shardMats[it % shardMats.size]), it % shardMats.size) }
 
@@ -607,9 +604,6 @@ class FightFx : Disposable {
         const val SHARD_STONE = 0
         const val SHARD_DARK = 1
         const val SHARD_GOLD = 2
-        const val SHARD_CLOAK = 3
-        const val SHARD_EMBER = 4
-        const val SHARD_CYAN = 5
-        const val SHARD_STEEL = 6
+        const val SHARD_EMBER = 3
     }
 }

@@ -18,13 +18,13 @@ All music and sound effects in `assets/audio/` are derived from human-created **
   - Source: https://opengameart.org/content/stone-door (License: CC0)
 - **100 CC0 SFX** (`100-CC0-SFX_0.zip`) by rubberduck — Used in `pylon_turn.wav`, `gear_crank.wav`, `gear_aligned.wav`, `chain_break.wav`, `altar_unseal.wav`, `sword_unsheathe.wav`, `core_launch.wav`, `colossus_roar.wav`, `colossus_step.wav`, `colossus_collapse.wav`, `sword_deflect.wav`, `weakpoint_hit.wav`, `sentinel_hit.wav`, `sentinel_shatter.wav`, `player_hurt.wav`
   - Source: https://opengameart.org/content/100-cc0-sfx (License: CC0)
-- **RPG Sound Pack** (`rpg_sound_pack.zip`) by artisticdude — Used in `chain_break.wav`, `altar_unseal.wav`, `sword_pull_strain.wav`, `sword_unsheathe.wav`, `core_launch.wav`, `colossus_roar.wav`, `sword_slash.wav`, `sword_deflect.wav`, `player_jump.wav`, `player_mantle.wav`, `slab_rise.wav`, `crank_locked.wav`, `sentinel_telegraph.wav`, `target_lock.wav`, `target_unlock.wav`
+- **RPG Sound Pack** (`rpg_sound_pack.zip`) by artisticdude — Used in `chain_break.wav`, `altar_unseal.wav`, `sword_pull_strain.wav`, `sword_unsheathe.wav`, `core_launch.wav`, `colossus_roar.wav`, `sword_slash.wav`, `sword_deflect.wav`, `player_jump.wav`, `slab_rise.wav`, `crank_locked.wav`, `sentinel_telegraph.wav`, `target_lock.wav`, `target_unlock.wav`
   - Source: https://opengameart.org/content/rpg-sound-pack (License: CC0)
 - **Wind 1** (`wind1.wav`) by Luke.RUSTLTD — Used in `amb_desert_wind.mp3`, `assembly_rumble.wav`
   - Source: https://opengameart.org/content/wind1 (License: CC0)
 - **Swishes Sound Pack** (`swishes.zip`) by artisticdude — Used in `sword_slash.wav`, `sword_cleave.wav`, `sentinel_lunge.wav`
   - Source: https://opengameart.org/content/swishes-sound-pack (License: CC0)
-- **Footsteps (Leather, Cloth, Armor)** (`footsteps.zip`) by HaelDB — Used in `footstep_sand.wav`, `footstep_stone.wav`, `player_land.wav`, `player_mantle.wav`
+- **Footsteps (Leather, Cloth, Armor)** (`footsteps.zip`) by HaelDB — Used in `footstep_sand.wav`, `footstep_stone.wav`, `player_land.wav`
   - Source: https://opengameart.org/content/footsteps-leather-cloth-armor (License: CC0)
 
 ## Orb, Stomp & Shockwave Sources (CC0 1.0)

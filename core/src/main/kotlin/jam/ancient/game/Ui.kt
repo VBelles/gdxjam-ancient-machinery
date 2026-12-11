@@ -202,16 +202,6 @@ class Ui(private val shapes: ShapeRenderer, private val batch: SpriteBatch) : Di
     /** Small caption next to a control icon, vertically centred on [y]; returns its width. */
     fun hintLabel(label: String, x: Float, y: Float, alpha: Float): Float = text(body, label, x, y, 17f * k, HINT_TEXT, alpha = alpha)
 
-    fun keyHint(key: String, label: String, x: Float, y: Float, alpha: Float): Float {
-        val px = 17f * k
-        val kw = max(measure(body, key, px) + 14f * k, 26f * k)
-        val kh = 26f * k
-        panel(x, y - kh * 0.5f, kw, kh, 5f * k, KEY_FILL, KEY_EDGE, alpha)
-        text(body, key, x + kw * 0.5f, y + 1f * k, px, KEY_TEXT, Align.center, alpha, shadow = false)
-        val lw = text(body, label, x + kw + 7f * k, y, 18f * k, HINT_TEXT, alpha = alpha)
-        return kw + 7f * k + lw
-    }
-
     override fun dispose() {
         title.font.dispose(); heading.font.dispose(); body.font.dispose()
         heartFull.dispose(); heartEmpty.dispose()
