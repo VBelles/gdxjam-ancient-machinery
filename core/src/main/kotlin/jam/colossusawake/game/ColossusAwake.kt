@@ -145,7 +145,7 @@ class ColossusAwake(
 
         camera = PerspectiveCamera(fov, Gdx.graphics.width.toFloat(), Gdx.graphics.height.toFloat()).apply {
             near = 0.3f
-            far = 420f
+            far = HORIZON_FAR
         }
         renderCtx = RenderContext()
         structures = Structures()
@@ -917,18 +917,26 @@ class ColossusAwake(
         val heading = colossus.heading
         val lead = endingDistance()
         for (i in 1 until HORDE.size / 2) {
-            standOnHorizon(lead + HORDE[i * 2 + 1], HORDE[i * 2])
+            val behind = HORDE[i * 2 + 1]
+            val fade = endingFade(behind / 220f)
+            if (fade <= 0.005f) continue
+            colossusRenderer.alpha = fade
+            standOnHorizon(lead + behind, HORDE[i * 2])
             colossus.heading = atan2(horizonEye.x - colossus.position.x, horizonEye.z - colossus.position.z)
             colossus.phaseOffset = i * 2.39f
             colossus.update(0f)
             colossusRenderer.render(camera, time, 0f, 0f, colossusShadow)
             colossusRenderer.renderEyeGlow(camera, time)
         }
+        colossusRenderer.alpha = 1f
         colossus.heading = heading
         colossus.phaseOffset = 0f
         standOnHorizon(lead)
         colossus.update(0f)
     }
+
+    /** Smooth opacity fade-in for the ending Colossi so their silhouettes emerge gradually instead of popping in. */
+    private fun endingFade(delay: Float): Float = smoothstep(ENDING_EMERGE + delay, ENDING_EMERGE + delay + 3.5f, stageTime)
 
     /** 0 while the Colossus is still lost in the haze, 1 once it has walked out of it. */
     private fun endingEmerge(): Float {
@@ -1162,8 +1170,8 @@ class ColossusAwake(
         mountains.render(camera)
         fx.waveRipples(ground.ripples)
         val hb = horizonBlend()
-        ground.stretch = HORIZON_STRETCH * hb
-        ground.fogScale = MathUtils.lerp(1f, HORIZON_GROUND_FOG, hb)
+        ground.stretch = HORIZON_STRETCH
+        ground.fogScale = MathUtils.lerp(PLAY_GROUND_FOG, HORIZON_GROUND_FOG, hb)
         ground.render(renderCtx, camera.combined, camera.position)
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glDepthMask(true)
@@ -1175,10 +1183,12 @@ class ColossusAwake(
         }
         colossusRenderer.hazeMix = if (stage == Stage.TITLE || stage == Stage.ENDING) 1f else 0f
         colossusRenderer.baseMist = if (stage == Stage.TITLE) BASE_MIST else 0f
+        colossusRenderer.alpha = if (stage == Stage.ENDING) endingFade(0f) else 1f
         if (bigColossus) colossusRenderer.render(camera, time, 0f, 0f, colossusShadow)
         else colossusRenderer.render(camera, time, PuzzleWorld.HUB_X, PuzzleWorld.SANCT_Z, null)
         if (stage == Stage.ENDING) {
             renderHorde()
+            colossusRenderer.alpha = 1f
             renderFallen()
         }
         structures.renderColorPass(renderCtx, camera.combined, camera.position, false)
@@ -1384,7 +1394,7 @@ class ColossusAwake(
             return
         }
         val horizon = stage == Stage.TITLE || stage == Stage.ENDING
-        camera.far = if (horizon) HORIZON_FAR else 420f
+        camera.far = HORIZON_FAR
         if (stage == Stage.ENDING) {
             camera.position.set(endingCamPos)
             camera.update()
@@ -1592,13 +1602,13 @@ class ColossusAwake(
 
     private var coverShot = false
 
-    /** Store cover: the title over the title scene, darkened top and bottom so it reads at thumbnail size. */
+    /** Store cover: the title centred over the title scene, framed by a full-screen vignette so it reads at thumbnail size. */
     private fun drawCover(k: Float, w: Float, h: Float) {
-        ui.gradient(h * 0.45f, h, Ui.INK, 0f, 0.8f)
-        ui.gradient(0f, h * 0.3f, Ui.INK, 0.45f, 0f)
+        ui.rect(0f, 0f, w, h, Ui.INK, 0.22f)
+        ui.spotlight(w * 0.5f, h * 0.52f, min(w, h) * 0.34f, Ui.INK, 0.58f)
         val name = "COLOSSUS AWAKE"
         val px = 78f * k * (w * 0.86f) / ui.measure(ui.title, name, 78f * k)
-        val ty = h - px * 1.25f
+        val ty = h * 0.52f
         ui.text(ui.title, name, w * 0.5f, ty, px, Ui.CREAM, Align.center)
         val lw = w * 0.22f
         ui.rect(w * 0.5f - lw, ty - px * 0.66f, lw * 2f, 2f * k, Ui.GOLD, 0.85f)
@@ -1841,12 +1851,13 @@ class ColossusAwake(
         const val HORIZON_TURN = 0.95f
         const val HORIZON_FOG = 0.34f
         const val HORIZON_STRETCH = 3f
+        const val PLAY_GROUND_FOG = 0.65f
         const val HORIZON_GROUND_FOG = 0.45f
         const val ENDING_DIST = 245f
         const val ENDING_FAR = 400f
         const val ENDING_GAIT = 3f
         const val ENDING_FOG = 1.15f
-        const val HORIZON_FAR = 950f
+        const val HORIZON_FAR = 1200f
         const val MOUSE_YAW = 0.0032f
         const val PAD_YAW = 3.2f
         const val KILL_RANGE = 40f

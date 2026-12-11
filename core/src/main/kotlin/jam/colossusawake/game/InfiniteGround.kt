@@ -36,7 +36,7 @@ class InfiniteGround : Disposable {
         program.setUniformi("u_sandTex", 0)
         program.setUniformf("u_origin", floor(camPos.x / STEP) * STEP, floor(camPos.z / STEP) * STEP)
         program.setUniformf("u_stretch", stretch)
-        program.setUniformf("u_hazeEnd", 205f * (1f + stretch * 1.6f))
+        program.setUniformf("u_hazeEnd", 210f * (1f + stretch))
         program.setUniformf("u_fogScale", fogScale)
         program.setUniform4fv("u_waves", ripples, 0, ripples.size)
         program.setUniformf("u_hzLight", jam.colossusawake.render.Atmosphere.lightDir)

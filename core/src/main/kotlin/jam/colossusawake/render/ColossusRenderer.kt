@@ -31,6 +31,9 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
 
     /** Extra haze thickening toward the feet, so a far Colossus stands in the dust instead of hovering over it. */
     var baseMist = 0f
+
+    /** Overall opacity (0 = invisible, 1 = solid); below 1 uses a depth pre-pass for a clean fade-in over the horizon. */
+    var alpha = 1f
     private val rockMeshFull = jaggedBasaltMesh()
     private val rockMeshFar = jaggedBasaltMesh(subdivide = false)
     private val rockMesh get() = if (lowDetail) rockMeshFar else rockMeshFull
@@ -217,6 +220,8 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     }
 
     fun render(camera: Camera, time: Float, sanctuaryX: Float = 0f, sanctuaryZ: Float = 92f, shadow: ShadowMapper? = null) {
+        if (alpha <= 0.005f) return
+        val fading = alpha < 0.999f
         val bones = colossus.skeleton.bones
         for ((i, bone) in bones.withIndex()) System.arraycopy(bone.world.`val`, 0, boneMatrices, i * 16, 16)
 
@@ -242,67 +247,90 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
         }
 
         // 1. Interlocking volcanic basalt anatomy + forged-bronze ledges, hellfire furnace & weak point
-        shader.bind()
-        shader.setUniformMatrix("u_projView", camera.combined)
-        shader.setUniformMatrix4fv("u_bones[0]", boneMatrices, 0, bones.size * 16)
-        shader.setUniformf("u_cell", colossus.cell)
-        shader.setUniformf("u_time", time)
-        shader.setUniformf("u_gaitPhase", colossus.gaitPhase)
-        shader.setUniformf("u_stepInfo", colossus.stepOrigin.x, colossus.stepOrigin.y, colossus.stepOrigin.z, colossus.stepAge)
-        shader.setUniformf("u_stepStrength", colossus.stepStrength)
-        shader.setUniform4fv("u_hitPos[0]", hitPosUniform, 0, hitPosUniform.size)
-        shader.setUniform4fv("u_hitDir[0]", hitDirUniform, 0, hitDirUniform.size)
-        shader.setUniformf("u_assembly", colossus.assembly)
-        shader.setUniformf("u_eyeGlow", colossus.eyeGlow)
-        shader.setUniformf("u_crownExposed", if (colossus.isCrownVulnerable) 1.0f else if (colossus.isTethered) 0.55f else 0.16f)
-        shader.setUniformf("u_colossusOrigin", colossus.position)
-        shader.setUniformf("u_corePos", colossus.corePos)
-        shader.setUniformf("u_sanctuaryXZ", sanctuaryX, sanctuaryZ)
-        shader.setUniformf("u_camPos", camera.position)
-        shader.setUniformf("u_lightDir", Atmosphere.lightDir)
-        shader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
-        shader.setUniformf("u_fogAmount", fogAmount)
-        shader.setUniformf("u_hazeMix", hazeMix)
-        shader.setUniformf("u_baseMist", baseMist, colossus.position.y)
-        shader.setUniformf("u_hazeLight", Atmosphere.lightDir)
-        shader.setUniformf("u_eyeMid", eyeMid)
-        shader.setUniformf("u_chestCore", chestCore)
-        shader.setUniformf("u_jawCore", jawCore)
-        shadow?.bindToShader(shader)
-        if (rockCount > 0) draw(rockMesh, shader)
-        if (ledgeCount > 0) draw(ledgeMesh, shader)
+        fun drawParts() {
+            shader.bind()
+            shader.setUniformMatrix("u_projView", camera.combined)
+            shader.setUniformMatrix4fv("u_bones[0]", boneMatrices, 0, bones.size * 16)
+            shader.setUniformf("u_cell", colossus.cell)
+            shader.setUniformf("u_time", time)
+            shader.setUniformf("u_gaitPhase", colossus.gaitPhase)
+            shader.setUniformf("u_stepInfo", colossus.stepOrigin.x, colossus.stepOrigin.y, colossus.stepOrigin.z, colossus.stepAge)
+            shader.setUniformf("u_stepStrength", colossus.stepStrength)
+            shader.setUniform4fv("u_hitPos[0]", hitPosUniform, 0, hitPosUniform.size)
+            shader.setUniform4fv("u_hitDir[0]", hitDirUniform, 0, hitDirUniform.size)
+            shader.setUniformf("u_assembly", colossus.assembly)
+            shader.setUniformf("u_eyeGlow", colossus.eyeGlow)
+            shader.setUniformf("u_crownExposed", if (colossus.isCrownVulnerable) 1.0f else if (colossus.isTethered) 0.55f else 0.16f)
+            shader.setUniformf("u_colossusOrigin", colossus.position)
+            shader.setUniformf("u_corePos", colossus.corePos)
+            shader.setUniformf("u_sanctuaryXZ", sanctuaryX, sanctuaryZ)
+            shader.setUniformf("u_camPos", camera.position)
+            shader.setUniformf("u_lightDir", Atmosphere.lightDir)
+            shader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
+            shader.setUniformf("u_fogAmount", fogAmount)
+            shader.setUniformf("u_hazeMix", hazeMix)
+            shader.setUniformf("u_baseMist", baseMist, colossus.position.y)
+            shader.setUniformf("u_alpha", alpha)
+            shader.setUniformf("u_hazeLight", Atmosphere.lightDir)
+            shader.setUniformf("u_eyeMid", eyeMid)
+            shader.setUniformf("u_chestCore", chestCore)
+            shader.setUniformf("u_jawCore", jawCore)
+            shadow?.bindToShader(shader)
+            if (rockCount > 0) draw(rockMesh, shader)
+            if (ledgeCount > 0) draw(ledgeMesh, shader)
 
-        // 2. Recessed blackened-iron infernal clockwork gears inside ribcage & joints
-        if (gearCount > 0 && colossus.assembly > 0.60f) {
-            val gearScale = ((colossus.assembly - 0.60f) / 0.36f).coerceIn(0f, 1f)
-            gearShader.bind()
-            gearShader.setUniformMatrix("u_projView", camera.combined)
-            gearShader.setUniformMatrix4fv("u_bones[0]", boneMatrices, 0, bones.size * 16)
-            gearShader.setUniformf("u_time", time)
-            gearShader.setUniformf("u_gearScale", gearScale)
-            gearShader.setUniformf("u_eyeGlow", colossus.eyeGlow)
-            gearShader.setUniformf("u_stepInfo", colossus.stepOrigin.x, colossus.stepOrigin.y, colossus.stepOrigin.z, colossus.stepAge)
-            gearShader.setUniformf("u_stepStrength", colossus.stepStrength)
-            gearShader.setUniformf("u_camPos", camera.position)
-            gearShader.setUniformf("u_lightDir", Atmosphere.lightDir)
-            gearShader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
-            gearShader.setUniformf("u_fogAmount", fogAmount)
-            gearShader.setUniformf("u_hazeMix", hazeMix)
-            gearShader.setUniformf("u_baseMist", baseMist, colossus.position.y)
-            gearShader.setUniformf("u_hazeLight", Atmosphere.lightDir)
-            draw(gearMesh, gearShader)
+            // 2. Recessed blackened-iron infernal clockwork gears inside ribcage & joints
+            if (gearCount > 0 && colossus.assembly > 0.60f) {
+                val gearScale = ((colossus.assembly - 0.60f) / 0.36f).coerceIn(0f, 1f)
+                gearShader.bind()
+                gearShader.setUniformMatrix("u_projView", camera.combined)
+                gearShader.setUniformMatrix4fv("u_bones[0]", boneMatrices, 0, bones.size * 16)
+                gearShader.setUniformf("u_time", time)
+                gearShader.setUniformf("u_gearScale", gearScale)
+                gearShader.setUniformf("u_eyeGlow", colossus.eyeGlow)
+                gearShader.setUniformf("u_stepInfo", colossus.stepOrigin.x, colossus.stepOrigin.y, colossus.stepOrigin.z, colossus.stepAge)
+                gearShader.setUniformf("u_stepStrength", colossus.stepStrength)
+                gearShader.setUniformf("u_camPos", camera.position)
+                gearShader.setUniformf("u_lightDir", Atmosphere.lightDir)
+                gearShader.setUniformf("u_fog", Atmosphere.fog.r, Atmosphere.fog.g, Atmosphere.fog.b)
+                gearShader.setUniformf("u_fogAmount", fogAmount)
+                gearShader.setUniformf("u_hazeMix", hazeMix)
+                gearShader.setUniformf("u_baseMist", baseMist, colossus.position.y)
+                gearShader.setUniformf("u_alpha", alpha)
+                gearShader.setUniformf("u_hazeLight", Atmosphere.lightDir)
+                draw(gearMesh, gearShader)
+            }
+        }
+
+        if (fading) {
+            Gdx.gl.glColorMask(false, false, false, false)
+            Gdx.gl.glDepthMask(true)
+            Gdx.gl.glDepthFunc(GL20.GL_LESS)
+            Gdx.gl.glDisable(GL20.GL_BLEND)
+            drawParts()
+            Gdx.gl.glColorMask(true, true, true, true)
+            Gdx.gl.glDepthMask(false)
+            Gdx.gl.glDepthFunc(GL20.GL_LEQUAL)
+            Gdx.gl.glEnable(GL20.GL_BLEND)
+            Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+            drawParts()
+            Gdx.gl.glDisable(GL20.GL_BLEND)
+            Gdx.gl.glDepthMask(true)
+            Gdx.gl.glDepthFunc(GL20.GL_LESS)
+        } else {
+            drawParts()
         }
     }
 
     /** Additive slanted demonic hellfire eye glares that pierce menacingly through the valley fog. */
     fun renderEyeGlow(camera: Camera, time: Float) {
-        if (colossus.eyeGlow <= 0.01f) return
+        if (colossus.eyeGlow <= 0.01f || alpha <= 0.01f) return
         colossus.eyeWorldPos(0, eyePos0)
         colossus.eyeWorldPos(1, eyePos1)
         colossus.headForward(headFwd)
 
         toCam.set(camera.position).sub(eyePos0).nor()
-        val facing = ((headFwd.dot(toCam) + 0.18f) / 0.52f).coerceIn(0f, 1f) * colossus.eyeGlow
+        val facing = ((headFwd.dot(toCam) + 0.18f) / 0.52f).coerceIn(0f, 1f) * colossus.eyeGlow * alpha
         if (facing <= 0.01f) return
 
         camRight.set(camera.direction).crs(camera.up).nor()
@@ -377,6 +405,7 @@ uniform float u_fogAmount;
 uniform float u_hazeMix;
 uniform vec3 u_hazeLight;
 uniform vec2 u_baseMist;
+uniform float u_alpha;
 float mistAmount(vec3 p) {
     return u_fogAmount * (1.0 + u_baseMist.x * exp(-max(p.y - u_baseMist.y, 0.0) / 15.0));
 }
@@ -392,6 +421,7 @@ vec3 horizonFog(vec3 worldPos, vec3 camPos, vec3 fog) {
                 .replace("void main()", DISPLAY_GLSL + jam.colossusawake.game.DistantMountains.HAZE_GLSL + HORIZON_FOG_GLSL + "\nvoid main()")
                 .replace("color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, fogScale);", "color = sceneFog(displayEncode(color), v_world, u_camPos, horizonFog(v_world, u_camPos, u_fog), fogScale * mistAmount(v_world));")
                 .replace("color = applyVolumetricFog(color, v_world, u_camPos, u_lightDir, u_fog, u_time, 1.0);", "color = sceneFog(displayEncode(color), v_world, u_camPos, horizonFog(v_world, u_camPos, u_fog), mistAmount(v_world));")
+                .replace("fragColor = vec4(color, 1.0);", "fragColor = vec4(color, u_alpha);")
         }
 
         val DEPTH_VERTEX = """
