@@ -733,15 +733,16 @@ in vec3 a_position;
 in vec3 a_normal;
 
 uniform mat4 u_projView;
-uniform mat4 u_model;
+uniform mat4 u_models[$MODEL_BATCH_SIZE];
 
 out vec3 v_worldPos;
 out vec3 v_worldNormal;
 
 void main() {
-    vec4 wp = u_model * vec4(a_position, 1.0);
+    mat4 model = u_models[gl_InstanceID];
+    vec4 wp = model * vec4(a_position, 1.0);
     v_worldPos = wp.xyz;
-    v_worldNormal = normalize(mat3(u_model) * a_normal);
+    v_worldNormal = normalize(mat3(model) * a_normal);
     gl_Position = u_projView * wp;
 }
 """
@@ -821,13 +822,14 @@ in vec3 a_position;
 in vec2 a_texCoord0;
 
 uniform mat4 u_projView;
-uniform mat4 u_model;
+uniform mat4 u_models[$MODEL_BATCH_SIZE];
 
 out vec3 v_worldPos;
 out vec2 v_uv;
 
 void main() {
-    vec4 wp = u_model * vec4(a_position, 1.0);
+    mat4 model = u_models[gl_InstanceID];
+    vec4 wp = model * vec4(a_position, 1.0);
     v_worldPos = wp.xyz;
     v_uv = a_texCoord0;
     gl_Position = u_projView * wp;

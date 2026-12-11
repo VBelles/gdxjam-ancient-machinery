@@ -175,7 +175,15 @@ class PuzzleWorld(private val structures: Structures) {
     private val visited = HashSet<Long>()
     private lateinit var beadMesh: com.badlogic.gdx.graphics.Mesh
     private lateinit var beadMat: StandardMaterial
-    private lateinit var beamBeadMat: BasicMaterial
+    private val bodyLayers = beamLayers(false)
+    private val tailLayers = beamLayers(true)
+    private val haloLayers = listOf(
+        BasicNode(structures.track(PolyhedronBuilder.createIcosahedronMesh(0.5f, 1)), BasicMaterial(Colors.hexToLinear(0xff6a1a).scl(0.8f), 0.12f)),
+        BasicNode(structures.track(PolyhedronBuilder.createIcosahedronMesh(0.24f, 1)), BasicMaterial(Colors.hexToLinear(0xffa040), 0.3f)),
+        BasicNode(structures.track(PolyhedronBuilder.createIcosahedronMesh(0.1f, 1)), BasicMaterial(Colors.hexToLinear(0xfff0d0), 0.85f)),
+    )
+    private val beamBeadMesh = structures.track(PolyhedronBuilder.createOctahedronMesh(0.11f))
+    private val beamBeadMat = BasicMaterial(Colors.hexToLinear(0xfff4d8), 1f)
 
     private var pullT = 1f
     private val pullFrom = Vector3()
@@ -193,7 +201,6 @@ class PuzzleWorld(private val structures: Structures) {
     init {
         beadMesh = structures.track(PolyhedronBuilder.createBoxMesh(0.13f, 0.06f, 0.13f))
         beadMat = StandardMaterial(Colors.hexToLinear(0xb8faff), Colors.hexToLinear(0xb8faff), 2.5f, 0.25f, 0.1f)
-        beamBeadMat = BasicMaterial(Colors.hexToLinear(0xfff4d8), 1f)
         buildHub()
         buildEast()
         buildWest()
@@ -1266,30 +1273,32 @@ class PuzzleWorld(private val structures: Structures) {
         out.set(path.last())
     }
 
-    private fun layers(holder: SceneNode, tapered: Boolean) {
-        fun layer(r: Float, hex: Int, scale: Float, opacity: Float) {
+    // Beam transforms animate independently, but all segments use the same immutable parts.
+    private fun beamLayers(tapered: Boolean): List<BasicNode> {
+        fun layer(r: Float, hex: Int, scale: Float, opacity: Float): BasicNode {
             val m = structures.track(PolyhedronBuilder.createCylinderMesh(if (tapered) r * 0.04f else r, r, 1f, 8))
-            holder.add(BasicNode(m, BasicMaterial(Colors.hexToLinear(hex).scl(scale), opacity)).apply {
+            return BasicNode(m, BasicMaterial(Colors.hexToLinear(hex).scl(scale), opacity))
+        }
+        return listOf(
+            layer(0.30f, 0xff5a14, 0.9f, 0.14f),
+            layer(0.12f, 0xff8a2a, 1f, 0.5f),
+            layer(0.05f, 0xfff4d8, 1f, 1f),
+        )
+    }
+
+    private fun beamVis(): BeamVis {
+        fun segment(layers: List<BasicNode>) = SceneNode().apply {
+            for (layer in layers) add(BasicNode(layer.mesh, layer.mat).apply {
                 rotX = (PI / 2.0).toFloat()
                 position.set(0f, 0f, 0.5f)
             })
         }
-        layer(0.30f, 0xff5a14, 0.9f, 0.14f)
-        layer(0.12f, 0xff8a2a, 1f, 0.5f)
-        layer(0.05f, 0xfff4d8, 1f, 1f)
-    }
-
-    private fun beamVis(): BeamVis {
         val n = SceneNode()
         n.cullRadius = 70f
-        val body = SceneNode()
-        layers(body, false)
-        val tail = SceneNode()
-        layers(tail, true)
+        val body = segment(bodyLayers)
+        val tail = segment(tailLayers)
         val halo = SceneNode()
-        halo.add(BasicNode(structures.track(PolyhedronBuilder.createIcosahedronMesh(0.5f, 1)), BasicMaterial(Colors.hexToLinear(0xff6a1a).scl(0.8f), 0.12f)))
-        halo.add(BasicNode(structures.track(PolyhedronBuilder.createIcosahedronMesh(0.24f, 1)), BasicMaterial(Colors.hexToLinear(0xffa040), 0.3f)))
-        halo.add(BasicNode(structures.track(PolyhedronBuilder.createIcosahedronMesh(0.1f, 1)), BasicMaterial(Colors.hexToLinear(0xfff0d0), 0.85f)))
+        for (layer in haloLayers) halo.add(BasicNode(layer.mesh, layer.mat))
         n.add(body)
         n.add(tail)
         root.add(n)
@@ -1299,7 +1308,7 @@ class PuzzleWorld(private val structures: Structures) {
     }
 
     private fun beamBead(): SceneNode {
-        val n = BasicNode(structures.track(PolyhedronBuilder.createOctahedronMesh(0.11f)), beamBeadMat)
+        val n = BasicNode(beamBeadMesh, beamBeadMat)
         n.cullRadius = 6f
         root.add(n)
         return n

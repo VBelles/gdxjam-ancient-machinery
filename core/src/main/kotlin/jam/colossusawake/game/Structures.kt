@@ -12,6 +12,7 @@ import com.badlogic.gdx.math.Quaternion
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.math.collision.BoundingBox
 import com.badlogic.gdx.utils.Disposable
+import jam.colossusawake.render.DrawBounds
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -100,15 +101,14 @@ open class SceneNode {
         return v.mul(inv)
     }
 
-    fun updateWorldMatrices(parentWorld: Matrix4?) {
+    internal fun updateWorldMatrix(parentWorld: Matrix4?) {
         localMatrix.idt().translate(position)
         if (useQuaternion) {
             localMatrix.rotate(quaternion)
         } else {
-            localMatrix
-                .rotateRad(Vector3.X, rotX)
-                .rotateRad(Vector3.Y, rotY)
-                .rotateRad(Vector3.Z, rotZ)
+            if (rotX != 0f) localMatrix.rotateRad(Vector3.X, rotX)
+            if (rotY != 0f) localMatrix.rotateRad(Vector3.Y, rotY)
+            if (rotZ != 0f) localMatrix.rotateRad(Vector3.Z, rotZ)
         }
         localMatrix.scale(scale.x, scale.y, scale.z)
 
@@ -117,6 +117,10 @@ open class SceneNode {
         } else {
             worldMatrix.set(localMatrix)
         }
+    }
+
+    fun updateWorldMatrices(parentWorld: Matrix4?) {
+        updateWorldMatrix(parentWorld)
         for (i in 0 until children.size) {
             children[i].updateWorldMatrices(worldMatrix)
         }
@@ -151,7 +155,7 @@ class StoneNode(
     val castShadow: Boolean = true,
 ) : SceneNode() {
     internal var batch: ArrayList<StoneNode>? = null
-    val worldBounds = BoundingBox()
+    internal val worldBounds = DrawBounds()
     val planeData: FloatArray = FloatArray(PolyhedronBuilder.MAX_SHADER_PLANES * 4).apply {
         val count = min(geo.planes.size, PolyhedronBuilder.MAX_SHADER_PLANES)
         for (i in 0 until PolyhedronBuilder.MAX_SHADER_PLANES) {
@@ -174,13 +178,13 @@ class StoneNode(
 
 /** Static mesh bounds follow the node transform. Cloth and trails stream world-space vertices. */
 abstract class MeshNode(val mesh: Mesh, private val localBounds: BoundingBox?) : SceneNode() {
-    private val worldBounds = BoundingBox()
+    private val worldBounds = DrawBounds()
 
     fun updateBounds() {
-        if (localBounds != null) worldBounds.set(localBounds).mul(worldMatrix)
+        if (localBounds != null) worldBounds.update(localBounds, worldMatrix)
     }
 
-    fun inView(camera: Camera): Boolean = localBounds == null || camera.frustum.boundsInFrustum(worldBounds)
+    fun inView(camera: Camera): Boolean = localBounds == null || worldBounds.inView(camera)
 }
 
 /** Standard / emissive PBR mesh node (runes, crystals, ticks, glowing keystones). */
@@ -203,7 +207,9 @@ class LightNode(
     val colorLinear: Vector3,
     var intensity: Float,
     val distance: Float,
-) : SceneNode()
+) : SceneNode() {
+    internal val light = PointLight(colorLinear = colorLinear, distance = distance)
+}
 
 class AnimatedPlatform(
     val movingGrp: SceneNode,
@@ -290,13 +296,40 @@ class Structures : Disposable {
         val planes: List<PlaneSpec>, val joint: PlaneSpec?, val minY: Float, val maxY: Float,
         val color: Vector3, val roughness: Float, val metalness: Float,
     )
+    // Materials animate independently. Group by object identity, never by current colour or opacity.
+    private class MaterialGroup<M, N : MeshNode>(val material: M) {
+        val byMesh = HashMap<Mesh, ArrayList<N>>()
+        val active = ArrayList<ArrayList<N>>()
+    }
+
+    private class OpaqueBatches<M : Any, N : MeshNode> {
+        private val byMaterial = HashMap<M, MaterialGroup<M, N>>()
+        val active = ArrayList<MaterialGroup<M, N>>()
+
+        fun add(material: M, node: N) {
+            val group = byMaterial.getOrPut(material) { MaterialGroup(material) }
+            val batch = group.byMesh.getOrPut(node.mesh) { ArrayList() }
+            if (group.active.isEmpty()) active.add(group)
+            if (batch.isEmpty()) group.active.add(batch)
+            batch.add(node)
+        }
+
+        fun clear() {
+            for (group in active) {
+                for (batch in group.active) batch.clear()
+                group.active.clear()
+            }
+            active.clear()
+        }
+    }
+
     private val stoneGroups = HashMap<StoneKey, ArrayList<StoneNode>>()
     private val activeGroups = ArrayList<ArrayList<StoneNode>>()
     private val models = FloatArray(Shaders.MODEL_BATCH_SIZE * 16)
     private val stoneDrawList = ArrayList<StoneNode>(64)
-    private val opaqueStdList = ArrayList<StandardNode>(64)
+    private val opaqueStd = OpaqueBatches<StandardMaterial, StandardNode>()
     private val transStdList = ArrayList<StandardNode>(16)
-    private val opaqueBasicList = ArrayList<BasicNode>(8)
+    private val opaqueBasic = OpaqueBatches<BasicMaterial, BasicNode>()
     private val transBasicList = ArrayList<BasicNode>(8)
     private val tmpVec = Vector3()
 
@@ -2230,17 +2263,16 @@ class Structures : Disposable {
     }
 
     fun prepareDrawLists(root: SceneNode, ctx: RenderContext) {
-        root.updateWorldMatrices(null)
         for (group in activeGroups) group.clear()
         activeGroups.clear()
         stoneDrawList.clear()
-        opaqueStdList.clear()
+        opaqueStd.clear()
         transStdList.clear()
-        opaqueBasicList.clear()
+        opaqueBasic.clear()
         transBasicList.clear()
         ctx.activePointLights.clear()
         lightCandidates.clear()
-        collectNodes(root, ctx)
+        collectNodes(root, ctx, null)
         if (lightCandidates.size > RenderContext.MAX_POINT_LIGHTS) {
             val c = ctx.cullCenter
             lightCandidates.sortBy { it.position.dst2(c) / (it.distance * it.distance) }
@@ -2250,8 +2282,9 @@ class Structures : Disposable {
 
     private val lightCandidates = ArrayList<PointLight>(32)
 
-    private fun collectNodes(node: SceneNode, ctx: RenderContext) {
+    private fun collectNodes(node: SceneNode, ctx: RenderContext, parent: Matrix4?) {
         if (!node.visible) return
+        node.updateWorldMatrix(parent)
         if (node.cullRadius > 0f && ctx.cullDistance < Float.MAX_VALUE) {
             node.worldMatrix.getTranslation(tmpVec)
             val reach = ctx.cullDistance + node.cullRadius
@@ -2261,7 +2294,7 @@ class Structures : Disposable {
         when (node) {
             is StoneNode -> {
                 // Keep off-screen stones for collisions and test each camera independently.
-                node.worldBounds.set(node.geo.boundingBox).mul(node.worldMatrix)
+                node.worldBounds.update(node.geo.boundingBox, node.worldMatrix)
                 stoneDrawList.add(node)
                 val group = node.batch ?: run {
                     val g = node.geo
@@ -2272,27 +2305,21 @@ class Structures : Disposable {
                 group.add(node)
             }
             is StandardNode -> {
-                if (node.mat.opacity < 0.999f) transStdList.add(node) else opaqueStdList.add(node)
+                if (node.mat.opacity < 0.999f) transStdList.add(node) else opaqueStd.add(node.mat, node)
             }
             is BasicNode -> {
-                if (node.mat.opacity < 0.999f) transBasicList.add(node) else opaqueBasicList.add(node)
+                if (node.mat.opacity < 0.999f) transBasicList.add(node) else opaqueBasic.add(node.mat, node)
             }
             is LightNode -> {
                 if (node.intensity > 0.001f) {
-                    node.worldMatrix.getTranslation(tmpVec)
-                    lightCandidates.add(
-                        PointLight(
-                            position = Vector3(tmpVec),
-                            colorLinear = node.colorLinear,
-                            intensity = node.intensity,
-                            distance = node.distance,
-                        ),
-                    )
+                    node.worldMatrix.getTranslation(node.light.position)
+                    node.light.intensity = node.intensity
+                    lightCandidates.add(node.light)
                 }
             }
         }
         for (i in 0 until node.children.size) {
-            collectNodes(node.children[i], ctx)
+            collectNodes(node.children[i], ctx, node.worldMatrix)
         }
     }
 
@@ -2320,7 +2347,7 @@ class Structures : Disposable {
             val mesh = group[0].geo.mesh
             for (i in group.indices) {
                 val n = group[i]
-                if (depth && !n.castShadow || !camera.frustum.boundsInFrustum(n.worldBounds)) continue
+                if (depth && !n.castShadow || !n.worldBounds.inView(camera)) continue
                 if (count == 0 && !depth) bindStone(s, n)
                 n.worldMatrix.values.copyInto(models, count * 16)
                 if (++count == Shaders.MODEL_BATCH_SIZE) {
@@ -2334,22 +2361,85 @@ class Structures : Disposable {
 
     private fun drawModels(mesh: Mesh, s: ShaderProgram, count: Int) {
         s.setUniformMatrix4fv("u_models[0]", models, 0, count * 16)
+        if (count == 1) {
+            mesh.render(s, GL20.GL_TRIANGLES)
+            return
+        }
         mesh.bind(s)
         Gdx.gl30.glDrawElementsInstanced(GL20.GL_TRIANGLES, mesh.numIndices, GL20.GL_UNSIGNED_SHORT, 0, count)
         mesh.unbind(s)
     }
 
+    private fun setDoubleSided(enabled: Boolean) {
+        if (enabled) Gdx.gl.glDisable(GL20.GL_CULL_FACE) else Gdx.gl.glEnable(GL20.GL_CULL_FACE)
+    }
+
+    private inline fun <M : Any, N : MeshNode> drawOpaque(
+        batches: OpaqueBatches<M, N>, camera: Camera, s: ShaderProgram,
+        depth: Boolean = false, doubleSided: (M) -> Boolean, bind: (M) -> Unit,
+    ) {
+        var twoSided = false
+        for (group in batches.active) {
+            var bound = false
+            for (batch in group.active) {
+                val mesh = batch[0].mesh
+                var count = 0
+                for (i in batch.indices) {
+                    val n = batch[i]
+                    if (depth && (n !is StandardNode || !n.castShadow)) continue
+                    if (!n.inView(camera)) continue
+                    val partial = if (n is BasicNode) n.drawIndexCount else -1
+                    if (partial == 0) continue
+                    if (!bound) {
+                        val next = doubleSided(group.material)
+                        if (next != twoSided) setDoubleSided(next)
+                        twoSided = next
+                        bind(group.material)
+                        bound = true
+                    }
+                    // A streamed mesh can draw only part of its index buffer.
+                    if (partial > 0 || mesh.numIndices == 0) {
+                        s.setUniformMatrix("u_models[0]", n.worldMatrix)
+                        if (partial > 0) mesh.render(s, GL20.GL_TRIANGLES, 0, partial)
+                        else mesh.render(s, GL20.GL_TRIANGLES)
+                        continue
+                    }
+                    n.worldMatrix.values.copyInto(models, count * 16)
+                    if (++count == Shaders.MODEL_BATCH_SIZE) {
+                        drawModels(mesh, s, count)
+                        count = 0
+                    }
+                }
+                if (count > 0) drawModels(mesh, s, count)
+            }
+        }
+        if (twoSided) setDoubleSided(false)
+    }
+
+    private fun bindStandard(s: ShaderProgram, mat: StandardMaterial, opacity: Float) {
+        s.setUniformf("u_baseColor", mat.colorLinear)
+        s.setUniformf("u_emissiveColor", mat.emissiveLinear)
+        s.setUniformf("u_emissiveIntensity", mat.emissiveIntensity)
+        s.setUniformf("u_roughness", mat.roughness)
+        s.setUniformf("u_metalness", mat.metalness)
+        s.setUniformf("u_opacity", opacity)
+    }
+
+    private fun bindBasic(s: ShaderProgram, mat: BasicMaterial, opacity: Float) {
+        val tex = mat.texture
+        if (tex != null) {
+            tex.bind(0)
+            s.setUniformi("u_tex", 0)
+        }
+        s.setUniformi("u_useTex", if (tex != null) 1 else 0)
+        s.setUniformf("u_baseColor", mat.colorLinear)
+        s.setUniformf("u_opacity", opacity)
+    }
+
     fun renderShadowPass(ctx: RenderContext, camera: Camera) {
         val ds = ctx.depthShader
         drawStones(camera, ds, depth = true)
-        for (i in 0 until opaqueStdList.size) {
-            val n = opaqueStdList[i]
-            if (!n.castShadow || !n.inView(camera)) continue
-            if (n.mat.doubleSided) Gdx.gl.glDisable(GL20.GL_CULL_FACE) else Gdx.gl.glEnable(GL20.GL_CULL_FACE)
-            ds.setUniformMatrix("u_models[0]", n.worldMatrix)
-            n.mesh.render(ds, GL20.GL_TRIANGLES)
-        }
-        Gdx.gl.glEnable(GL20.GL_CULL_FACE)
+        drawOpaque(opaqueStd, camera, ds, depth = true, doubleSided = { it.doubleSided }) {}
     }
 
     fun renderColorPass(ctx: RenderContext, camera: Camera, showWireframe: Boolean) {
@@ -2374,28 +2464,17 @@ class Structures : Disposable {
         }
 
         // 2. Opaque Standard/Glow PBR pieces
-        if (opaqueStdList.isNotEmpty()) {
+        if (opaqueStd.active.isNotEmpty()) {
             val s = ctx.standardShader
             s.bind()
             ctx.bindCommonLighting(s, projView, camPos)
-            for (i in 0 until opaqueStdList.size) {
-                val n = opaqueStdList[i]
-                if (!n.inView(camera)) continue
-                if (n.mat.doubleSided) Gdx.gl.glDisable(GL20.GL_CULL_FACE) else Gdx.gl.glEnable(GL20.GL_CULL_FACE)
-                s.setUniformMatrix("u_model", n.worldMatrix)
-                s.setUniformf("u_baseColor", n.mat.colorLinear)
-                s.setUniformf("u_emissiveColor", n.mat.emissiveLinear)
-                s.setUniformf("u_emissiveIntensity", n.mat.emissiveIntensity)
-                s.setUniformf("u_roughness", n.mat.roughness)
-                s.setUniformf("u_metalness", n.mat.metalness)
-                s.setUniformf("u_opacity", 1.0f)
-                n.mesh.render(s, GL20.GL_TRIANGLES)
+            drawOpaque(opaqueStd, camera, s, doubleSided = { it.doubleSided }) {
+                bindStandard(s, it, 1f)
             }
-            Gdx.gl.glEnable(GL20.GL_CULL_FACE)
         }
 
         // 3. Opaque Basic Unlit pieces (laser core)
-        if (opaqueBasicList.isNotEmpty()) {
+        if (opaqueBasic.active.isNotEmpty()) {
             val s = ctx.basicShader
             s.bind()
             s.setUniformMatrix("u_projView", projView)
@@ -2403,26 +2482,9 @@ class Structures : Disposable {
             s.setUniformf("u_fogColor", ctx.fogColorLinear)
             s.setUniformf("u_fogDensity", ctx.fogDensity)
             s.setUniformf("u_exposure", ctx.exposure)
-            for (i in 0 until opaqueBasicList.size) {
-                val n = opaqueBasicList[i]
-                if (!n.inView(camera)) continue
-                if (n.mat.doubleSided) Gdx.gl.glDisable(GL20.GL_CULL_FACE) else Gdx.gl.glEnable(GL20.GL_CULL_FACE)
-                val tex = n.mat.texture
-                if (tex != null) {
-                    tex.bind(0)
-                    s.setUniformi("u_useTex", 1)
-                    s.setUniformi("u_tex", 0)
-                } else {
-                    s.setUniformi("u_useTex", 0)
-                }
-                s.setUniformMatrix("u_model", n.worldMatrix)
-                s.setUniformf("u_baseColor", n.mat.colorLinear)
-                s.setUniformf("u_opacity", 1.0f)
-                val cnt = n.drawIndexCount
-                if (cnt == 0) continue
-                if (cnt > 0) n.mesh.render(s, GL20.GL_TRIANGLES, 0, cnt) else n.mesh.render(s, GL20.GL_TRIANGLES)
+            drawOpaque(opaqueBasic, camera, s, doubleSided = { it.doubleSided }) {
+                bindBasic(s, it, 1f)
             }
-            Gdx.gl.glEnable(GL20.GL_CULL_FACE)
         }
 
         // 4. Transparent pieces (laser crystal + laser halo + trail)
@@ -2434,20 +2496,21 @@ class Structures : Disposable {
             val s = ctx.standardShader
             s.bind()
             ctx.bindCommonLighting(s, projView, camPos)
+            var last: StandardMaterial? = null
+            var twoSided = false
             for (i in 0 until transStdList.size) {
                 val n = transStdList[i]
-                if (!n.inView(camera)) continue
-                if (n.mat.doubleSided) Gdx.gl.glDisable(GL20.GL_CULL_FACE) else Gdx.gl.glEnable(GL20.GL_CULL_FACE)
-                s.setUniformMatrix("u_model", n.worldMatrix)
-                s.setUniformf("u_baseColor", n.mat.colorLinear)
-                s.setUniformf("u_emissiveColor", n.mat.emissiveLinear)
-                s.setUniformf("u_emissiveIntensity", n.mat.emissiveIntensity)
-                s.setUniformf("u_roughness", n.mat.roughness)
-                s.setUniformf("u_metalness", n.mat.metalness)
-                s.setUniformf("u_opacity", n.mat.opacity)
+                if (n.mat.opacity <= 0f || !n.inView(camera)) continue
+                if (last !== n.mat) {
+                    if (twoSided != n.mat.doubleSided) setDoubleSided(n.mat.doubleSided)
+                    twoSided = n.mat.doubleSided
+                    bindStandard(s, n.mat, n.mat.opacity)
+                    last = n.mat
+                }
+                s.setUniformMatrix("u_models[0]", n.worldMatrix)
                 n.mesh.render(s, GL20.GL_TRIANGLES)
             }
-            Gdx.gl.glEnable(GL20.GL_CULL_FACE)
+            if (twoSided) setDoubleSided(false)
         }
 
         if (transBasicList.isNotEmpty()) {
@@ -2458,26 +2521,23 @@ class Structures : Disposable {
             s.setUniformf("u_fogColor", ctx.fogColorLinear)
             s.setUniformf("u_fogDensity", ctx.fogDensity)
             s.setUniformf("u_exposure", ctx.exposure)
+            var last: BasicMaterial? = null
+            var twoSided = false
             for (i in 0 until transBasicList.size) {
                 val n = transBasicList[i]
-                if (!n.inView(camera)) continue
+                if (n.mat.opacity <= 0f || !n.inView(camera)) continue
                 val cnt = n.drawIndexCount
                 if (cnt == 0) continue
-                if (n.mat.doubleSided) Gdx.gl.glDisable(GL20.GL_CULL_FACE) else Gdx.gl.glEnable(GL20.GL_CULL_FACE)
-                val tex = n.mat.texture
-                if (tex != null) {
-                    tex.bind(0)
-                    s.setUniformi("u_useTex", 1)
-                    s.setUniformi("u_tex", 0)
-                } else {
-                    s.setUniformi("u_useTex", 0)
+                if (last !== n.mat) {
+                    if (twoSided != n.mat.doubleSided) setDoubleSided(n.mat.doubleSided)
+                    twoSided = n.mat.doubleSided
+                    bindBasic(s, n.mat, n.mat.opacity)
+                    last = n.mat
                 }
-                s.setUniformMatrix("u_model", n.worldMatrix)
-                s.setUniformf("u_baseColor", n.mat.colorLinear)
-                s.setUniformf("u_opacity", n.mat.opacity)
+                s.setUniformMatrix("u_models[0]", n.worldMatrix)
                 if (cnt > 0) n.mesh.render(s, GL20.GL_TRIANGLES, 0, cnt) else n.mesh.render(s, GL20.GL_TRIANGLES)
             }
-            Gdx.gl.glEnable(GL20.GL_CULL_FACE)
+            if (twoSided) setDoubleSided(false)
         }
 
         // 5. Optional Wireframe topology overlay
@@ -2487,7 +2547,7 @@ class Structures : Disposable {
             ws.setUniformMatrix("u_projView", projView)
             for (i in 0 until stoneDrawList.size) {
                 val n = stoneDrawList[i]
-                if (!camera.frustum.boundsInFrustum(n.worldBounds)) continue
+                if (!n.worldBounds.inView(camera)) continue
                 ws.setUniformMatrix("u_model", n.worldMatrix)
                 n.geo.wireMesh.render(ws, GL20.GL_LINES)
             }

@@ -8,6 +8,7 @@ import com.badlogic.gdx.graphics.VertexAttribute
 import com.badlogic.gdx.graphics.glutils.ShaderProgram
 import com.badlogic.gdx.graphics.VertexAttributes.Usage
 import com.badlogic.gdx.math.Vector3
+import com.badlogic.gdx.math.collision.BoundingBox
 import com.badlogic.gdx.utils.Disposable
 import jam.colossusawake.colossus.Colossus
 import jam.colossusawake.colossus.Material
@@ -65,6 +66,14 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     private val activeRocks get() = if (resting) restingRocks else rockCount
     private val activeLedges get() = if (resting) restingLedges else ledgeCount
 
+    // A separate colour buffer keeps off-camera rocks in the shadow pass.
+    private val boneBoxes = Array(colossus.skeleton.bones.size) { BoundingBox() }
+    private val boneBounds = DrawBounds()
+    private var rockBones = 0
+    private var cachedBones = 0
+    private var visibleMesh: Mesh? = null
+    private var visibleData = FloatArray(0)
+
     private val eyePos0 = Vector3()
     private val eyePos1 = Vector3()
     private val eyeMid = Vector3()
@@ -77,20 +86,18 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
 
     init {
         check(colossus.skeleton.bones.size <= MAX_BONES) { "too many bones: ${colossus.skeleton.bones.size}" }
-        for (m in arrayOf(rockMeshFull, rockMeshFar)) m.enableInstancedRendering(
-            true, maxCells,
+        for (mesh in arrayOf(rockMeshFull, rockMeshFar, ledgeMesh)) enableInstances(mesh, true, maxCells)
+        buildJointGears()
+        rebuild()
+    }
+
+    private fun enableInstances(mesh: Mesh, static: Boolean, capacity: Int) {
+        mesh.enableInstancedRendering(
+            static, capacity,
             VertexAttribute(Usage.Generic, 4, "a_inst0"), // localX, localY, localZ, bone
             VertexAttribute(Usage.Generic, 4, "a_inst1"), // material, seed, voxelAO, rockMode
             VertexAttribute(Usage.Generic, 4, "a_inst2"), // macroNx, macroNy, macroNz, ridgeExposure
         )
-        ledgeMesh.enableInstancedRendering(
-            true, maxCells,
-            VertexAttribute(Usage.Generic, 4, "a_inst0"),
-            VertexAttribute(Usage.Generic, 4, "a_inst1"),
-            VertexAttribute(Usage.Generic, 4, "a_inst2"),
-        )
-        buildJointGears()
-        rebuild()
     }
 
     /** Places recessed blackened-iron infernal gears deep inside the colossus' ribcage, spine & limb joints. */
@@ -126,6 +133,9 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
 
     /** Call after changing any voxel part. Computes 3D voxel AO and smoothed macro anatomical normals. */
     fun rebuild() {
+        rockBones = 0
+        cachedBones = 0
+        for (box in boneBoxes) box.inf()
         var ro = 0
         var lo = 0
         val p = Vector3()
@@ -163,6 +173,8 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
                 }
 
                 if (mat == Material.STONE) {
+                    boneBoxes[part.bone].ext(p)
+                    rockBones = rockBones or (1 shl part.bone)
                     rockData[ro++] = p.x
                     rockData[ro++] = p.y
                     rockData[ro++] = p.z
@@ -220,6 +232,48 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
         if (activeLedges > 0) ledgeMesh.setInstanceData(ledgeData, 0, activeLedges * FLOATS)
     }
 
+    /** Cull the expensive high-detail body by bone. During assembly the stones fly far
+     * outside their bone bounds, so that pass must always use the complete mesh. */
+    private fun colorRocks(camera: Camera): Mesh? {
+        if (activeRocks == 0) return null
+        if (lowDetail || colossus.assembly < 1f) return rockMesh
+
+        // Conservative bounds for facet size, jitter, breathing and shader displacement.
+        var padding = 2.5f * colossus.cell + 0.2f
+        if (colossus.stepAge < 6.8f) padding += 2.8f * colossus.stepStrength
+        for (i in 0 until Colossus.MAX_HITS) {
+            if (colossus.hitAge[i] < 1.85f) padding += 2.45f * colossus.hitStrength[i]
+        }
+        var mask = 0
+        for (i in boneBoxes.indices) {
+            val bit = 1 shl i
+            if (rockBones and bit == 0) continue
+            boneBounds.update(boneBoxes[i], colossus.skeleton.bones[i].world)
+            if (boneBounds.inView(camera, padding)) mask = mask or bit
+        }
+        if (mask == 0) return null
+        if (mask == rockBones) return rockMeshFull
+        if (mask == cachedBones) return visibleMesh
+
+        // Instances are bone-local. Camera and animation changes only require an upload
+        // when a bone actually crosses a frustum plane.
+        if (visibleData.size < rockCount * FLOATS) {
+            visibleMesh?.dispose()
+            visibleMesh = jaggedBasaltMesh().also { enableInstances(it, false, rockCount) }
+            visibleData = FloatArray(rockCount * FLOATS)
+        }
+        val mesh = checkNotNull(visibleMesh)
+        var size = 0
+        for (i in 0 until rockCount * FLOATS step FLOATS) {
+            val bone = rockData[i + 3].toInt()
+            if (mask and (1 shl bone) == 0) continue
+            for (j in 0 until FLOATS) visibleData[size++] = rockData[i + j]
+        }
+        mesh.setInstanceData(visibleData, 0, size)
+        cachedBones = mask
+        return mesh
+    }
+
     /** Draws an instanced [mesh]. Its vertex array keeps the divisors of whichever shader drew it last, and the depth and
      *  colour shaders put per-vertex and per-instance attributes on different slots; WebGL then reads normals once per
      *  instance and rejects the draw. So reset the per-vertex slots after binding. */
@@ -252,6 +306,7 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
         if (alpha <= 0.005f) return
         val dormant = colossus.assembly == 0f
         if (resting != dormant) uploadInstances(dormant)
+        val rocks = colorRocks(camera)
         val fading = alpha < 0.999f
         val bones = colossus.skeleton.bones
         for ((i, bone) in bones.withIndex()) System.arraycopy(bone.world.`val`, 0, boneMatrices, i * 16, 16)
@@ -307,7 +362,7 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
             shader.setUniformf("u_chestCore", chestCore)
             shader.setUniformf("u_jawCore", jawCore)
             shadow?.bindToShader(shader)
-            if (activeRocks > 0) draw(rockMesh, shader)
+            if (rocks != null) draw(rocks, shader)
             if (activeLedges > 0) draw(ledgeMesh, shader)
 
             // 2. Recessed blackened-iron infernal clockwork gears inside ribcage & joints
@@ -397,6 +452,7 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     }
 
     override fun dispose() {
+        visibleMesh?.dispose()
         rockMeshFull.dispose()
         rockMeshFar.dispose()
         ledgeMesh.dispose()
