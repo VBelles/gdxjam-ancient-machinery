@@ -14,7 +14,7 @@ class AutoQuality {
     private var width = 0
     private var height = 0
     private var ceiling = GraphicsQuality.HIGH
-    private var elapsed = 0f
+    private var elapsed = 0.0
     private var frames = 0
 
     fun reset() {
@@ -33,16 +33,20 @@ class AutoQuality {
             restart()
             return current
         }
+        if (elapsed < 0f) {
+            elapsed = (elapsed + dt).coerceAtMost(0.0)
+            return current
+        }
         elapsed += dt
-        if (elapsed < 0f) return current
         frames++
         if (elapsed < 3f) return current
-        val fps = frames / elapsed
+        val frameTime = (elapsed / frames).toFloat()
+        val downshift = if (current == GraphicsQuality.MEDIUM) 30f else 43f
         val next = when {
             // Don't repeatedly retry an expensive tier at the same window size.
-            fps < 43f && current > GraphicsQuality.LOW ->
+            frameTime > 1f / downshift && current > GraphicsQuality.LOW ->
                 GraphicsQuality.entries[current.ordinal - 1].also { ceiling = it }
-            fps >= 57f && current < ceiling -> GraphicsQuality.entries[current.ordinal + 1]
+            frameTime <= 1f / 57f && current < ceiling -> GraphicsQuality.entries[current.ordinal + 1]
             else -> current
         }
         restart(if (current == next) 0f else 2f)
@@ -50,7 +54,7 @@ class AutoQuality {
     }
 
     private fun restart(warmup: Float = 2f) {
-        elapsed = -warmup
+        elapsed = -warmup.toDouble()
         frames = 0
     }
 }

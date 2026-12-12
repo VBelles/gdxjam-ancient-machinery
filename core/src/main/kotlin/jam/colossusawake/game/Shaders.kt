@@ -434,12 +434,16 @@ float cascadeLit(sampler2D tex, mat4 lpv, float texel, float texelW, float range
     if (edge <= 0.0 || proj.z > 0.999) { edge = 0.0; return 1.0; }
     float bias = texelW * (0.9 + 2.2 * (1.0 - ndl)) / range;
     float cur = proj.z - bias;
-    // 3x3 texel-centred taps weighted bilinearly: a 2x2 filtered PCF with smooth, step-free edges.
-    vec2 uv = proj.xy / texel - 0.5;
+    // Quadratic B-spline PCF around the closest texel centre. The weights and
+    // their slopes match across texel boundaries, with the same nine depth reads.
+    vec2 uv = proj.xy / texel;
     vec2 base = floor(uv);
     vec2 f = uv - base;
-    vec3 wx = vec3(1.0 - f.x, 1.0, f.x);
-    vec3 wy = vec3(1.0 - f.y, 1.0, f.y);
+    vec2 left = 0.5 * (1.0 - f) * (1.0 - f);
+    vec2 right = 0.5 * f * f;
+    vec2 mid = 1.0 - left - right;
+    vec3 wx = vec3(left.x, mid.x, right.x);
+    vec3 wy = vec3(left.y, mid.y, right.y);
     float lit = 0.0;
     for (int x = -1; x <= 1; x++) {
         for (int y = -1; y <= 1; y++) {
@@ -447,7 +451,7 @@ float cascadeLit(sampler2D tex, mat4 lpv, float texel, float texelW, float range
             lit += step(cur, d) * wx[x + 1] * wy[y + 1];
         }
     }
-    return lit / 4.0;
+    return lit;
 }
 
 float sampleShadowPCF(vec3 worldPos, vec3 normal) {

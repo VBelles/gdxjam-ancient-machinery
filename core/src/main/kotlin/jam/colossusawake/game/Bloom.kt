@@ -217,8 +217,36 @@ uniform sampler2D u_glow;
 uniform sampler2D u_rays;
 uniform float u_strength;
 out vec4 fragColor;
+const vec3 LUMA = vec3(0.299, 0.587, 0.114);
+
+// Sample both sides of each edge, including steps between GPU derivative quads.
+vec3 antialias(vec3 center) {
+    vec2 px = 1.0 / vec2(textureSize(u_scene, 0));
+    vec3 n = texture(u_scene, v_uv + vec2(0.0, px.y)).rgb;
+    vec3 s = texture(u_scene, v_uv - vec2(0.0, px.y)).rgb;
+    vec3 e = texture(u_scene, v_uv + vec2(px.x, 0.0)).rgb;
+    vec3 w = texture(u_scene, v_uv - vec2(px.x, 0.0)).rgb;
+    float c = dot(center, LUMA);
+    vec4 l = vec4(dot(n, LUMA), dot(s, LUMA), dot(e, LUMA), dot(w, LUMA));
+    float hi = max(c, max(max(l.x, l.y), max(l.z, l.w)));
+    float lo = min(c, min(min(l.x, l.y), min(l.z, l.w)));
+    float contrast = hi - lo;
+    if (contrast < max(0.035, hi * 0.085)) return center;
+
+    // Estimate the local slope and average along it. A small cross-edge blend
+    // also smooths single-pixel steps where the local slope is axis-aligned.
+    vec2 tangent = vec2(l.y - l.x, l.z - l.w);
+    vec2 offset = px * tangent * (1.25 / max(max(abs(tangent.x), abs(tangent.y)), 0.001));
+    vec3 along = (textureLod(u_scene, v_uv - offset, 0.0).rgb +
+                  textureLod(u_scene, v_uv + offset, 0.0).rgb) * 0.5;
+    vec3 average = (n + s + e + w) * 0.25;
+    float stepSize = abs(dot(average, LUMA) - c) / contrast;
+    float blend = smoothstep(0.05, 0.50, stepSize);
+    return mix(mix(center, along, 0.7 * blend), average, 0.35 * blend);
+}
+
 void main() {
-    vec3 s = texture(u_scene, v_uv).rgb;
+    vec3 s = antialias(texture(u_scene, v_uv).rgb);
     vec3 g = texture(u_glow, v_uv).rgb;
     vec3 r = texture(u_rays, v_uv).rgb;
     fragColor = vec4(s + (1.0 - s) * min(g * 2.8 * u_strength, vec3(0.85)) + r * vec3(1.0, 0.82, 0.55) * 0.5, 1.0);
