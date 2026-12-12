@@ -65,6 +65,7 @@ private fun restartOnFirstThreadIfNeeded(args: Array<String>): Boolean {
 /** GLFW's built-in mappings already present every known pad in the Xbox layout. */
 private fun glfwGamepad(): GamepadSource {
     val state = GLFWGamepadState.create()
+    var current = -1
     val buttons = intArrayOf(
         GLFW.GLFW_GAMEPAD_BUTTON_A, GLFW.GLFW_GAMEPAD_BUTTON_B, GLFW.GLFW_GAMEPAD_BUTTON_X, GLFW.GLFW_GAMEPAD_BUTTON_Y,
         GLFW.GLFW_GAMEPAD_BUTTON_LEFT_BUMPER, GLFW.GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER, GLFW.GLFW_GAMEPAD_BUTTON_BACK, GLFW.GLFW_GAMEPAD_BUTTON_START,
@@ -74,12 +75,19 @@ private fun glfwGamepad(): GamepadSource {
     return GamepadSource { raw ->
         for (jid in GLFW.GLFW_JOYSTICK_1..GLFW.GLFW_JOYSTICK_LAST) {
             if (!GLFW.glfwJoystickIsGamepad(jid) || !GLFW.glfwGetGamepadState(jid, state)) continue
+            if (current != jid) {
+                current = jid
+                val name = GLFW.glfwGetGamepadName(jid).orEmpty().lowercase()
+                Gamepad.playStation = "playstation" in name || "dualsense" in name || "dualshock" in name ||
+                    "ps4" in name || "ps5" in name
+            }
             for (i in 0 until 4) raw[i] = state.axes(i)
             raw[Gamepad.LT] = (state.axes(GLFW.GLFW_GAMEPAD_AXIS_LEFT_TRIGGER) + 1f) * 0.5f
             raw[Gamepad.RT] = (state.axes(GLFW.GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER) + 1f) * 0.5f
             for ((i, b) in buttons.withIndex()) raw[6 + i] = state.buttons(b).toFloat()
             return@GamepadSource true
         }
+        current = -1
         false
     }
 }

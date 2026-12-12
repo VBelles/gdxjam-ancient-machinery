@@ -44,8 +44,8 @@ class ColossusFight(
     fun debugHeal() {
         hearts = MAX_HEARTS
     }
-    var rally = 0
-        private set
+
+    private var rally = 0
     var hitStop = 0f
     var shake = 0f
     var flash = 0f
@@ -59,7 +59,6 @@ class ColossusFight(
             else -> 1f
         }
     val inputLocked: Boolean get() = phase == Phase.DEFEAT || phase == Phase.INTRO
-    val kneelFraction: Float get() = colossus.kneelTimeFraction
 
     private val chest = Vector3()
     private val playerCenter = Vector3()

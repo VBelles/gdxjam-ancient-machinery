@@ -1044,6 +1044,7 @@ class ColossusAwake(
             Audio.ambience = false
             Audio.update(rawDt, 0f, 0f, 0f)
         }
+        rogue.showCapeLife(if (stage == Stage.FIGHT) fight.hearts else 0, time)
         updateCamera(rawDt)
         if (shake > 0f && !frozen) {
             camera.position.add(
@@ -1635,9 +1636,6 @@ class ColossusAwake(
         )
     }
 
-    private var shownHearts = ColossusFight.MAX_HEARTS
-    private val heartLostT = FloatArray(ColossusFight.MAX_HEARTS)
-
     private fun renderHud() {
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glDepthMask(false)
@@ -1652,7 +1650,6 @@ class ColossusAwake(
         val playing = (stage == Stage.PUZZLES || fighting) && !menu.active
         if (playing) {
             drawBadges(w, h)
-            if (fighting) drawHearts(k, h)
             val tgt = controller.target
             if (fighting && tgt != null && !fight.inputLocked) {
                 tmpV.set(tgt.pos.x, tgt.pos.y + 1.6f + sin(time * 5f) * 0.06f, tgt.pos.z)
@@ -1663,7 +1660,6 @@ class ColossusAwake(
                     sh.triangle(tmpV.x - 13f * k, tmpV.y + 16f * k, tmpV.x + 13f * k, tmpV.y + 16f * k, tmpV.x, tmpV.y)
                 }
             }
-            if (fighting) { ui.shapes(); drawStatusBars(w, h) }
             touch?.draw(ui, promptInReach, realTime)
         }
         if (flash > 0.01f) {
@@ -1691,24 +1687,6 @@ class ColossusAwake(
         ui.diamond(w * 0.5f, ty - px * 0.66f + k, 4.5f * k, Ui.GOLD, 1f)
     }
 
-    private fun drawHearts(k: Float, h: Float) {
-        val hearts = fight.hearts
-        if (hearts < shownHearts) for (i in hearts until shownHearts) heartLostT[i] = HEART_BREAK
-        if (hearts > shownHearts) heartLostT.fill(0f)
-        shownHearts = hearts
-        val size = 52f * k
-        for (i in 0 until ColossusFight.MAX_HEARTS) {
-            heartLostT[i] = max(0f, heartLostT[i] - Gdx.graphics.deltaTime)
-            val x = 36f * k + i * 40f * k
-            val y = h - 36f * k
-            val beat = if (hearts == 1 && i == 0) 1f + 0.09f * max(0f, sin(time * 7f)) else 1f
-            ui.heart(x, y, size * beat, i < hearts)
-            val q = heartLostT[i] / HEART_BREAK
-            if (q > 0f) ui.heart(x, y + (1f - q) * 10f * k, size * (1f + 0.7f * (1f - q)), true, q, Color(0.85f, 1f, 1f, 1f))
-        }
-    }
-
-
     private fun drawControls(k: Float) {
         if (touch != null) return
         if (Gamepad.connected) return drawPadControls(k)
@@ -1732,7 +1710,7 @@ class ColossusAwake(
         x += ui.hintLabel("Sprint", x, mid, a) + gap
         if (hasSword) {
             val mh = ks * 1.3f
-            ui.mouseIcon(x, mid - mh * 0.5f, mh, a)
+            ui.keycap(x, mid - mh * 0.5f, mh * 0.68f, mh, "MOUSE", a)
             x += mh * 0.68f + 8f * k
             x += ui.hintLabel("Attack", x, mid, a) + gap
         }
@@ -1757,7 +1735,7 @@ class ColossusAwake(
         fun key(caps: String, label: String) {
             for (cap in caps.split(' ')) {
                 val w = ks * max(1f, cap.length * 0.62f)
-                ui.keycap(x, y0, w, ks, cap, a)
+                ui.keycap(x, y0, w, ks, cap, a, pad = true)
                 x += w + 4f * k
             }
             x += 4f * k
@@ -1798,7 +1776,8 @@ class ColossusAwake(
             val edge = Color(1f, 0.72f * pulse, 0.25f, 1f)
             ui.panel(bx - sz * 0.5f, by, sz, sz, 5f, Color(0.16f, 0.09f, 0.05f, 0.94f), edge, a)
             if (locked) { ui.shapes(); drawPadlock(bx, by + sz * 0.5f, sz, Color(1f, 0.72f * pulse, 0.25f, a)) }
-            else ui.text(ui.heading, if (Gamepad.connected) "Y" else "E", bx, by + sz * 0.5f, if (on) 22f else 16f, Color(1f, 0.93f, 0.78f, 1f), Align.center, a, shadow = false)
+            else ui.keycap(bx - sz * 0.5f, by + sz * 0.12f, sz, sz * 0.76f,
+                if (Gamepad.connected) "Y" else "E", a, pad = Gamepad.connected)
         }
     }
 
@@ -1834,21 +1813,6 @@ class ColossusAwake(
         when (stage) {
             Stage.PUZZLES -> puzzle.forEachPrompt(controller.body.pos) { pos, on, locked -> addBadge(pos, on, w, h, locked) }
             Stage.FIGHT -> fight.harpoonPrompt()?.let { addBadge(it, fight.canActivate, w, h) }
-            else -> Unit
-        }
-    }
-
-    private fun drawStatusBars(w: Float, h: Float) {
-        val barW = 300f
-        val x = (w - barW) * 0.5f
-        val y = h - 62f
-        when (fight.phase) {
-            ColossusFight.Phase.KNEEL -> {
-                shapes.color = Color(0.11f, 0.098f, 0.09f, 0.78f)
-                shapes.rect(x - 3f, y - 7f, barW + 6f, 14f)
-                shapes.color = Color(0.42f, 0.94f, 1f, 1f)
-                shapes.rect(x, y - 4f, barW * fight.kneelFraction, 8f)
-            }
             else -> Unit
         }
     }
@@ -1908,7 +1872,6 @@ class ColossusAwake(
         const val FIGHT_PITCH = -0.35f
         const val FIGHT_DIST = 12f
         const val ARENA_LIMIT = 150f
-        const val HEART_BREAK = 0.7f
         const val BASE_MIST = 5.5f
         const val FOOT_SPREAD = 30f
         const val FOOT_SINK = 3f

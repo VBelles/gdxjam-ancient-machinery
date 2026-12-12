@@ -106,6 +106,8 @@ class RogueCharacter : Disposable {
 
     // Simulations & VFX
     private val cape: CapeSimulation
+
+    fun showCapeLife(lives: Int, time: Float) = cape.showLife(lives, time)
     private val dragDust: SwordDragDust
     private val swordTrail: SwordTrailRibbon
     private val swordArc: SwordTrailRibbon
@@ -947,6 +949,40 @@ class RogueCharacter : Disposable {
         private val mesh: Mesh
         private val vertBuf: FloatArray
 
+        // Reuse the simulated triangles so the illuminated weave cannot float off the cloth.
+        private val lit = ShortArray((cols - 3) * 6 * ColossusFight.MAX_HEARTS)
+        private val cloth = ShortArray((cols - 1) * (rows - 1) * 6)
+        private val weave = track(Mesh(false, cols * rows, lit.size, VertexAttribute.Position(), VertexAttribute.Normal()))
+        private val thread = StandardMaterial(Colors.hexToLinear(0x71eeff), Colors.hexToLinear(0x20ddff),
+            roughness = 0.45f, doubleSided = true)
+        private val bands = StandardNode(weave, thread, castShadow = true, localBounds = null)
+        private var shown = -1
+
+        fun showLife(lives: Int, time: Float) {
+            if (lives > 0) thread.emissiveIntensity = if (lives == 1) {
+                0.8f + 2.4f * max(0f, sin(time * 7f))
+            } else 1.65f + 0.22f * sin(time * 3f)
+            if (lives == shown) return
+            shown = lives
+            bands.visible = lives > 0
+            var nc = 0
+            var nl = 0
+            for (i in triIndices.indices step 6) {
+                val row = triIndices[i] / cols
+                val col = triIndices[i] % cols
+                val band = (row - 2) / 3
+                val stripe = row >= 2 && (row - 2) % 3 == 0 && band < lives && col in 1 until cols - 2
+                for (j in i until i + 6) {
+                    if (stripe) lit[nl++] = triIndices[j].toShort() else cloth[nc++] = triIndices[j].toShort()
+                }
+            }
+            mesh.setIndices(cloth, 0, nc)
+            if (nl > 0) {
+                weave.setIndices(lit, 0, nl)
+                weave.setVertices(vertBuf)
+            }
+        }
+
         // A narrow binding extends both tails directly from their simulated bottom edge.
         private val hem = track(Mesh(false, cols * 2, (cols - 3) * 6, VertexAttribute.Position(), VertexAttribute.Normal()))
         private val hemData = FloatArray(cols * 2 * 6)
@@ -1023,19 +1059,8 @@ class RogueCharacter : Disposable {
                 }
             }
 
-            val numVerts = triIndices.size
-            vertBuf = FloatArray(numVerts * 6)
-            val idxArr = ShortArray(numVerts) { it.toShort() }
-            mesh = track(
-                Mesh(
-                    false,
-                    numVerts,
-                    numVerts,
-                    com.badlogic.gdx.graphics.VertexAttribute.Position(),
-                    com.badlogic.gdx.graphics.VertexAttribute.Normal(),
-                ),
-            )
-            mesh.setIndices(idxArr)
+            vertBuf = FloatArray(particles.size * 6)
+            mesh = track(Mesh(false, particles.size, triIndices.size, VertexAttribute.Position(), VertexAttribute.Normal()))
             val binding = ShortArray((cols - 3) * 6)
             var k = 0
             for (c in 0 until cols - 1) {
@@ -1046,6 +1071,8 @@ class RogueCharacter : Disposable {
             worldEffectsRoot.add(StandardNode(hem, hemMaterial, localBounds = null))
             updateMeshGeometry()
             worldEffectsRoot.add(StandardNode(mesh, cloakMat, castShadow = true, localBounds = null))
+            worldEffectsRoot.add(bands)
+            showLife(0, 0f)
         }
 
         private val rootInv = Matrix4()
@@ -1297,13 +1324,9 @@ class RogueCharacter : Disposable {
                 if (n.len2() > 1e-10f) n.nor() else n.set(0f, 0f, -1f)
             }
 
-            var out = 0
-            for (k in 0 until triIndices.size) {
-                val idx = triIndices[k]
-                val p = particles[idx].pos
-                val n = normals[idx]
-                vertBuf[out++] = p.x; vertBuf[out++] = p.y; vertBuf[out++] = p.z
-                vertBuf[out++] = n.x; vertBuf[out++] = n.y; vertBuf[out++] = n.z
+            for (j in particles.indices) {
+                particles[j].pos.toFloats(vertBuf, j * 6)
+                normals[j].toFloats(vertBuf, j * 6 + 3)
             }
             for (c in 0 until cols) {
                 val idx = (rows - 1) * cols + c
@@ -1316,6 +1339,7 @@ class RogueCharacter : Disposable {
                 tmpDiff.add(p).toFloats(hemData, start + 6)
                 n.toFloats(hemData, start + 9)
             }
+            if (bands.visible) weave.setVertices(vertBuf)
             hem.setVertices(hemData)
             mesh.setVertices(vertBuf)
         }

@@ -19,6 +19,7 @@ fun main() {
     }
     Gamepad.source = GamepadSource { raw ->
         if (!pollPad()) return@GamepadSource false
+        Gamepad.playStation = padValue(20) > 0f
         for (i in raw.indices) raw[i] = padValue(i)
         true
     }
@@ -309,7 +310,8 @@ private external fun prepareMobilePage(): Boolean
         for (var i = 0; i < pads.length; i++) {
             var p = pads[i];
             if (!p || !p.connected || p.mapping !== 'standard') continue;
-            var o = window.__amPad || (window.__amPad = new Float32Array(20));
+            var o = window.__amPad || (window.__amPad = new Float32Array(21));
+            o[20] = /054c|dualsense|dualshock|playstation|sony interactive/i.test(p.id) ? 1 : 0;
             var b = p.buttons, a = p.axes;
             function v(k) { return b[k] ? (b[k].value || (b[k].pressed ? 1 : 0)) : 0; }
             for (var k = 0; k < 4; k++) o[k] = a[k] || 0;

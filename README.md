@@ -60,3 +60,7 @@ Press **F2** to toggle the overlay in a running game. Alternatively, press **T**
 
 For a fullscreen comparison, keep the same camera and manual graphics preset.
 Wait a few seconds after resizing and capture the panel in each mode.
+
+## Control icons
+
+`assets/ui/prompts.png` contains selected keyboard, mouse, Xbox and PlayStation glyphs from [Input Prompts 1.5A](https://kenney.nl/assets/input-prompts) by Kenney (CC0), packed into a single texture. [Source mirror](https://github.com/Maaack/Kenney-Input-Prompts/tree/68c6f1b).

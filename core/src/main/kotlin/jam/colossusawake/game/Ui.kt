@@ -5,22 +5,21 @@ import com.badlogic.gdx.Input
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.OrthographicCamera
-import com.badlogic.gdx.graphics.Pixmap
 import com.badlogic.gdx.graphics.Texture
 import com.badlogic.gdx.graphics.g2d.BitmapFont
 import com.badlogic.gdx.graphics.g2d.GlyphLayout
 import com.badlogic.gdx.graphics.g2d.SpriteBatch
+import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer
 import com.badlogic.gdx.math.MathUtils
 import com.badlogic.gdx.utils.Align
 import com.badlogic.gdx.utils.Disposable
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
-/** 2D drawing for the HUD and menus: baked fonts, life crystals, keycaps and soft overlays. Switches between shapes and text lazily. */
+/** 2D drawing for the HUD and menus: baked fonts, control prompts and soft overlays. Switches between shapes and text lazily. */
 class Ui(private val shapes: ShapeRenderer, private val batch: SpriteBatch) : Disposable {
     class Font(val font: BitmapFont, val base: Float)
 
@@ -28,8 +27,12 @@ class Ui(private val shapes: ShapeRenderer, private val batch: SpriteBatch) : Di
     val heading = font("heading", 44f)
     val body = font("body", 30f)
 
-    private val heartFull = heartTexture(true)
-    private val heartEmpty = heartTexture(false)
+    private val promptSheet = Texture(Gdx.files.internal("ui/prompts.png"), true).apply {
+        setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear)
+    }
+    private val prompts = TextureRegion.split(promptSheet, 64, 64)
+    private val keys = listOf("W", "A", "S", "D", "SPACE", "SHIFT", "Q", "E", "P", "M", "MOUSE")
+    private val padKeys = listOf("LS", "RS", "A", "RT", "X", "LT", "RB", "Y", "START")
     private val layout = GlyphLayout()
     private val cam = OrthographicCamera()
     private val tmpColor = Color()
@@ -177,26 +180,20 @@ class Ui(private val shapes: ShapeRenderer, private val batch: SpriteBatch) : Di
         s.rect(x0, 0f, x1 - x0, h, cl, cr, cr, cl)
     }
 
-    fun heart(cx: Float, cy: Float, size: Float, full: Boolean, alpha: Float = 1f, tint: Color = Color.WHITE) {
+    fun keycap(x: Float, y: Float, kw: Float, kh: Float, key: String, alpha: Float, pad: Boolean = false) {
+        val row = if (!pad) 0 else if (Gamepad.playStation) 2 else 1
+        val index = (if (pad) padKeys else keys).indexOf(key)
+        if (index < 0) return
+        val icon = prompts[row][index]
+        val size = if (key == "SPACE" || key == "SHIFT") kh * 2.25f else kh * 1.29f
         val b = sprites()
-        b.setColor(tint.r, tint.g, tint.b, alpha)
-        b.draw(if (full) heartFull else heartEmpty, cx - size * 0.5f, cy - size * 0.5f, size, size)
-        b.setColor(1f, 1f, 1f, 1f)
-    }
-
-    /** A keycap with [key] on it followed by [label]; returns the total width. */
-    /** One keycap with its bottom-left corner at (x, y). */
-    fun keycap(x: Float, y: Float, kw: Float, kh: Float, key: String, alpha: Float) {
-        panel(x, y, kw, kh, 4f * k, KEY_FILL, KEY_EDGE, alpha)
-        text(body, key, x + kw * 0.5f, y + kh * 0.5f + 1f * k, kh * 0.6f, KEY_TEXT, Align.center, alpha, shadow = false)
-    }
-
-    /** A mouse with its left button lit, bottom-left corner at (x, y), [mh] tall. */
-    fun mouseIcon(x: Float, y: Float, mh: Float, alpha: Float) {
-        val mw = mh * 0.68f
-        panel(x, y, mw, mh, mw * 0.46f, KEY_FILL, KEY_EDGE, alpha)
-        roundRect(x + mw * 0.12f, y + mh * 0.56f, mw * 0.34f, mh * 0.34f, mw * 0.16f, GOLD, alpha * 0.9f)
-        rect(x + mw * 0.5f - 0.75f * k, y + mh * 0.52f, 1.5f * k, mh * 0.4f, KEY_EDGE, alpha)
+        val left = x + (kw - size) / 2f
+        val bottom = y + (kh - size) / 2f
+        b.setColor(0.1f, 0.06f, 0.04f, alpha)
+        b.draw(icon, left, bottom - k, size, size)
+        b.setColor(1f, 0.92f, 0.75f, alpha)
+        b.draw(icon, left, bottom, size, size)
+        b.setColor(Color.WHITE)
     }
 
     /** Small caption next to a control icon, vertically centred on [y]; returns its width. */
@@ -204,7 +201,7 @@ class Ui(private val shapes: ShapeRenderer, private val batch: SpriteBatch) : Di
 
     override fun dispose() {
         title.font.dispose(); heading.font.dispose(); body.font.dispose()
-        heartFull.dispose(); heartEmpty.dispose()
+        promptSheet.dispose()
     }
 
     companion object {
@@ -213,44 +210,7 @@ class Ui(private val shapes: ShapeRenderer, private val batch: SpriteBatch) : Di
         val DIM = Color(0.78f, 0.72f, 0.64f, 1f)
         val INK = Color(0.06f, 0.04f, 0.03f, 1f)
         val BLOOD = Color(0.55f, 0.04f, 0.03f, 1f)
-        private val KEY_FILL = Color(0.10f, 0.08f, 0.06f, 0.88f)
-        private val KEY_EDGE = Color(0.95f, 0.82f, 0.6f, 0.55f)
-        private val KEY_TEXT = Color(1f, 0.93f, 0.8f, 1f)
         private val HINT_TEXT = Color(1f, 0.96f, 0.9f, 0.9f)
-
-        /** Life crystal like the altar's: a faceted cyan shard with a soft glow, or an empty stone socket. 4x supersampled. */
-        private fun heartTexture(full: Boolean): Texture {
-            val n = 64
-            val pm = Pixmap(n, n, Pixmap.Format.RGBA8888)
-            pm.blending = Pixmap.Blending.None
-            fun shard(x: Float, y: Float) = abs(x) / 0.46f + abs(y) / 1.0f
-            for (py in 0 until n) for (px in 0 until n) {
-                var r = 0f; var g = 0f; var b = 0f; var a = 0f
-                for (sy in 0 until 4) for (sx in 0 until 4) {
-                    val x = ((px + (sx + 0.5f) / 4f) / n - 0.5f) * 2.4f
-                    val y = (0.5f - (py + (sy + 0.5f) / 4f) / n) * 2.4f
-                    fun add(cr: Float, cg: Float, cb: Float, ca: Float) { r += cr * ca; g += cg * ca; b += cb * ca; a += ca }
-                    val d = shard(x, y)
-                    when {
-                        d <= 0.86f -> if (full) {
-                            val facet = if (x < 0f) 1f else 0.62f
-                            val lift = if (y > 0f) 1f else 0.78f
-                            val ridge = (1f - abs(x) / 0.05f).coerceIn(0f, 1f) * 0.35f
-                            val l = facet * lift
-                            add(0.22f * l + ridge, 0.80f * l + ridge, 0.92f * l + ridge * 0.8f, 1f)
-                        } else add(0.09f, 0.07f, 0.06f, 0.7f)
-                        d <= 1f -> if (full) add(0.04f, 0.16f, 0.20f, 1f) else add(0.85f, 0.75f, 0.6f, 0.75f)
-                        full -> add(0.35f, 0.9f, 1f, 0.32f * (1f - (d - 1f) / 0.55f).coerceIn(0f, 1f).let { it * it })
-                    }
-                }
-                if (a > 0f) pm.drawPixel(px, py, Color.rgba8888((r / a).coerceAtMost(1f), (g / a).coerceAtMost(1f), (b / a).coerceAtMost(1f), a / 16f))
-                else pm.drawPixel(px, py, 0)
-            }
-            return Texture(pm).also {
-                it.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
-                pm.dispose()
-            }
-        }
     }
 }
 
@@ -592,6 +552,7 @@ class Menu(private val ui: Ui, private val host: Host, private val touch: Boolea
             "# COLOSSUS AWAKE", "", "Made for libGDX Jam #39, December 2026", "Theme: Colossus Awake", "", "",
             "## DESIGN, CODE AND ART", "Vicent Bellés", "", "",
             "## BUILT WITH", "libGDX  ·  LWJGL 3  ·  gdx-teavm  ·  Kotlin", "", "",
+            "## CONTROL ICONS", "Input Prompts  by  Kenney  (CC0)", "", "",
             "## MUSIC  (CC0, OpenGameArt)", "Desert Theme  by  yd", "Dungeon Ambience  by  yd", "Epic Boss Battle  by  Juhani Junkala (SubspaceAudio)", "Evil Temple Ambiance Loop  by  HaelDB", "", "",
             "## SOUND EFFECTS  (CC0, OpenGameArt)",
             "100 CC0 SFX, 100 CC0 SFX #2, 80 CC0 RPG SFX,", "50 CC0 Sci-Fi SFX, 25 CC0 Bang SFX  by  rubberduck",

@@ -35,6 +35,7 @@ object Gamepad {
 
     var source: GamepadSource? = null
     val raw = FloatArray(SIZE)
+    var playStation = false
     var connected = false
         private set
     private val down = BooleanArray(BUTTONS)

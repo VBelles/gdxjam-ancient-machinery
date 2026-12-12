@@ -52,9 +52,7 @@ class Colossus(seed: Long) {
         private set
     var kneelAmount = 0f
         private set
-    var kneelTimeLeft = 0f
-        private set
-    val kneelTimeFraction: Float get() = (kneelTimeLeft / KNEEL_DURATION).coerceIn(0f, 1f)
+    private var kneelTimeLeft = 0f
     var tetherBastionIndex = -1
         private set
     val tetherOrigin = Vector3()
