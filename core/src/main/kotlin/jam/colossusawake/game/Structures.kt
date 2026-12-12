@@ -1164,69 +1164,90 @@ class Structures : Disposable {
         return group
     }
 
-    /** Hovering stone training sentinel used to test attacks, lock-on and dodges. */
+    // Share the same few meshes across the whole swarm for instanced stone draws.
+    private val basalt by lazy { makeBoulder(0.48f, 0.62f, 0.48f, 3.7f) }
+    private val fang by lazy {
+        track(PolyhedronBuilder.createCarvedBlockGeo(taperX = -0.75f, taperZ = -0.6f, bevelV = 0.08f))
+    }
+    private val ember by lazy { track(PolyhedronBuilder.createOctahedronMesh(1f)) }
+    private val ward by lazy { track(PolyhedronBuilder.createIcosahedronMesh(1f, 0)) }
+
+    /** A fractured basalt mask suspended around a furnace, with a rotating seal behind it. */
     fun buildSentinelRig(): SentinelRig {
         val root = SceneNode()
-
-        val baseGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.62f, h = 0.16f, taper = -0.1f, bevelTop = 0.03f, bevelBot = 0.02f))
-        addStonePiece(root, baseGeo, pos = Vector3(0f, 0.08f, 0f), tintHex = Colors.DARK_STONE_HEX)
-        val rimGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.5f, h = 0.06f, bevelTop = 0.02f, bevelBot = 0.015f))
-        addStonePiece(root, rimGeo, pos = Vector3(0f, 0.19f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f)
-
-        val bodyGrp = SceneNode().apply { position.set(0f, 0.15f, 0f) }
+        val bodyGrp = SceneNode().apply { position.y = 0.15f }
         root.add(bodyGrp)
+        val glowMat = createGlowMat(0xff4816, 2f)
+        val obsidian = 0x332732
+        val ash = 0x594343
+        val bronze = 0xad713a
 
-        val glowMat = createGlowMat(0xff5a22, 2.0f)
+        fun stone(x: Float, y: Float, z: Float, w: Float, h: Float, d: Float, roll: Float,
+                  color: Int = obsidian, geo: CarvedGeometry = basalt, parent: SceneNode = bodyGrp) =
+            addStonePiece(parent, geo, Vector3(x, y, z), rotZ = roll, tintHex = color).apply {
+                scale.set(w, h, d)
+            }
 
-        val coreGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.62f, d = 0.46f, h = 0.5f, taperX = -0.1f, bevelV = 0.05f, bevelTop = 0.03f, bevelBot = 0.03f))
-        addStonePiece(bodyGrp, coreGeo, pos = Vector3(0f, 0.55f, 0f), tintHex = Colors.DARK_STONE_HEX)
-        val torsoGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.95f, d = 0.6f, h = 0.85f, taperX = -0.12f, bevelV = 0.06f, bevelTop = 0.04f, bevelBot = 0.03f))
-        addStonePiece(bodyGrp, torsoGeo, pos = Vector3(0f, 1.25f, 0f), toneShift = -0.01f)
-        val beltGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 1.0f, d = 0.64f, h = 0.1f, bevelV = 0.02f, bevelTop = 0.015f, bevelBot = 0.015f))
-        addStonePiece(bodyGrp, beltGeo, pos = Vector3(0f, 0.86f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f)
+        fun fire(x: Float, y: Float, z: Float, w: Float, h: Float, d: Float, roll: Float = 0f) =
+            StandardNode(ember, glowMat).apply {
+                position.set(x, y, z)
+                scale.set(w, h, d)
+                rotZ = roll
+                bodyGrp.add(this)
+            }
 
-        val runeMesh = track(PolyhedronBuilder.createBoxMesh(0.28f, 0.28f, 0.04f))
-        bodyGrp.add(StandardNode(runeMesh, glowMat).apply { position.set(0f, 1.3f, 0.31f); rotZ = (PI * 0.25).toFloat() })
+        // Recessed eye, pointed chin and a second, exposed core between the ribs.
+        stone(0f, 1.49f, 0f, 0.83f, 0.79f, 0.70f, 0f)
+        stone(0f, 1.29f, 0.32f, 0.19f, 0.38f, 0.16f, MathUtils.PI, ash, fang)
+        stone(0f, 1.91f, 0.24f, 0.15f, 0.39f, 0.21f, 0f, bronze, fang)
+        fire(0f, 1.66f, 0.39f, 0.075f, 0.19f, 0.07f)
+        val crystal = fire(0f, 1.02f, 0.06f, 0.22f, 0.34f, 0.22f)
+        stone(0f, 0.64f, -0.03f, 0.29f, 0.51f, 0.29f, MathUtils.PI, ash, fang)
+        fire(0f, 0.39f, -0.03f, 0.045f, 0.12f, 0.045f)
 
-        val shoulderGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.38f, d = 0.44f, h = 0.3f, bevelV = 0.04f, bevelTop = 0.03f, bevelBot = 0.02f))
-        val armGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.26f, d = 0.26f, h = 0.9f, taperX = -0.1f, bevelV = 0.03f, bevelTop = 0.03f, bevelBot = 0.02f))
-        val fistGeo = track(PolyhedronBuilder.createCarvedBlockGeo(w = 0.34f, d = 0.34f, h = 0.34f, bevelV = 0.04f, bevelTop = 0.04f, bevelBot = 0.04f))
-        for (sx in floatArrayOf(-1f, 1f)) {
-            addStonePiece(bodyGrp, shoulderGeo, pos = Vector3(sx * 0.68f, 1.6f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f)
-            addStonePiece(bodyGrp, armGeo, pos = Vector3(sx * 0.74f, 0.98f, 0f), tintHex = Colors.DARK_STONE_HEX)
-            addStonePiece(bodyGrp, fistGeo, pos = Vector3(sx * 0.74f, 0.32f, 0.04f), tintHex = Colors.GOLD_HEX, roughness = 0.55f)
+        for (s in floatArrayOf(-1f, 1f)) {
+            // Swept brow and broken horns, with seams of molten rock.
+            stone(s * 0.24f, 1.78f, 0.29f, 0.46f, 0.22f, 0.32f, s * 0.43f, ash)
+            fire(s * 0.19f, 1.63f, 0.36f, 0.16f, 0.032f, 0.045f, s * 0.38f)
+            stone(s * 0.28f, 1.38f, 0.26f, 0.15f, 0.55f, 0.21f, MathUtils.PI - s * 0.32f, obsidian, fang)
+            stone(s * 0.49f, 1.93f, 0f, 0.27f, 0.44f, 0.28f, -s * 0.79f, ash)
+            fire(s * 0.63f, 2.08f, 0f, 0.12f, 0.06f, 0.12f, s * 0.44f)
+            stone(s * 0.69f, 2.28f, 0f, 0.135f, 0.40f, 0.16f, -s * 0.22f, obsidian, fang)
+
+            for (i in 0..2) {
+                stone(s * (0.32f - i * 0.052f), 1.17f - i * 0.21f, 0.09f,
+                    0.46f - i * 0.07f, 0.15f, 0.46f - i * 0.07f, s * 0.52f, if (i == 1) bronze else ash)
+            }
+            // Detached pauldrons trail down into inward-facing talons.
+            stone(s * 0.67f, 1.42f, -0.02f, 0.51f, 0.55f, 0.58f, -s * 0.36f, ash)
+            stone(s * 0.90f, 1.62f, -0.06f, 0.16f, 0.55f, 0.20f, -s * 0.72f, obsidian, fang)
+            fire(s * 0.76f, 1.19f, 0.02f, 0.15f, 0.16f, 0.14f)
+            stone(s * 0.81f, 0.98f, 0.07f, 0.33f, 0.44f, 0.40f, s * 0.21f)
+            stone(s * 0.69f, 0.63f, 0.17f, 0.15f, 0.55f, 0.22f, MathUtils.PI - s * 0.42f, ash, fang)
         }
 
-        val collarGeo = track(PolyhedronBuilder.createOctagonBlockGeo(radius = 0.3f, h = 0.1f, bevelTop = 0.02f, bevelBot = 0.02f))
-        addStonePiece(bodyGrp, collarGeo, pos = Vector3(0f, 1.72f, 0f), tintHex = Colors.GOLD_HEX, roughness = 0.55f)
-
-        val crystalMesh = track(PolyhedronBuilder.createOctahedronMesh(0.28f))
-        val crystal = StandardNode(crystalMesh, glowMat).apply {
-            position.set(0f, 2.08f, 0f)
-            scale.set(0.9f, 1.35f, 0.9f)
+        val fragments = Array(9) { i ->
+            stone(0f, 0f, 0f, 0.06f, 0.06f, 0.06f, i * 2.4f, if (i % 3 == 0) ash else obsidian)
         }
-        bodyGrp.add(crystal)
-
-        val ringMesh = track(PolyhedronBuilder.createTorusMesh(0.98f, 0.05f, 6, 16))
-        val ringMat = StandardMaterial(Colors.hexToLinear(Colors.GOLD_HEX), roughness = 0.45f, metalness = 0.4f)
-        val ring = StandardNode(ringMesh, ringMat).apply {
-            position.set(0f, 1.2f, 0f)
-            rotX = (PI * 0.5).toFloat()
-        }
+        val ring = SceneNode().apply { position.set(0f, 1.36f, -0.32f) }
         bodyGrp.add(ring)
+        for (i in 0 until 8) {
+            val a = i * MathUtils.PI2 / 8f
+            stone(-sin(a) * 0.84f, cos(a) * 0.84f, 0f, 0.105f, 0.23f, 0.11f, a, bronze, fang, ring)
+        }
 
-        val light = LightNode(Colors.hexToLinear(0xff5a22), 1.6f, 5.0f).apply { position.set(0f, 1.9f, 0.5f) }
+        val light = LightNode(Colors.hexToLinear(0xff4816), 1.6f, 5f).apply { position.set(0f, 1.46f, 0.55f) }
         bodyGrp.add(light)
 
         val shellMat = StandardMaterial(Colors.hexToLinear(0xa8e6ff), Colors.hexToLinear(0x6fd6ff), 1.2f, 0.2f, 0.1f, opacity = 0.2f)
-        val shell = StandardNode(track(PolyhedronBuilder.createIcosahedronMesh(1f, 0)), shellMat).apply {
+        val shell = StandardNode(ward, shellMat).apply {
             position.set(0f, 1.15f, 0f)
             visible = false
         }
         bodyGrp.add(shell)
 
         root.setCollidableSubtree(false)
-        return SentinelRig(root, bodyGrp, crystal, ring, glowMat, light, shell, shellMat)
+        return SentinelRig(root, bodyGrp, crystal, ring, fragments, glowMat, light, shell, shellMat)
     }
 
     private fun buildSmallPillar(): SceneNode {

@@ -15,6 +15,8 @@ class InfiniteGround : Disposable {
     private val program = shader(VERTEX, FRAGMENT)
 
     /** Shockwave ripples: (x, z, radius, amplitude) for up to [FightFx.MAX_WAVES] waves. */
+    val stomp = FloatArray(4)
+    val wake = FloatArray(4)
     val ripples = FloatArray(FightFx.MAX_WAVES * 4)
 
     /** Stretch the outer grid towards the horizon, keeping the valley walls finely sampled. */
@@ -39,6 +41,8 @@ class InfiniteGround : Disposable {
         program.setUniformf("u_court", PuzzleWorld.HUB_X, PuzzleWorld.SANCT_Z, PuzzleWorld.CELL, paving)
         program.setUniformf("u_hazeEnd", 210f * (1f + stretch))
         program.setUniform4fv("u_waves", ripples, 0, ripples.size)
+        program.setUniform4fv("u_stomp", stomp, 0, 4)
+        program.setUniform4fv("u_wake", wake, 0, 4)
         mesh.render(program, GL20.GL_TRIANGLES)
     }
 
@@ -82,6 +86,7 @@ in vec3 a_position;
 uniform mat4 u_projView;
 uniform vec2 u_origin;
 uniform vec4 u_waves[4];
+uniform vec4 u_wake;
 uniform float u_stretch;
 out vec3 v_worldPos;
 out vec3 v_worldNormal;
@@ -101,7 +106,14 @@ float ripple(vec2 xz) {
     return r;
 }
 
-float groundHeight(vec2 xz) { return terrainHeight(xz) + ripple(xz); }
+float wakeHeight(vec2 xz) {
+    if (u_wake.w <= 0.0) return 0.0;
+    vec2 p = xz - u_wake.xy;
+    float d = dot(p,p) / (u_wake.z * u_wake.z);
+    return -u_wake.w * (1.0 - smoothstep(0.0, 1.0, d));
+}
+
+float groundHeight(vec2 xz) { return terrainHeight(xz) + ripple(xz) + wakeHeight(xz); }
 
 void main() {
     float r = length(a_position.xz) / ${CELLS * STEP * 0.5f};
@@ -117,7 +129,7 @@ void main() {
     float hu = groundHeight(xz + vec2(0.0, e));
     v_worldNormal = normalize(vec3(hl - hr, 2.0 * e, hd - hu));
     v_ripple = ripple(xz);
-    v_worldPos = vec3(xz.x, terrainHeight(xz) + v_ripple, xz.y);
+    v_worldPos = vec3(xz.x, terrainHeight(xz) + v_ripple + wakeHeight(xz), xz.y);
     gl_Position = u_projView * vec4(v_worldPos, 1.0);
 }
 """
@@ -130,6 +142,8 @@ out vec4 fragColor;
 
 uniform sampler2D u_sandTex;
 uniform vec4 u_court;
+uniform vec4 u_stomp;
+uniform vec4 u_waves[4];
 uniform float u_hazeEnd;
 #define DESERT_GROUND
 ${Shaders.LANDSCAPE}
@@ -169,6 +183,47 @@ void main() {
         albedo = mix(albedo, tile, coverage);
     }
     vec3 lit = evalThreeStandardLighting(v_worldPos, N, albedo, 0.94, 0.0, vec3(0.0), 1.0);
+    // Anchor the fissures in world space. Only the leading crest of a damaging
+    // wave heats up, never the trailing ripples or a sentinel's shallow wake.
+    float heat = 0.0;
+    float rim = 0.0;
+    if (u_stomp.w > 0.0) {
+        float d = length(v_worldPos.xz - u_stomp.xy) / u_stomp.z;
+        heat = (1.0 - smoothstep(0.94, 1.0, d)) * u_stomp.w;
+        rim = smoothstep(0.78, 0.97, d) * heat;
+    }
+    if (v_ripple > 0.001) {
+        for (int i = 0; i < 4; i++) {
+            vec4 w = u_waves[i];
+            if (w.w <= 0.0) continue;
+            float d = abs(length(v_worldPos.xz - w.xy) - w.z);
+            float front = 1.0 - smoothstep(0.4, ${ColossusFight.WAVE_HIT_HALF}, d);
+            heat = max(heat, front);
+            rim = max(rim, front * front);
+        }
+    }
+    if (heat > 0.0) {
+        vec2 p = v_worldPos.xz;
+        // Distance to the two closest rock centres gives irregular, connected cracks.
+        vec2 q = p * 0.62 + 0.045 * sin(p.yx * 5.3) + 0.025 * sin(p * 8.3 + p.yx);
+        vec2 cellId = floor(q);
+        vec2 nearest = vec2(8.0);
+        for (int j = -1; j <= 1; j++) {
+            for (int i = -1; i <= 1; i++) {
+                vec2 offset = vec2(float(i), float(j));
+                vec2 id = cellId + offset;
+                vec2 h = fract(id * vec2(0.1031, 0.1137));
+                h += dot(h, h.yx + 19.19);
+                vec2 delta = offset + 0.15 + 0.7 * fract(h * (h + h.yx)) - fract(q);
+                float dist2 = dot(delta, delta);
+                nearest = vec2(min(nearest.x, dist2), min(nearest.y, max(nearest.x, dist2)));
+            }
+        }
+        float fissure = sqrt(nearest.y) - sqrt(nearest.x);
+        float glow = 1.0 - smoothstep(0.01, 0.085 + min(aa, 0.08), fissure);
+        lit = mix(lit, vec3(0.085, 0.012, 0.006), min(1.0, heat * 1.65));
+        lit += heat * vec3(2.9, 0.17, 0.003) * glow * glow + rim * vec3(0.85, 0.048, 0.002);
+    }
     vec3 toP = v_worldPos - u_camPos;
     float edge = smoothstep(0.55 * u_hazeEnd, u_hazeEnd, length(toP.xz));
     fragColor = vec4(landscapeColor(lit, toP, edge), 1.0);

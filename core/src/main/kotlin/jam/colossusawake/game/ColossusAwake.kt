@@ -160,7 +160,7 @@ class ColossusAwake(
         mountains = DistantMountains()
         particles = AtmosphereParticlesRenderer().also { it.mistAlpha = 0.4f }
 
-        puzzle = PuzzleWorld(structures)
+        puzzle = PuzzleWorld(structures, fx)
         puzzle.onLayoutChanged = { farShadowDirty = true }
         puzzle.onEvent = { puzzleBanner = it; puzzleBannerTime = 3.2f }
         puzzle.onShatter = { p ->
@@ -1182,7 +1182,7 @@ class ColossusAwake(
         val bg = renderCtx.clearColorSRGB()
         ScreenUtils.clear(bg.r, bg.g, bg.b, 1f, true)
 
-        fx.waveRipples(ground.ripples)
+        fx.updateGround(ground)
         val hb = horizonBlend()
         ground.stretch = HORIZON_STRETCH
         ground.fogScale = MathUtils.lerp(PLAY_GROUND_FOG, HORIZON_GROUND_FOG, hb)

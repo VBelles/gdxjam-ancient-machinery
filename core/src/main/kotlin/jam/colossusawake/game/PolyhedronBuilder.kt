@@ -624,6 +624,48 @@ object PolyhedronBuilder {
     }
 
     /** Double-sided flat ring in the XY plane. */
+    /** Unit ground decal running along +Z. Both rails and all arrowheads share one draw. */
+    fun createChargeLaneMesh(outline: Boolean): Mesh {
+        val verts = ArrayList<Float>()
+        fun strip(x0: Float, z0: Float, x1: Float, z1: Float, dx: Float, dz: Float) {
+            val a = Vector3(x0, 0f, z0)
+            val b = Vector3(x1, 0f, z1)
+            val c = Vector3(b).add(dx, 0f, dz)
+            val d = Vector3(a).add(dx, 0f, dz)
+            for (v in arrayOf(a, b, c, a, c, d)) appendVertex(verts, v, Vector3.Y)
+        }
+        // A single semicircle closes each layer exactly at the end of the straight run.
+        fun arc(i: Int, r: Float): Vector3 {
+            val a = MathUtils.PI * i / 24f
+            return Vector3(cos(a) * r, 0f, 0.5f + sin(a) * r * 0.17f)
+        }
+        val center = Vector3(0f, 0f, 0.5f)
+        for (i in 0 until 24) {
+            val a = arc(i, 0.5f)
+            val b = arc(i + 1, 0.5f)
+            if (outline) {
+                val c = arc(i + 1, 0.46f)
+                val d = arc(i, 0.46f)
+                for (v in arrayOf(a, b, c, a, c, d)) appendVertex(verts, v, Vector3.Y)
+            } else {
+                for (v in arrayOf(center, a, b)) appendVertex(verts, v, Vector3.Y)
+            }
+        }
+        if (!outline) {
+            strip(-0.5f, -0.5f, -0.5f, 0.5f, 1f, 0f)
+            return buildNonIndexedMesh(verts)
+        }
+        for (side in floatArrayOf(-1f, 1f)) {
+            strip(side * 0.46f, -0.5f, side * 0.46f, 0.5f, side * 0.04f, 0f)
+            for (i in 0 until 6) {
+                val z = -0.44f + i * 0.16f
+                strip(side * 0.28f, z, 0f, z + 0.047f, 0f, 0.019f)
+                strip(side * 0.36f, z, side * 0.46f, z + 0.012f, 0f, 0.016f)
+            }
+        }
+        return buildNonIndexedMesh(verts)
+    }
+
     fun createRingMesh(innerRadius: Float, outerRadius: Float, segments: Int = 8): Mesh {
         val verts = ArrayList<Float>(segments * 12 * 6)
         val nFront = Vector3(0f, 0f, 1f)

@@ -85,10 +85,8 @@ class FightFx : Disposable {
     private val runeHaloMats = Array(2) { glow(0xffd24a, 1.6f, 0.0f) }
     private val runeHalos = Array(2) { StandardNode(sphereFine, runeHaloMats[it]) }
 
-    private val telegraphMats = Array(2) { flat(0xff3a14, 0f) }
-    private val telegraphs = Array(2) {
-        BasicNode(ringMesh, telegraphMats[it]).apply { rotX = -(PI * 0.5).toFloat() }
-    }
+    private val stomp = FloatArray(4)
+    private val wake = FloatArray(4)
 
     private val chainMat = glow(0xffb830, 2.6f)
     private val chainBeads = Array(CHAIN_BEADS) { StandardNode(sphere, chainMat) }
@@ -100,19 +98,19 @@ class FightFx : Disposable {
 
     val waves = Array(MAX_WAVES) { Wave() }
 
-    private class Lane(val frame: BasicNode, val fill: BasicNode, val tip: BasicNode, val frameMat: BasicMaterial, val fillMat: BasicMaterial, val tipMat: BasicMaterial)
+    private val laneMesh = own(PolyhedronBuilder.createChargeLaneMesh(outline = true))
+    private val laneFill = own(PolyhedronBuilder.createChargeLaneMesh(outline = false))
 
-    private val lanes = Array(MAX_LANES) {
-        val frameMat = flat(0xff4a1a, 0f)
-        val fillMat = flat(0xffc070, 0f)
-        val tipMat = flat(0xff6a2a, 0f)
-        Lane(
-            BasicNode(shardMesh, frameMat),
-            BasicNode(shardMesh, fillMat),
-            BasicNode(ringMesh, tipMat).apply { rotX = -(PI * 0.5).toFloat() },
-            frameMat, fillMat, tipMat,
-        )
+    private inner class Lane {
+        val origin = Vector3()
+        val previous = Vector3()
+        var reach = 0f
+        var distanceLeft = 0f
+        val frame = BasicNode(laneMesh, flat(0xffcd83, 0f))
+        val fill = BasicNode(laneFill, flat(0xee9744, 0f))
     }
+
+    private val lanes = Array(MAX_LANES) { Lane() }
 
     private val shardMats = arrayOf(
         StandardMaterial(Colors.hexToLinear(0x8a7964), roughness = 0.85f, metalness = 0.05f),
@@ -128,10 +126,9 @@ class FightFx : Disposable {
         all.add(orbLight)
         all.add(orbCore)
         all.addAll(orbRings)
-        for (l in lanes) { all.add(l.frame); all.add(l.fill); all.add(l.tip) }
+        for (l in lanes) { all.add(l.frame); all.add(l.fill) }
         all.add(shield)
         all.addAll(runeNodes); all.addAll(runeHalos)
-        all.addAll(telegraphs)
         all.addAll(chainBeads); all.add(chainTip)
         all.add(beam)
         for (n in all) {
@@ -146,7 +143,6 @@ class FightFx : Disposable {
         for (i in 0..1) {
             runeNodes[i].visible = false
             runeHalos[i].visible = false
-            telegraphs[i].visible = false
         }
         setChain(null, null, 0f, 0f)
         setBeam(null, 0f, 0f)
@@ -157,7 +153,9 @@ class FightFx : Disposable {
             sh.alive = false
             sh.node.visible = false
         }
-        for (i in lanes.indices) setLane(i, null, 0f, 0f, 0f, 0f, 0f)
+        for (i in lanes.indices) hideLane(i)
+        stomp[3] = 0f
+        wake[3] = 0f
         particles.reset()
     }
 
@@ -335,48 +333,90 @@ class FightFx : Disposable {
         shieldMat.emissiveIntensity = 1.1f + shieldFlash * 2.5f
     }
 
-    fun setTelegraph(index: Int, center: Vector3?, radius: Float, alpha: Float) {
-        val n = telegraphs[index]
-        if (center == null || alpha <= 0.01f) {
-            n.visible = false
-            return
+    fun warnStomp(center: Vector3, radius: Float, progress: Float, dt: Float) {
+        stomp[0] = center.x
+        stomp[1] = center.z
+        stomp[2] = radius
+        stomp[3] = 0.3f + 0.7f * progress
+        if (MathUtils.randomBoolean(dt * (10f + 30f * progress))) {
+            val a = MathUtils.random(MathUtils.PI2)
+            val r = radius * MathUtils.random(0.55f, 1f)
+            tmp.set(center.x + r * MathUtils.cos(a), 0.12f, center.z + r * MathUtils.sin(a))
+            emit(SoftParticles.SPARK, tmp, 0f, 2f + 3f * progress, 0f, 0.55f, 0.32f, 0.06f, 0xff5810, 1f, 6f, intensity = 2f)
         }
-        n.visible = true
-        n.position.set(center.x, 0.07f, center.z)
-        n.scale.set(radius, radius, 1f)
-        telegraphMats[index].opacity = alpha
     }
 
-    /**
-     * Ground projection of a sentinel's lunge: a dim frame along the whole path that fills up from the
-     * sentinel as the charge builds ([fill] 0..1), and an impact ring where it will end.
-     */
-    fun setLane(index: Int, origin: Vector3?, dirX: Float, dirZ: Float, length: Float, fill: Float, alpha: Float) {
-        val l = lanes[index]
-        if (origin == null || alpha <= 0.01f) {
-            l.frame.visible = false
-            l.fill.visible = false
-            l.tip.visible = false
-            return
+    fun clearStomp() { stomp[3] = 0f }
+
+    fun hideLane(index: Int) {
+        val lane = lanes[index]
+        lane.frame.visible = false
+        lane.fill.visible = false
+        lane.reach = 0f
+    }
+
+    /** Lock the projection at launch. Only the actual path sheds embers, even against a wall. */
+    fun updateLane(index: Int, enemy: PracticeEnemy, reach: Float = enemy.lungeReach) {
+        val lane = lanes[index]
+        val dir = enemy.lungeDir
+        val charging = enemy.state == PracticeEnemy.State.TELEGRAPH
+        if (charging) {
+            lane.origin.set(enemy.pos)
+            lane.previous.set(enemy.pos)
+            lane.distanceLeft = 0f
+            lane.reach = reach
+        } else {
+            if (lane.reach > 0f) trail(lane, enemy.pos)
+            if (enemy.state != PracticeEnemy.State.LUNGE) {
+                hideLane(index)
+                return
+            }
         }
-        val yaw = kotlin.math.atan2(dirX, dirZ)
+        if (lane.reach < 0.1f) { hideLane(index); return }
+        // Only one sentinel can lunge at a time. Let the depression settle after it passes.
+        if (!charging) {
+            wake[0] = enemy.pos.x
+            wake[1] = enemy.pos.z
+            wake[2] = 2.4f
+            wake[3] = 0.16f
+        }
+        val alpha = if (charging) 1f else 1f - enemy.lungeU
+        val charge = enemy.charge
+        val length = lane.reach
+        val origin = lane.origin
+        val yaw = kotlin.math.atan2(dir.x, dir.z)
         val y = origin.y + 0.08f
-        l.frame.visible = true
-        l.frame.rotY = yaw
-        l.frame.position.set(origin.x + dirX * length * 0.5f, y, origin.z + dirZ * length * 0.5f)
-        l.frame.scale.set(LANE_W, 0.02f, length)
-        l.frameMat.opacity = alpha * 0.32f
-        val fl = (length * fill).coerceAtLeast(0.05f)
-        l.fill.visible = fill > 0.01f
-        l.fill.rotY = yaw
-        l.fill.position.set(origin.x + dirX * fl * 0.5f, y + 0.01f, origin.z + dirZ * fl * 0.5f)
-        l.fill.scale.set(LANE_W * (0.55f + 0.45f * fill), 0.02f, fl)
-        l.fillMat.opacity = alpha * (0.35f + 0.4f * fill)
-        l.tip.visible = true
-        l.tip.position.set(origin.x + dirX * length, y + 0.02f, origin.z + dirZ * length)
-        val tr = 0.9f + 0.4f * fill
-        l.tip.scale.set(tr, tr, 1f)
-        l.tipMat.opacity = alpha * (0.3f + 0.6f * fill)
+        lane.frame.apply {
+            visible = true
+            rotY = yaw
+            position.set(origin.x + dir.x * length * 0.5f, y + 0.025f, origin.z + dir.z * length * 0.5f)
+            scale.set(LANE_W, 1f, length)
+            mat.opacity = alpha * (0.36f + charge * 0.27f)
+        }
+        lane.fill.apply {
+            visible = true
+            rotY = yaw
+            position.set(lane.frame.position)
+            scale.set(lane.frame.scale)
+            mat.opacity = alpha * (0.09f + 0.10f * charge)
+        }
+    }
+
+    // Space embers by metres travelled so low frame rates don't leave holes.
+    private fun trail(lane: Lane, pos: Vector3) {
+        val distance = lane.previous.dst(pos)
+        if (distance <= 0f) return
+        while (lane.distanceLeft < distance) {
+            tmp.set(lane.previous).lerp(pos, lane.distanceLeft / distance)
+            tmp.add(MathUtils.random(-0.4f, 0.4f), 0.12f, MathUtils.random(-0.4f, 0.4f))
+            emit(SoftParticles.GLOW, tmp, 0f, 0.04f, 0f, MathUtils.random(2.4f, 3.6f),
+                0.32f, 0.09f, 0xff5018, 0.88f, intensity = 1.6f)
+            emit(SoftParticles.SPARK, tmp, MathUtils.random(-0.2f, 0.2f), MathUtils.random(0.15f, 0.55f),
+                MathUtils.random(-0.2f, 0.2f), MathUtils.random(1.6f, 3f), 0.095f, 0.02f, 0xff9a34, 1f, drag = 0.45f)
+            lane.distanceLeft += 0.18f
+        }
+        lane.distanceLeft -= distance
+        lane.previous.set(pos)
     }
 
     fun setChain(from: Vector3?, to: Vector3?, progress: Float, time: Float, start: Float = 0f) {
@@ -432,6 +472,14 @@ class FightFx : Disposable {
         w.radius = 4.2f
         w.center.set(center.x, 0f, center.z)
         w.dustTimer = 0f
+        repeat(54) {
+            val a = MathUtils.random(MathUtils.PI2)
+            val x = MathUtils.cos(a)
+            val z = MathUtils.sin(a)
+            tmp.set(center.x + x * 4f, 0.3f, center.z + z * 4f)
+            emit(SoftParticles.SPARK, tmp, x * 9f, MathUtils.random(3f, 12f), z * 9f,
+                0.85f, 0.34f, 0.06f, 0xff5814, 1f, 18f, 0.7f, 2.5f)
+        }
         for (i in 0 until 60) {
             val a = MathUtils.random(MathUtils.PI2)
             val sp = MathUtils.random(4f, 14f)
@@ -447,7 +495,10 @@ class FightFx : Disposable {
     }
 
     /** Ground ripple for the terrain shader: (x, z, radius, amplitude) per wave. */
-    fun waveRipples(out: FloatArray) {
+    fun updateGround(ground: InfiniteGround) {
+        stomp.copyInto(ground.stomp)
+        wake.copyInto(ground.wake)
+        val out = ground.ripples
         for (i in 0 until MAX_WAVES) {
             val w = waves[i]
             val amp = if (w.alive) waveAmp(w) else 0f
@@ -475,6 +526,8 @@ class FightFx : Disposable {
                 val sa = MathUtils.sin(a)
                 tmp.set(w.center.x + ca * w.radius, crest + 0.3f, w.center.z + sa * w.radius)
                 emit(SoftParticles.SMOKE, tmp, ca * WAVE_SPEED * 0.5f, MathUtils.random(1.5f, 4f), sa * WAVE_SPEED * 0.5f, MathUtils.random(0.8f, 1.4f), 0.8f, 2.4f * (0.5f + fade), DUST_HEX, 0.34f * (0.4f + 0.6f * fade), -0.2f, 1.9f)
+                emit(SoftParticles.SPARK, tmp, ca * WAVE_SPEED, MathUtils.random(2f, 6f), sa * WAVE_SPEED,
+                    0.42f, 0.34f, 0.08f, if (k == 0) 0xffb32a else 0xff4010, 1f, 14f, 0.6f, 2.4f)
                 if (k == 0) emit(SoftParticles.SMOKE, tmp, ca * WAVE_SPEED * 0.6f, MathUtils.random(5f, 9f), sa * WAVE_SPEED * 0.6f, MathUtils.random(0.6f, 1.0f), 0.12f, 0.1f, CHIP_HEX, 1f, 22f, 0.2f)
             }
         }
@@ -562,6 +615,7 @@ class FightFx : Disposable {
     }
 
     fun update(dt: Float) {
+        wake[3] = (wake[3] - dt * 0.42f).coerceAtLeast(0f)
         clock += dt
         updateShards(dt)
         particles.update(dt)

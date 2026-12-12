@@ -17,6 +17,7 @@ class SentinelRig(
     val bodyGrp: SceneNode,
     val crystal: SceneNode,
     val ring: SceneNode,
+    val fragments: Array<StoneNode>,
     val glowMat: StandardMaterial,
     val light: LightNode,
     val shell: StandardNode,
@@ -33,6 +34,7 @@ class SentinelRig(
 class PracticeEnemy(
     private val rig: SentinelRig,
     private val spawn: Vector3,
+    private val particles: SoftParticles,
     val maxHp: Int = 6,
     private val respawns: Boolean = true,
     private val fierce: Boolean = false,
@@ -95,7 +97,7 @@ class PracticeEnemy(
     private val tmp = Vector3()
     private val tmpB = Vector3()
 
-    private val baseColor = Colors.hexToLinear(0xff5a22)
+    private val baseColor = Colors.hexToLinear(0xff4816)
     private val stunColor = Colors.hexToLinear(0x7a2a12)
 
     init {
@@ -275,6 +277,7 @@ class PracticeEnemy(
         // --- visuals ---
         root.position.set(pos)
         root.rotY = yaw
+        rig.bodyGrp.position.z = 0f
         hitFlash = max(0f, hitFlash - dt)
         wardFlash = max(0f, wardFlash - dt * 3.5f)
 
@@ -327,9 +330,19 @@ class PracticeEnemy(
                     MathUtils.lerp(baseColor.y, 0.95f, w),
                     MathUtils.lerp(baseColor.z, 0.55f, w),
                 )
-                val shiver = if (state == State.TELEGRAPH) sin(t * 63f) * 0.05f * c * c else 0f
-                rig.bodyGrp.rotZ = sin(t * 55f) * 0.10f * flash + shiver
-                rig.bodyGrp.rotX = -0.18f * min(1f, knock.len() / 6f) + (if (state == State.LUNGE) 0.35f else if (state == State.TELEGRAPH) -0.12f * c else 0f)
+                // Wind back around the chest, then pitch forward as the lunge releases.
+                // Keep the shake local to the model so the aim and collision body stay steady.
+                val tension = if (state == State.TELEGRAPH) c * c else 0f
+                val shiver = sin(stateTime * 52f) * tension
+                rig.bodyGrp.rotZ = sin(t * 55f) * 0.10f * flash + 0.105f * shiver
+                val pitch = when (state) {
+                    State.TELEGRAPH -> -0.31f * c + 0.055f * tension * sin(stateTime * 68f)
+                    State.LUNGE -> 0.47f
+                    else -> 0f
+                }
+                rig.bodyGrp.rotX = pitch - 0.18f * min(1f, knock.len() / 6f)
+                rig.bodyGrp.position.z = -0.85f * sin(pitch)
+                rig.bodyGrp.position.y += 0.045f * shiver
             }
         }
         val ringSpin = when (state) {
@@ -337,12 +350,37 @@ class PracticeEnemy(
             State.STUNNED -> 0.4f
             else -> 1.4f
         }
-        rig.ring.rotZ += dt * ringSpin
+        rig.ring.rotZ += dt * ringSpin * 0.45f
         val ringK = if (state == State.TELEGRAPH) 1f - 0.35f * c else 1f
         rig.ring.scale.set(ringK, ringK, ringK)
         rig.crystal.rotY = t * (if (state == State.TELEGRAPH) 1.8f + 10f * c else 1.8f)
         updateWard(dt, t)
+        if (alive && root.visible) shedEmbers(dt, t)
         return hitPlayer
+    }
+
+    /** Crumbling embers peel off the hovering keel and fade before reaching the sand. */
+    private fun shedEmbers(dt: Float, t: Float) {
+        for ((i, shard) in rig.fragments.withIndex()) {
+            val u = (t * 1.15f + i.toFloat() / rig.fragments.size) % 1f
+            val a = i * 2.4f + t * 1.8f
+            val r = 0.12f + u * 0.32f
+            shard.position.set(cos(a) * r, 0.66f - 0.65f * u, sin(a) * r)
+            shard.rotY = a * 2f
+            val size = max(0.001f, 0.085f * sin(u * MathUtils.PI))
+            shard.scale.set(size, size * 1.4f, size)
+        }
+        if (dt <= 0f || !MathUtils.randomBoolean(dt * (19f + charge * 12f))) return
+        val angle = t * 5f + MathUtils.random(MathUtils.PI2)
+        val x = cos(angle)
+        val z = sin(angle)
+        val radius = MathUtils.random(0.05f, 0.28f)
+        val y = pos.y + bob + MathUtils.random(0.34f, 0.63f)
+        particles.emit(SoftParticles.SPARK, pos.x + x * radius, y, pos.z + z * radius,
+            x * 0.32f - z * 0.46f, -0.52f, z * 0.32f + x * 0.46f,
+            0.52f, 0.11f, 0.005f, 0xff6420, 0.95f, -0.6f, 0.3f, 1.6f)
+        particles.emit(SoftParticles.SMOKE, pos.x + x * radius, y, pos.z + z * radius,
+            x * 0.38f, -0.45f, z * 0.38f, 0.65f, 0.17f, 0.36f, 0x362133, 0.44f)
     }
 
     /** The ward is a faint crystal shell that flares when struck and blows open while the sentinel charges. */

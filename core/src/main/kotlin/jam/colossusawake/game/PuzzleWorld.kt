@@ -30,7 +30,7 @@ import kotlin.math.sqrt
  *  - Light flies [BEAM_H] above the floor it starts on and stops at walls two levels higher, crates and closed gates.
  *  - Each wing's last beam leaves through its exit and crosses the causeway into the hub's core cradle.
  */
-class PuzzleWorld(private val structures: Structures) {
+class PuzzleWorld(private val structures: Structures, private val fx: FightFx) {
 
     enum class Dir(val dx: Int, val dz: Int) {
         N(0, -1), E(1, 0), S(0, 1), W(-1, 0);
@@ -166,6 +166,7 @@ class PuzzleWorld(private val structures: Structures) {
     private val crates = ArrayList<Crate>()
     private val foldRecs = ArrayList<FoldRec>()
     private lateinit var cradle: Cradle
+    private val wardenLane = FightFx.MAX_LANES - 1
     private var warden: Warden? = null
     private val hitDir = Vector3()
     private lateinit var altar: Altar
@@ -501,7 +502,7 @@ class PuzzleWorld(private val structures: Structures) {
         rig.root.setCollidableSubtree(false)
         root.add(rig.root)
         val home = Vector3(wx(a.gx(c)), baseY, wz(a.gz(r)))
-        val e = PracticeEnemy(rig, Vector3(home), maxHp = 1, respawns = false, fierce = true)
+        val e = PracticeEnemy(rig, Vector3(home), fx.particles, maxHp = 1, respawns = false, fierce = true)
         val h = CELL * 0.5f
         return Warden(e, home, wx(a.gx(c0)) - h, wx(a.gx(c1)) + h, wz(a.gz(r0)) - h, wz(a.gz(r1)) + h).also { warden = it }
     }
@@ -650,6 +651,7 @@ class PuzzleWorld(private val structures: Structures) {
 
     /** Freezes the puzzles and records every piece so [fold] can fly them into the Colossus. */
     fun beginFold() {
+        fx.hideLane(wardenLane)
         if (foldRecs.isNotEmpty()) return
         for (b in beamPool) { b.root.visible = false; b.halo.visible = false }
         for (b in beadPool) b.visible = false
@@ -710,6 +712,7 @@ class PuzzleWorld(private val structures: Structures) {
     var onLayoutChanged: (() -> Unit)? = null
 
     fun resetAll() {
+        fx.hideLane(wardenLane)
         for (r in relays) { r.dir = r.startDir; snapRelay(r) }
         for (c in crates) { c.gx = c.startGx; c.gz = c.startGz; c.level = c.startLevel; c.fromGx = c.gx; c.fromGz = c.gz; c.t = 1f }
         for (g in gears) scramble(g.gp)
@@ -735,6 +738,7 @@ class PuzzleWorld(private val structures: Structures) {
                 g.gp.curAngles[i] = 0f
             }
         }
+        fx.hideLane(wardenLane)
         warden?.let { it.enemy.kill(); it.enemy.root.visible = false }
         settle()
         onLayoutChanged?.invoke()
@@ -1032,6 +1036,7 @@ class PuzzleWorld(private val structures: Structures) {
 
     /** Debug console: shatters the warden if it is alive. */
     fun debugKillWarden(): Boolean {
+        fx.hideLane(wardenLane)
         val e = warden?.enemy ?: return false
         if (!e.alive) return false
         e.kill()
@@ -1067,6 +1072,7 @@ class PuzzleWorld(private val structures: Structures) {
             tmpB.set(ep.x - (s.start.x + dx * u), 0f, ep.z - (s.start.z + dz * u))
             val d = tmpB.len()
             if (e.state == PracticeEnemy.State.LUNGE && d < WARDEN_BURN) {
+                fx.hideLane(wardenLane)
                 e.kill()
                 e.root.visible = false
                 tmpA.set(ep).add(0f, 1.1f, 0f)
@@ -1081,6 +1087,15 @@ class PuzzleWorld(private val structures: Structures) {
             }
         }
         e.root.position.set(ep)
+        var reach = e.lungeReach
+        if (e.state == PracticeEnemy.State.TELEGRAPH) {
+            val d = e.lungeDir
+            if (d.x > 0f) reach = min(reach, (w.maxX - m - ep.x) / d.x)
+            if (d.x < 0f) reach = min(reach, (w.minX + m - ep.x) / d.x)
+            if (d.z > 0f) reach = min(reach, (w.maxZ - m - ep.z) / d.z)
+            if (d.z < 0f) reach = min(reach, (w.minZ + m - ep.z) / d.z)
+        }
+        fx.updateLane(wardenLane, e, reach)
     }
 
     /** True when a ground-level beam crosses the straight line from [a] to [b]. */

@@ -82,7 +82,7 @@ class ColossusFight(
     private enum class SwarmState { OFF, FLYING, ACTIVE, DEAD }
 
     private val swarm = rigs.mapIndexed { i, rig ->
-        PracticeEnemy(rig, Vector3(), if (i == CARRIER) CARRIER_HP else SWARM_HP, respawns = false, fierce = true)
+        PracticeEnemy(rig, Vector3(), fx.particles, if (i == CARRIER) CARRIER_HP else SWARM_HP, respawns = false, fierce = true)
     }
     private val swarmState = Array(swarm.size) { SwarmState.OFF }
     private val swarmFrom = Array(swarm.size) { Vector3() }
@@ -91,7 +91,6 @@ class ColossusFight(
     private val swarmT = FloatArray(swarm.size)
     private val swarmSwing = IntArray(swarm.size) { -1 }
     private var swarmLock: PracticeEnemy? = null
-    private val laneOrigin = Array(swarm.size) { Vector3() }
     private var attackGap = 0f
     private var harpoonDropT = 0f
     private var harpoonLanded = false
@@ -446,12 +445,9 @@ class ColossusFight(
         colossus.stompSide = stompSide
         colossus.stompLift = lift
         colossus.footSoleWorldPos(stompSide, sole)
-        if (stompClock in 0f..holdEnd + 0.01f) {
-            val pulse = 0.45f + 0.35f * sin(stompClock * 9f) + 0.2f * (stompClock / holdEnd)
-            fx.setTelegraph(stompSide, tmpA.set(sole.x, 0f, sole.z), STOMP_CRUSH_R, pulse.coerceIn(0f, 0.9f))
-        } else {
-            fx.setTelegraph(stompSide, null, 0f, 0f)
-        }
+        if (stompClock >= 0f && !stompImpactDone) {
+            fx.warnStomp(sole, STOMP_CRUSH_R, (stompClock / slamEnd).coerceAtMost(1f), dt)
+        } else fx.clearStomp()
         if (stompClock >= slamEnd + STOMP_REST) {
             stompClock = 0f
             stompImpactDone = false
@@ -466,7 +462,7 @@ class ColossusFight(
         colossus.stompLift = 0f
         colossus.triggerStepPulse(side, 1.5f)
         colossus.footSoleWorldPos(side, sole)
-        fx.setTelegraph(side, null, 0f, 0f)
+        fx.clearStomp()
         fx.spawnWave(sole)
         fx.burst(tmpA.set(sole.x, 0.4f, sole.z), 7f, 0.8f, 0xd9b078)
         val d = hypot(controller.body.pos.x - sole.x, controller.body.pos.z - sole.z)
@@ -520,7 +516,7 @@ class ColossusFight(
     private fun beginStagger() {
         colossus.stompSide = -1
         colossus.stompLift = 0f
-        for (i in 0..1) fx.setTelegraph(i, null, 0f, 0f)
+        fx.clearStomp()
         harpoonBase.set(harpoon.position)
         harpoonTip.set(harpoonBase).add(sin(harpoon.rotY) * HARPOON_TIP_FWD, HARPOON_TIP_Y, cos(harpoon.rotY) * HARPOON_TIP_FWD)
         colossus.triggerTetherStagger(0, harpoonBase)
@@ -748,7 +744,7 @@ class ColossusFight(
     private fun beginSwarm() {
         colossus.stompSide = -1
         colossus.stompLift = 0f
-        for (i in 0..1) fx.setTelegraph(i, null, 0f, 0f)
+        fx.clearStomp()
         for (i in swarm.indices) {
             swarmState[i] = SwarmState.OFF
             swarm[i].root.visible = false
@@ -837,24 +833,21 @@ class ColossusFight(
     /** Ground lane while a sentinel charges and lunges, embers sucked into its crystal and sand kicked up as it moves. */
     private fun sentinelFx(i: Int, dt: Float) {
         val e = swarm[i]
-        val crystalY = e.pos.y + e.bob + 2.08f
+        fx.updateLane(i, e)
+        val crystalY = e.pos.y + e.bob + 1.66f
         when (e.state) {
             PracticeEnemy.State.TELEGRAPH -> {
-                laneOrigin[i].set(e.pos)
                 val c = e.charge
-                fx.setLane(i, laneOrigin[i], e.lungeDir.x, e.lungeDir.z, e.lungeReach, c, (c * 5f).coerceAtMost(1f))
                 fx.chargeIn(tmpA.set(e.pos.x, crystalY, e.pos.z), 1.5f + 0.6f * (1f - c), 0xff7a30, c, dt)
                 if (MathUtils.randomBoolean(dt * 14f)) fx.kickDust(e.pos, MathUtils.random(-3f, 3f), MathUtils.random(-3f, 3f), 0.8f + c)
             }
             PracticeEnemy.State.LUNGE -> {
-                fx.setLane(i, laneOrigin[i], e.lungeDir.x, e.lungeDir.z, e.lungeReach, 1f, 1f - e.lungeU)
                 val v = e.hVelocity
                 fx.kickDust(e.pos, v.x, v.z, 1.3f)
                 fx.kickDust(e.pos, v.x, v.z, 1.0f)
                 if (MathUtils.randomBoolean(0.6f)) fx.chargeIn(tmpA.set(e.pos.x, crystalY - 0.6f, e.pos.z), 0.5f, 0xffd080, 1f, dt)
             }
             else -> {
-                fx.setLane(i, null, 0f, 0f, 0f, 0f, 0f)
                 val v = e.hVelocity
                 val sp = hypot(v.x, v.z)
                 if (sp > 1.2f && MathUtils.randomBoolean(dt * sp * 2.5f)) fx.kickDust(e.pos, v.x, v.z, 0.7f)
@@ -966,7 +959,7 @@ class ColossusFight(
                     shake = max(shake, 0.1f)
                 }
                 PracticeEnemy.HitResult.INTERRUPTED -> {
-                    fx.setLane(i, null, 0f, 0f, 0f, 0f, 0f)
+                    fx.hideLane(i)
                     fx.impact(tmpA, hitDir, 0xffc060, 1.8f)
                     Audio.play("sentinel_hit", 0.9f, pitch = 0.85f, jitter = 0.05f)
                     fx.burst(tmpA, 2.4f, 0.45f, 0xffd890)
@@ -1006,7 +999,7 @@ class ColossusFight(
         val e = swarm[i]
         swarmState[i] = SwarmState.DEAD
         e.root.visible = false
-        fx.setLane(i, null, 0f, 0f, 0f, 0f, 0f)
+        fx.hideLane(i)
         tmpA.set(e.pos).add(0f, 1.1f, 0f)
         fx.shatter(tmpA, 24, ENEMY_SHARDS, 7f, 0.3f)
         Audio.play("sentinel_shatter", 0.88f, jitter = 0.08f)
