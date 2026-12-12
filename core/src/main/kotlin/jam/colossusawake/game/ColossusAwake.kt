@@ -149,6 +149,7 @@ class ColossusAwake(
             far = HORIZON_FAR
         }
         colossus = Colossus(seed = 7L)
+        Settings.load()
         renderCtx = RenderContext(ColossusShadow(colossus))
         structures = Structures()
         rogue = RogueCharacter()
@@ -195,7 +196,6 @@ class ColossusAwake(
         sceneRoot.add(coreNode)
         colossusRenderer = ColossusRenderer(colossus, displayOutput = true)
 
-        Settings.load()
         if (snapPath == null) Audio.load()
         controller = PlayerController(rogue, world)
         world.useTerrain = true
@@ -982,6 +982,7 @@ class ColossusAwake(
     }
 
     override fun render() {
+        Settings.sampleGraphics(Gdx.graphics.deltaTime)
         val rawDt = Gdx.graphics.deltaTime.coerceIn(0.001f, 0.05f)
         var dt = rawDt
         if (hitStop > 0f) {
@@ -1142,6 +1143,8 @@ class ColossusAwake(
     }
 
     private fun renderScene(bigColossus: Boolean) {
+        val preset = Settings.preset
+        if (renderCtx.resizeShadows(preset)) farShadowDirty = true
         Gdx.gl.glDisable(GL20.GL_BLEND)
         Gdx.gl.glDepthMask(true)
         tmpShadowCenter.set(rogue.root.position)
@@ -1166,7 +1169,7 @@ class ColossusAwake(
             renderCtx.endFarShadowPass()
         }
 
-        colossusRenderer.lowDetail = Settings.quality == 0 || colossus.assembly < 0.05f || camera.position.dst(colossus.position) > LOW_DETAIL_DIST
+        colossusRenderer.lowDetail = preset == GraphicsQuality.LOW || colossus.assembly < 0.05f || (preset == GraphicsQuality.MEDIUM && camera.position.dst(colossus.position) > LOW_DETAIL_DIST)
         val shadowStrength = when (stage) {
             Stage.AWAKENING, Stage.FIGHT -> smoothstep(0.76f, 1f, colossus.assembly)
             Stage.ENDING -> endingFade(0f)
@@ -1174,7 +1177,6 @@ class ColossusAwake(
         }
         renderCtx.giantShadow.render(renderCtx.sunDir, shadowStrength)
 
-        bloom.renderScale = RENDER_SCALE[Settings.quality]
         bloom.begin()
         Gdx.gl.glViewport(0, 0, bloom.sceneWidth, bloom.sceneHeight)
         val bg = renderCtx.clearColorSRGB()
@@ -1225,7 +1227,8 @@ class ColossusAwake(
         } else if (stage == Stage.ENDING) {
             0.3f + 0.7f * endingEmerge()
         } else 1f
-        bloom.end(camera)
+        if (preset == GraphicsQuality.LOW) bloom.rayScale = 0f
+        bloom.end(camera, preset.bloom)
     }
 
     private fun awakeningCamera(p: Vector3) {
@@ -1867,7 +1870,6 @@ class ColossusAwake(
         const val FOOT_SPREAD = 30f
         const val FOOT_SINK = 3f
         const val ENDING_BLEND = 3.5f
-        private val RENDER_SCALE = floatArrayOf(0.5f, 0.75f, 1f)
         const val TITLE_DIST = 380f
         const val HORIZON_TURN = 0.95f
         const val HORIZON_FOG = 0.34f

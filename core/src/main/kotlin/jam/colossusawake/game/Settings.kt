@@ -11,8 +11,25 @@ object Settings {
     var cameraSpeed = 1f
     var invertY = false
 
-    /** 0 = low, 1 = medium, 2 = high. */
+    const val AUTO = 3
+    private val benchmark = AutoQuality()
+    private var measured = GraphicsQuality.MEDIUM
+    val preset get() = if (quality == AUTO) measured else GraphicsQuality.entries[quality]
     var quality = 2
+        set(value) {
+            field = value
+            benchmark.reset()
+        }
+
+    fun sampleGraphics(dt: Float) {
+        if (quality != AUTO) return
+        val graphics = Gdx.graphics
+        val next = benchmark.sample(measured, graphics.backBufferWidth, graphics.backBufferHeight, dt)
+        if (next != measured) {
+            measured = next
+            prefs?.putInteger("autoQuality", next.ordinal)?.flush()
+        }
+    }
 
     /** 0 = nothing to resume, 2 = sanctuary solved (at the altar), 3 = at the start of the fight. */
     var checkpoint = 0
@@ -27,7 +44,9 @@ object Settings {
         sfx = p.getFloat("sfx", sfx)
         cameraSpeed = p.getFloat("cameraSpeed", cameraSpeed)
         invertY = p.getBoolean("invertY", invertY)
-        quality = p.getInteger("quality", quality).coerceIn(0, 2)
+        val web = Gdx.app.type == com.badlogic.gdx.Application.ApplicationType.WebGL
+        quality = p.getInteger("quality", if (web) AUTO else 2).coerceIn(0, AUTO)
+        measured = GraphicsQuality.entries[p.getInteger("autoQuality", 1).coerceIn(0, 2)]
         checkpoint = p.getInteger("checkpoint", checkpoint)
     }
 

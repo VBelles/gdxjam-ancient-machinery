@@ -58,25 +58,33 @@ class RenderContext(val giantShadow: ColossusShadow) : Disposable {
     val cullCenter = Vector3()
     var cullDistance = Float.MAX_VALUE
 
-    val shadowMapSize = 2048
-    val shadowFbo = FrameBuffer(Pixmap.Format.RGBA8888, shadowMapSize, shadowMapSize, true).apply {
+    private fun shadowBuffer(size: Int) = FrameBuffer(Pixmap.Format.RGBA8888, size, size, true).apply {
         colorBufferTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
         colorBufferTexture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge)
     }
+
+    private var shadowFbo = shadowBuffer(Settings.preset.nearShadow)
+    private var farFbo = shadowBuffer(Settings.preset.farShadow)
+    private val shadowMapSize get() = shadowFbo.width
+    private val farMapSize get() = farFbo.width
+
+    /** Returns true when the cached landscape shadows need baking again. */
+    fun resizeShadows(preset: GraphicsQuality): Boolean {
+        if (shadowMapSize != preset.nearShadow) {
+            shadowFbo.dispose()
+            shadowFbo = shadowBuffer(preset.nearShadow)
+        }
+        if (farMapSize == preset.farShadow) return false
+        farFbo.dispose()
+        farFbo = shadowBuffer(preset.farShadow)
+        return true
+    }
+
     val shadowCam = OrthographicCamera(19.0f, 19.0f).apply {
         near = 1f
         far = 150f
     }
 
-    val farMapSize = 4096
-    val farFbo = FrameBuffer(Pixmap.Format.RGBA8888, farMapSize, farMapSize, true).apply {
-        colorBufferTexture.setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest)
-        colorBufferTexture.setWrap(Texture.TextureWrap.ClampToEdge, Texture.TextureWrap.ClampToEdge)
-        begin()
-        Gdx.gl.glClearColor(1f, 1f, 1f, 1f)
-        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
-        end()
-    }
     val farCam = OrthographicCamera(160f, 160f).apply {
         near = 1f
         far = 320f

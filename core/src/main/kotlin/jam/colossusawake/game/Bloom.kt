@@ -35,8 +35,6 @@ class Bloom : Disposable {
     private var w = 0
     private var h = 0
 
-    /** Fraction of the window resolution the 3D scene is rendered at; the composite scales it back up. */
-    var renderScale = 1f
     val sceneWidth: Int get() = w
     val sceneHeight: Int get() = h
 
@@ -54,10 +52,7 @@ class Bloom : Disposable {
     private fun ensure() {
         val width = Gdx.graphics.backBufferWidth.coerceAtLeast(1)
         val height = Gdx.graphics.backBufferHeight.coerceAtLeast(1)
-        // Apply quality relative to a 720p pixel budget on web. Keep the HUD at native resolution.
-        val scale = if (Gdx.app.type == com.badlogic.gdx.Application.ApplicationType.WebGL) {
-            renderScale * kotlin.math.sqrt(1280.0 * 720 / width / height).coerceAtMost(1.0)
-        } else renderScale.toDouble()
+        val scale = Settings.preset.scale(width, height)
         val bw = (width * scale).toInt().coerceAtLeast(1)
         val bh = (height * scale).toInt().coerceAtLeast(1)
         if (scene != null && bw == w && bh == h) return
