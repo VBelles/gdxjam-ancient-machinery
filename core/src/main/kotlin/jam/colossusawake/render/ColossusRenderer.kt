@@ -13,6 +13,8 @@ import com.badlogic.gdx.utils.Disposable
 import jam.colossusawake.colossus.Colossus
 import jam.colossusawake.colossus.Material
 import jam.colossusawake.world.Terrain
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -54,9 +56,8 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
     private val boneMatrices = FloatArray(MAX_BONES * 16)
     private val hitPosUniform = FloatArray(Colossus.MAX_HITS * 4)
     private val hitDirUniform = FloatArray(Colossus.MAX_HITS * 4)
-    private val maxCells = colossus.parts.sumOf { it.cells.size }
-    private val rockData = FloatArray(maxCells * FLOATS)
-    private val ledgeData = FloatArray(maxCells * FLOATS)
+    private var rockData = FloatArray(0)
+    private var ledgeData = FloatArray(0)
     private var rockCount = 0
     private var ledgeCount = 0
     private var restingRocks = 0
@@ -83,7 +84,6 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
 
     init {
         check(colossus.skeleton.bones.size <= MAX_BONES) { "too many bones: ${colossus.skeleton.bones.size}" }
-        for (mesh in arrayOf(rockMeshFull, rockMeshFar, ledgeMesh)) enableInstances(mesh, true, maxCells)
         buildJointGears()
         rebuild()
     }
@@ -94,6 +94,8 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
             VertexAttribute(Usage.Generic, 4, "a_inst0"), // localX, localY, localZ, bone
             VertexAttribute(Usage.Generic, 4, "a_inst1"), // material, seed, voxelAO, rockMode
             VertexAttribute(Usage.Generic, 4, "a_inst2"), // macroNx, macroNy, macroNz, ridgeExposure
+            VertexAttribute(Usage.Generic, 4, "a_sinFlow"),
+            VertexAttribute(Usage.Generic, 4, "a_cosFlow"),
         )
     }
 
@@ -130,6 +132,28 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
 
     /** Call after changing any voxel part. Computes 3D voxel AO and smoothed macro anatomical normals. */
     fun rebuild() {
+        // Instance buffers live on both the CPU and GPU. Count just the shell,
+        // keeping separate capacities for the two meshes instead of the full volume.
+        var rocks = 0
+        var ledges = 0
+        for (part in colossus.parts) {
+            for (z in 0 until part.sz) for (y in 0 until part.sy) for (x in 0 until part.sx) {
+                if (!part.isSurface(x, y, z)) continue
+                if (part[x, y, z] == Material.STONE) rocks++ else ledges++
+            }
+        }
+        if (rocks * FLOATS > rockData.size) {
+            rockData = FloatArray(rocks * FLOATS)
+            for (mesh in arrayOf(rockMeshFull, rockMeshFar)) {
+                if (mesh.isInstanced) mesh.disableInstancedRendering()
+                enableInstances(mesh, true, rocks)
+            }
+        }
+        if (ledges * FLOATS > ledgeData.size) {
+            ledgeData = FloatArray(ledges * FLOATS)
+            if (ledgeMesh.isInstanced) ledgeMesh.disableInstancedRendering()
+            enableInstances(ledgeMesh, true, ledges)
+        }
         rockBones = 0
         visibleRocks.invalidate()
         for (box in boneBoxes) box.inf()
@@ -169,35 +193,44 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
                     mnx = 0f; mny = 1f; mnz = 0f
                 }
 
-                if (mat == Material.STONE) {
+                val rock = mat == Material.STONE
+                if (rock) {
                     boneBoxes[part.bone].ext(p)
                     rockBones = rockBones or (1 shl part.bone)
-                    rockData[ro++] = p.x
-                    rockData[ro++] = p.y
-                    rockData[ro++] = p.z
-                    rockData[ro++] = part.bone.toFloat()
-                    rockData[ro++] = mat.toFloat()
-                    rockData[ro++] = seed
-                    rockData[ro++] = ao
-                    rockData[ro++] = 1f // rockMode = interlocking volcanic basalt crag
-                    rockData[ro++] = mnx
-                    rockData[ro++] = mny
-                    rockData[ro++] = mnz
-                    rockData[ro++] = ridge
-                } else {
-                    ledgeData[lo++] = p.x
-                    ledgeData[lo++] = p.y
-                    ledgeData[lo++] = p.z
-                    ledgeData[lo++] = part.bone.toFloat()
-                    ledgeData[lo++] = mat.toFloat()
-                    ledgeData[lo++] = seed
-                    ledgeData[lo++] = ao
-                    ledgeData[lo++] = 0f // ledgeMode = forged bronze deck / ember / eye / core
-                    ledgeData[lo++] = mnx
-                    ledgeData[lo++] = mny
-                    ledgeData[lo++] = mnz
-                    ledgeData[lo++] = ridge
                 }
+                val data = if (rock) rockData else ledgeData
+                var offset = if (rock) ro else lo
+                data[offset++] = p.x
+                data[offset++] = p.y
+                data[offset++] = p.z
+                data[offset++] = part.bone.toFloat()
+                data[offset++] = mat.toFloat()
+                data[offset++] = seed
+                data[offset++] = ao
+                data[offset++] = if (rock) 1f else 0f
+                data[offset++] = mnx
+                data[offset++] = mny
+                data[offset++] = mnz
+                data[offset++] = ridge
+
+                // Local strata and rest rotations never change with the skeleton.
+                val flowA = sin(p.x * 0.44f + p.y * 0.28f + p.z * 0.36f)
+                val flowB = cos(p.z * 0.48f - p.y * 0.32f + p.x * 0.24f)
+                val h1 = (seed * 13.71f) % 1f - 0.5f
+                val h2 = (seed * 29.13f) % 1f - 0.5f
+                val h3 = (seed * 47.37f) % 1f - 0.5f
+                val rx = if (rock) flowA * 0.85f + h1 * 1.15f else h1 * 0.035f
+                val ry = if (rock) flowB * 1.15f + h2 * 1.45f else h2 * 0.045f
+                val rz = if (rock) (flowA - flowB) * 0.65f + h3 * 1.05f else h3 * 0.035f
+                data[offset++] = sin(rx)
+                data[offset++] = sin(ry)
+                data[offset++] = sin(rz)
+                data[offset++] = flowA
+                data[offset++] = cos(rx)
+                data[offset++] = cos(ry)
+                data[offset++] = cos(rz)
+                data[offset++] = flowB
+                if (rock) ro = offset else lo = offset
             }
         }
         rockCount = ro / FLOATS
@@ -483,7 +516,7 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
 
     companion object {
         const val MAX_BONES = 32
-        const val FLOATS = 12
+        const val FLOATS = 20
         private const val REST_FRACTION = 0.30f
 
         const val DISPLAY_GLSL = """
@@ -535,6 +568,8 @@ in vec3 a_normal;
 in vec4 a_inst0;
 in vec4 a_inst1;
 in vec4 a_inst2;
+in vec4 a_sinFlow;
+in vec4 a_cosFlow;
 uniform mat4 u_projView;
 uniform mat4 u_bones[$MAX_BONES];
 uniform float u_cell;
@@ -562,13 +597,17 @@ out vec3 v_facetPos;
 
 ${Terrain.GLSL_HEIGHT}
 
-mat3 smallRot(float rx, float ry, float rz) {
-    float cx = cos(rx), sx = sin(rx);
-    float cy = cos(ry), sy = sin(ry);
-    float cz = cos(rz), sz = sin(rz);
+mat3 rotation(vec3 s, vec3 c) {
+    float sx = s.x, sy = s.y, sz = s.z;
+    float cx = c.x, cy = c.y, cz = c.z;
     return mat3(cy, 0.0, sy, 0.0, 1.0, 0.0, -sy, 0.0, cy) *
            mat3(1.0, 0.0, 0.0, 0.0, cx, -sx, 0.0, sx, cx) *
            mat3(cz, -sz, 0.0, sz, cz, 0.0, 0.0, 0.0, 1.0);
+}
+
+mat3 smallRot(float rx, float ry, float rz) {
+    vec3 angles = vec3(rx, ry, rz);
+    return rotation(sin(angles), cos(angles));
 }
 
 void main() {
@@ -583,13 +622,10 @@ void main() {
 
     // Shared strata field so neighbouring crags line up instead of looking like loose gravel.
     vec3 bp = a_inst0.xyz;
-    float flowA = sin(bp.x * 0.44 + bp.y * 0.28 + bp.z * 0.36);
-    float flowB = cos(bp.z * 0.48 - bp.y * 0.32 + bp.x * 0.24);
+    float flowA = a_sinFlow.w;
+    float flowB = a_cosFlow.w;
     float ridge = a_inst2.w;
-
-    mat3 rot = isRock
-        ? smallRot(flowA * 0.85 + (h1 - 0.5) * 1.15, flowB * 1.15 + (h2 - 0.5) * 1.45, (flowA - flowB) * 0.65 + (h3 - 0.5) * 1.05)
-        : smallRot((h1 - 0.5) * 0.035, (h2 - 0.5) * 0.045, (h3 - 0.5) * 0.035);
+    mat3 rot = rotation(a_sinFlow.xyz, a_cosFlow.xyz);
 
     // Generous interlocking basalt crag scale: tightens slightly on sharp horn tips (high ridge) to preserve silhouettes
     float tipTaper = mix(1.0, 0.80, smoothstep(0.55, 0.92, ridge));

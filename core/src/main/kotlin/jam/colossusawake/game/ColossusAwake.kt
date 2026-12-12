@@ -279,6 +279,7 @@ class ColossusAwake(
             override fun keyDown(keycode: Int): Boolean {
                 Audio.unlock()
                 if (console.keyDown(keycode)) return true
+                if (keycode == Input.Keys.F2) { toggleProfiler(); return true }
                 if (keycode == Input.Keys.M) { Audio.toggleMute(); return true }
                 if (menu.keyDown(keycode)) return true
                 when (keycode) {
@@ -318,7 +319,21 @@ class ColossusAwake(
     private var altarOpen = false
     private var padLock = false
 
+    private var profiler: FrameProfiler? = null
+
+    private fun toggleProfiler(): String {
+        val active = profiler
+        if (active == null) {
+            profiler = FrameProfiler().also { it.enable() }
+            return "Profiler on"
+        }
+        active.disable()
+        profiler = null
+        return "Profiler off"
+    }
+
     private fun registerCommands(c: DebugConsole) {
+        c.command("perf", "") { toggleProfiler() }
         fun toFight() { if (stage != Stage.FIGHT) enterStage3() }
         c.command("title", "") { menu.close(); enterTitle(); "title screen" }
         c.command("puzzles", "") { menu.close(); enterStage1(); "puzzles reset" }
@@ -982,6 +997,7 @@ class ColossusAwake(
     }
 
     override fun render() {
+        profiler?.begin()
         Settings.sampleGraphics(Gdx.graphics.deltaTime)
         val rawDt = Gdx.graphics.deltaTime.coerceIn(0.001f, 0.05f)
         var dt = rawDt
@@ -1039,6 +1055,7 @@ class ColossusAwake(
             drawControls(ui.k)
             ui.end()
         }
+        profiler?.end(ui, bloom)
         console.render(realTime)
 
         if (snapPath != null && !snapped && frames >= 8 && realTime >= snapTime) {
@@ -1142,6 +1159,11 @@ class ColossusAwake(
         decorSmall.render(view, renderCtx.cullCenter, s)
     }
 
+    private fun renderHorizon() {
+        sky.render(camera, time)
+        mountains.render(camera)
+    }
+
     private fun renderScene(bigColossus: Boolean) {
         val preset = Settings.preset
         if (renderCtx.resizeShadows(preset)) farShadowDirty = true
@@ -1177,6 +1199,7 @@ class ColossusAwake(
         }
         renderCtx.giantShadow.render(renderCtx.sunDir, shadowStrength)
 
+        profiler?.afterShadows()
         bloom.begin()
         Gdx.gl.glViewport(0, 0, bloom.sceneWidth, bloom.sceneHeight)
         val bg = renderCtx.clearColorSRGB()
@@ -1191,8 +1214,10 @@ class ColossusAwake(
             else -> 0f
         }
         ground.render(renderCtx, camera)
-        sky.render(camera, time)
-        mountains.render(camera)
+        profiler?.afterGround()
+        // The ending blends fading giants against the horizon. Elsewhere, defer
+        // the sky until the depth buffer includes all opaque scene geometry.
+        if (stage == Stage.ENDING) renderHorizon()
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glDepthMask(true)
         Gdx.gl.glDisable(GL20.GL_BLEND)
@@ -1204,6 +1229,7 @@ class ColossusAwake(
         colossusRenderer.hazeMix = if (stage == Stage.TITLE || stage == Stage.ENDING) 1f else 0f
         colossusRenderer.baseMist = if (stage == Stage.TITLE) BASE_MIST else 0f
         colossusRenderer.alpha = if (stage == Stage.ENDING) endingFade(0f) else 1f
+        profiler?.beforeColossus()
         if (bigColossus) colossusRenderer.render(camera, time, 0f, 0f)
         else colossusRenderer.render(camera, time, PuzzleWorld.HUB_X, PuzzleWorld.SANCT_Z)
         if (stage == Stage.ENDING) {
@@ -1211,8 +1237,11 @@ class ColossusAwake(
             colossusRenderer.alpha = 1f
             renderFallen()
         }
+        profiler?.afterColossus()
         renderDecor(camera, false)
-        structures.renderColorPass(renderCtx, camera, false)
+        structures.renderOpaquePass(renderCtx, camera)
+        if (stage != Stage.ENDING) renderHorizon()
+        structures.renderTransparentPass(renderCtx, camera, false)
         if (bigColossus || colossus.eyeGlow > 0.01f) colossusRenderer.renderEyeGlow(camera, time)
         rogue.drawJointGlows(fx.particles, time)
         fx.particles.render(camera, renderCtx.fogColorLinear, renderCtx.fogDensity)
@@ -1828,6 +1857,7 @@ class ColossusAwake(
     }
 
     override fun dispose() {
+        profiler?.disable()
         renderCtx.dispose()
         structures.dispose()
         rogue.dispose()

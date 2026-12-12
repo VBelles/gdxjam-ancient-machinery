@@ -54,17 +54,20 @@ class SkyRenderer(displayOutput: Boolean = false) : Disposable {
 
         const val VERTEX = """
 in vec3 a_position;
-out vec2 v_ndc;
+uniform mat4 u_invProjView;
+uniform vec3 u_camPos;
+out vec3 v_ray;
 void main() {
-    v_ndc = a_position.xy;
+    // All three clip-space vertices have w=1. Interpolate the unnormalised
+    // direction, leaving only the normalization for the fragment shader.
+    vec4 farWorld = u_invProjView * vec4(a_position.xy, 1.0, 1.0);
+    v_ray = farWorld.xyz - u_camPos * farWorld.w;
     gl_Position = vec4(a_position.xy, 1.0, 1.0);
 }
 """
 
         const val FRAGMENT = """
-in vec2 v_ndc;
-uniform mat4 u_invProjView;
-uniform vec3 u_camPos;
+in vec3 v_ray;
 uniform vec3 u_lightDir;
 uniform vec3 u_fog;
 uniform float u_time;
@@ -107,8 +110,7 @@ float fbm2(vec2 p) {
 }
 
 void main() {
-    vec4 farWorld = u_invProjView * vec4(v_ndc, 1.0, 1.0);
-    vec3 dir = normalize(farWorld.xyz / farWorld.w - u_camPos);
+    vec3 dir = normalize(v_ray);
 
     float elev = clamp(dir.y, 0.0, 1.0);
     // Sun-drenched Journey / BotW desert sky: deep cerulean zenith -> airy turquoise -> warm sunlit peach horizon.
@@ -121,7 +123,7 @@ void main() {
     float sunDot = max(dot(dir, u_lightDir), 0.0);
 
     // Soft sunlit ivory-gold cirrus & cumulus ribbons drifting across the desert sky.
-    if (dir.y > 0.01) {
+    if (dir.y > 0.02) {
         vec2 cloudUv = dir.xz / (dir.y + 0.22) * 1.15 + vec2(u_time * 0.012, u_time * 0.008);
         float c1 = fbm3(cloudUv);
         float c2 = fbm2(cloudUv * 2.0 - vec2(u_time * 0.009, -u_time * 0.006));

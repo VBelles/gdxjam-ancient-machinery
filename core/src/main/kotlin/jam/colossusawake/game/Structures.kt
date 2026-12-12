@@ -2634,7 +2634,7 @@ class Structures : Disposable {
         drawOpaque(opaqueStd, camera, ds, depth = true, doubleSided = { it.doubleSided }) {}
     }
 
-    fun renderColorPass(ctx: RenderContext, camera: Camera, showWireframe: Boolean) {
+    fun renderOpaquePass(ctx: RenderContext, camera: Camera) {
         val projView = camera.combined
         val camPos = camera.position
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
@@ -2678,8 +2678,12 @@ class Structures : Disposable {
                 bindBasic(s, it, 1f)
             }
         }
+    }
 
-        // 4. Transparent pieces (laser crystal + laser halo + trail)
+    fun renderTransparentPass(ctx: RenderContext, camera: Camera, showWireframe: Boolean) {
+        val projView = camera.combined
+        val camPos = camera.position
+        // Transparent pieces (laser crystal + laser halo + trail)
         Gdx.gl.glEnable(GL20.GL_BLEND)
         Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
         Gdx.gl.glDepthMask(false)
