@@ -50,6 +50,7 @@ class ColossusAwake(
     private val startAt: FloatArray? = null,
     private val snapTime: Float = 0f,
     touchScreen: Boolean = false,
+    private val softwareRenderer: () -> Boolean = { false },
 ) : ApplicationAdapter() {
 
     private val touch = if (touchScreen) TouchControls() else null
@@ -151,6 +152,7 @@ class ColossusAwake(
         }
         colossus = Colossus(seed = 7L)
         Settings.load()
+        if (softwareRenderer()) softwareNotice = 12f
         renderCtx = RenderContext(ColossusShadow(colossus))
         structures = Structures()
         rogue = RogueCharacter()
@@ -895,7 +897,8 @@ class ColossusAwake(
     private fun renderHorde() {
         val heading = colossus.heading
         val lead = endingDistance()
-        for (i in 1 until HORDE.size / 2) {
+        val count = if (Settings.preset == GraphicsQuality.POTATO) 3 else HORDE.size / 2
+        for (i in 1 until count) {
             val behind = HORDE[i * 2 + 1]
             val fade = endingFade(behind / 220f)
             if (fade <= 0.005f) continue
@@ -961,6 +964,45 @@ class ColossusAwake(
         renderCtx.cullDistance = CULL_DISTANCE
     }
 
+    private var softwareNotice = 0f
+    private var lowNotice = 0f
+    private var warnedLow = false
+
+    private fun graphicsNotices(dt: Float) {
+        // Auto can also start on Low when the previous session saved its benchmark.
+        if (Settings.quality == Settings.AUTO && Settings.preset == GraphicsQuality.LOW) {
+            if (!warnedLow) {
+                warnedLow = true
+                lowNotice = 8f
+            }
+        } else lowNotice = 0f
+        if (lowNotice <= 0f && softwareNotice <= 0f) return
+        if (menu.active && menu.screen != Menu.Screen.TITLE) return
+
+        ui.begin()
+        val k = min(ui.k, ui.w / 640f)
+        val width = 450f * k
+        val x = ui.w - width - 20f * k
+        var y = if (menu.active) 62f * k else ui.h - 150f * k
+        fun notice(title: String, hint: String, remaining: Float) {
+            val a = min(1f, remaining * 2f)
+            ui.rect(x, y, width, 66f * k, Ui.INK, 0.88f * a)
+            ui.rect(x, y, 3f * k, 66f * k, Ui.GOLD, a)
+            ui.text(ui.body, title, x + 17f * k, y + 45f * k, 20f * k, Ui.GOLD, alpha = a)
+            ui.text(ui.body, hint, x + 17f * k, y + 21f * k, 17f * k, Ui.CREAM, alpha = a)
+        }
+        if (softwareNotice > 0f) {
+            notice("Software rendering detected", "Enable hardware acceleration in your browser.", softwareNotice)
+            softwareNotice -= dt
+            y += (if (menu.active) 74f else -74f) * k
+        }
+        if (lowNotice > 0f) {
+            notice("Auto selected Low to improve performance", "Still slow? Try Potato in Options > Graphics.", lowNotice)
+            lowNotice -= dt
+        }
+        ui.end()
+    }
+
     override fun render() {
         profiler?.begin()
         Settings.sampleGraphics(Gdx.graphics.deltaTime)
@@ -1015,6 +1057,7 @@ class ColossusAwake(
         else renderScene(bigColossus)
         renderHud()
         menu.render(rawDt)
+        graphicsNotices(Gdx.graphics.deltaTime.coerceIn(0f, 0.5f))
         if (menu.screen == Menu.Screen.PAUSE) {
             ui.begin()
             drawControls(ui.k)
@@ -1133,7 +1176,7 @@ class ColossusAwake(
 
     private fun renderHorizon() {
         sky.render(camera, time)
-        mountains.render(camera)
+        if (Settings.preset != GraphicsQuality.POTATO) mountains.render(camera)
     }
 
     private fun renderScene(bigColossus: Boolean) {
@@ -1146,30 +1189,34 @@ class ColossusAwake(
         structures.prepareDrawLists(sceneRoot, renderCtx, camera)
         rebuildCollisions()
 
-        renderCtx.beginShadowPass()
-        structures.renderShadowPass(renderCtx, renderCtx.shadowCam)
-        renderDecor(renderCtx.shadowCam, true)
-        renderCtx.endShadowPass()
-        val folding = stage == Stage.AWAKENING && stageTime > FLIGHT_END
-        // Refresh before the previous player position leaves the near cascade.
-        val refreshDistance = renderCtx.nearHalfExtent * 0.7f
-        if (folding || farShadowDirty || farBakeCenter.dst2(tmpShadowCenter) > refreshDistance * refreshDistance) {
-            farShadowDirty = false
-            farBakeCenter.set(tmpShadowCenter)
-            renderCtx.updateFarShadow(tmpShadowCenter, sunOffset, halfExtent = 125f)
-            renderCtx.beginFarShadowPass()
-            structures.renderShadowPass(renderCtx, renderCtx.farCam)
-            renderDecor(renderCtx.farCam, true)
-            renderCtx.endFarShadowPass()
+        val potato = preset == GraphicsQuality.POTATO
+        if (!potato) {
+            renderCtx.beginShadowPass()
+            structures.renderShadowPass(renderCtx, renderCtx.shadowCam)
+            renderDecor(renderCtx.shadowCam, true)
+            renderCtx.endShadowPass()
+            val folding = stage == Stage.AWAKENING && stageTime > FLIGHT_END
+            // Refresh before the previous player position leaves the near cascade.
+            val refreshDistance = renderCtx.nearHalfExtent * 0.7f
+            if (folding || farShadowDirty || farBakeCenter.dst2(tmpShadowCenter) > refreshDistance * refreshDistance) {
+                farShadowDirty = false
+                farBakeCenter.set(tmpShadowCenter)
+                renderCtx.updateFarShadow(tmpShadowCenter, sunOffset, halfExtent = 125f)
+                renderCtx.beginFarShadowPass()
+                structures.renderShadowPass(renderCtx, renderCtx.farCam)
+                renderDecor(renderCtx.farCam, true)
+                renderCtx.endFarShadowPass()
+            }
         }
 
-        colossusRenderer.lowDetail = preset == GraphicsQuality.LOW || colossus.assembly < 0.05f || (preset == GraphicsQuality.MEDIUM && camera.position.dst(colossus.position) > LOW_DETAIL_DIST)
+        colossusRenderer.coarse = potato
+        colossusRenderer.lowDetail = potato || preset == GraphicsQuality.LOW || colossus.assembly < 0.05f || (preset == GraphicsQuality.MEDIUM && camera.position.dst(colossus.position) > LOW_DETAIL_DIST)
         val shadowStrength = when (stage) {
             Stage.AWAKENING, Stage.FIGHT -> smoothstep(0.76f, 1f, colossus.assembly)
             Stage.ENDING -> endingFade(0f)
             else -> 0f
         }
-        renderCtx.giantShadow.render(renderCtx.sunDir, shadowStrength)
+        renderCtx.giantShadow.render(renderCtx.sunDir, if (potato) 0f else shadowStrength)
 
         profiler?.afterShadows()
         bloom.begin()
@@ -1205,7 +1252,7 @@ class ColossusAwake(
         val collapseTime = if (stage == Stage.FIGHT && fight.phase == ColossusFight.Phase.VICTORY)
             fight.collapseU * ColossusFight.COLLAPSE_TIME else 0f
         if (bigColossus) colossusRenderer.render(camera, time, 0f, 0f, collapseTime)
-        else colossusRenderer.render(camera, time, PuzzleWorld.HUB_X, PuzzleWorld.SANCT_Z)
+        else if (!potato || colossus.assembly > 0f) colossusRenderer.render(camera, time, PuzzleWorld.HUB_X, PuzzleWorld.SANCT_Z)
         if (stage == Stage.ENDING) {
             renderHorde()
             colossusRenderer.alpha = 1f
@@ -1219,7 +1266,7 @@ class ColossusAwake(
         if (bigColossus || colossus.eyeGlow > 0.01f) colossusRenderer.renderEyeGlow(camera, time)
         rogue.drawJointGlows(fx.particles, time)
         fx.particles.render(camera, renderCtx.fogColorLinear, renderCtx.fogDensity)
-        particles.render(camera, time)
+        if (!potato) particles.render(camera, time)
         bloom.rayScale = if (stage == Stage.AWAKENING && stageTime < FLIGHT_END + ASSEMBLE * 0.6f) {
             val u = ((stageTime - FLIGHT_END) / (ASSEMBLE * 0.6f)).coerceIn(0f, 1f)
             val dim = ((stageTime - BLADE_FREE) / 0.8f).coerceIn(0f, 1f)
@@ -1617,7 +1664,6 @@ class ColossusAwake(
                 }
             }
             if (fighting) { ui.shapes(); drawStatusBars(w, h) }
-            if (fighting && fight.bannerTime > 0f) drawBanner(fight.banner, (fight.bannerTime * 2.5f).coerceAtMost(1f), k, h)
             touch?.draw(ui, promptInReach, realTime)
         }
         if (flash > 0.01f) {
@@ -1662,16 +1708,6 @@ class ColossusAwake(
         }
     }
 
-    private fun drawBanner(text: String, a: Float, k: Float, h: Float) {
-        if (text.isEmpty()) return
-        val y = h * 0.8f
-        val px = 30f * k
-        val tw = ui.measure(ui.heading, text, px)
-        val cx = ui.w * 0.5f
-        ui.rect(cx - tw * 0.5f - 70f * k, y - 0.75f * k, 46f * k, 1.5f * k, Ui.GOLD, 0.8f * a)
-        ui.rect(cx + tw * 0.5f + 24f * k, y - 0.75f * k, 46f * k, 1.5f * k, Ui.GOLD, 0.8f * a)
-        ui.text(ui.heading, text, cx, y, px, Ui.CREAM, Align.center, a)
-    }
 
     private fun drawControls(k: Float) {
         if (touch != null) return

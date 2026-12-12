@@ -233,13 +233,13 @@ class RenderContext(val giantShadow: ColossusShadow) : Disposable {
 
         s.setUniformi("u_shadowMap", SHADOW_TEX_UNIT)
         s.setUniformMatrix("u_lightProjView", shadowCam.combined)
-        s.setUniformf("u_shadowTexel", 1f / shadowMapSize)
+        s.setUniformf("u_shadowTexel", if (shadowMapSize == 1) 0f else 1f / shadowMapSize)
         s.setUniformi("u_shadowMapFar", SHADOW_TEX_UNIT + 1)
         s.setUniformMatrix("u_lightProjViewFar", farCam.combined)
         s.setUniformf("u_shadowTexelFar", 1f / farMapSize)
         s.setUniformf("u_shadowWorldTexel", nearHalfExtent * 2f / shadowMapSize, farHalfExtent * 2f / farMapSize)
 
-        val count = min(activePointLights.size, MAX_POINT_LIGHTS)
+        val count = min(activePointLights.size, if (Settings.preset == GraphicsQuality.POTATO) 2 else MAX_POINT_LIGHTS)
         s.setUniformi("u_pointLightCount", count)
         for (i in 0 until count) {
             val pl = activePointLights[i]
@@ -455,6 +455,7 @@ float cascadeLit(sampler2D tex, mat4 lpv, float texel, float texelW, float range
 }
 
 float sampleShadowPCF(vec3 worldPos, vec3 normal) {
+    if (u_shadowTexel == 0.0) return 1.0;
     float ndl = dot(normal, u_sunDir);
     if (ndl <= 0.0) return 0.0;
     float nearEdge;

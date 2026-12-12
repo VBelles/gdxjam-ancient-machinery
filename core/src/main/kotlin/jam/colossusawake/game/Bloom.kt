@@ -80,6 +80,17 @@ class Bloom : Disposable {
         Gdx.gl.glDisable(GL20.GL_CULL_FACE)
         Gdx.gl.glDisable(GL20.GL_BLEND)
 
+        if (strength == 0f) {
+            Gdx.gl.glViewport(0, 0, Gdx.graphics.backBufferWidth, Gdx.graphics.backBufferHeight)
+            s.colorBufferTexture.bind(0)
+            composite.bind()
+            composite.setUniformi("u_scene", 0)
+            composite.setUniformf("u_strength", 0f)
+            quad.render(composite, GL20.GL_TRIANGLES)
+            Gdx.gl.glDepthMask(true)
+            return
+        }
+
         a.begin()
         s.colorBufferTexture.bind(0)
         extract.bind()
@@ -246,6 +257,7 @@ vec3 antialias(vec3 center) {
 }
 
 void main() {
+    if (u_strength == 0.0) { fragColor = texture(u_scene, v_uv); return; }
     vec3 s = antialias(texture(u_scene, v_uv).rgb);
     vec3 g = texture(u_glow, v_uv).rgb;
     vec3 r = texture(u_rays, v_uv).rgb;

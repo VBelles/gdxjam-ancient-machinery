@@ -22,8 +22,23 @@ fun main() {
         for (i in raw.indices) raw[i] = padValue(i)
         true
     }
-    WebApplication(ColossusAwake(touchScreen = mobile), config)
+    WebApplication(ColossusAwake(touchScreen = mobile, softwareRenderer = { isSoftwareRenderer() }), config)
 }
+
+// Query the game's existing context after creation. Hidden renderer details are inconclusive.
+@JSBody(script = """
+    try {
+        var canvas = document.getElementById('canvas') || document.querySelector('canvas');
+        var gl = canvas && canvas.getContext('webgl2');
+        if (!gl) return false;
+        var info = gl.getExtension('WEBGL_debug_renderer_info');
+        var name = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+        return /swiftshader|llvmpipe|softpipe|swrast|software rasterizer|microsoft basic render driver|lavapipe/i.test(name);
+    } catch (e) {
+        return false;
+    }
+""")
+private external fun isSoftwareRenderer(): Boolean
 
 /**
  * Detects a touch-first device (phone/tablet). When found, configures mobile viewport & web-app

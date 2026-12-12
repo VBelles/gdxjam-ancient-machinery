@@ -14,7 +14,8 @@ import kotlin.math.sqrt
 /** Endless desert terrain: a camera-centred grid displaced by [Terrain.height] and lit like the rest of the scene. */
 class InfiniteGround(private val stretch: Float) : Disposable {
     private val tiles = Array(TILES * TILES) { BoundingBox().inf() }
-    private val mesh = buildGrid(stretch, tiles)
+    private val full = buildGrid(stretch, tiles, CELLS)
+    private var coarse: Mesh? = null
     private val program = shader(VERTEX, FRAGMENT)
 
     /** Shockwave ripples: (x, z, radius, amplitude) for up to [FightFx.MAX_WAVES] waves. */
@@ -47,21 +48,25 @@ class InfiniteGround(private val stretch: Float) : Disposable {
 
         // The procedural height field stays between -9 and 69 metres. Include
         // overlapping waves and the charge wake, and submit adjacent tiles together.
+        val potato = Settings.preset == GraphicsQuality.POTATO
+        val mesh = if (potato) coarse ?: buildGrid(stretch, tiles, CELLS / 2).also { coarse = it } else full
+        val indices = if (potato) INDICES / 4 else INDICES
         mesh.bind(program)
         var start = 0
         for (i in tiles.indices) {
             val b = tiles[i]
             if (camera.frustum.boundsInFrustum(camPos.x + b.centerX, 30f, camPos.z + b.centerZ,
                     b.width * 0.5f, 46f, b.depth * 0.5f)) continue
-            if (i > start) mesh.render(program, GL20.GL_TRIANGLES, start * INDICES, (i - start) * INDICES, false)
+            if (i > start) mesh.render(program, GL20.GL_TRIANGLES, start * indices, (i - start) * indices, false)
             start = i + 1
         }
-        if (start < tiles.size) mesh.render(program, GL20.GL_TRIANGLES, start * INDICES, (tiles.size - start) * INDICES, false)
+        if (start < tiles.size) mesh.render(program, GL20.GL_TRIANGLES, start * indices, (tiles.size - start) * indices, false)
         mesh.unbind(program)
     }
 
     override fun dispose() {
-        mesh.dispose()
+        full.dispose()
+        coarse?.dispose()
         program.dispose()
     }
 
@@ -73,15 +78,17 @@ class InfiniteGround(private val stretch: Float) : Disposable {
         const val TILE = CELLS / TILES
         const val INDICES = TILE * TILE * 6
 
-        fun buildGrid(stretch: Float, tiles: Array<BoundingBox>): Mesh {
-            val side = CELLS + 1
-            val half = CELLS * STEP * 0.5f
+        fun buildGrid(stretch: Float, tiles: Array<BoundingBox>, cells: Int): Mesh {
+            val tileSize = cells / TILES
+            val step = STEP * CELLS / cells
+            val side = cells + 1
+            val half = cells * step * 0.5f
             val verts = FloatArray(side * side * 3)
             var v = 0
             for (z in 0 until side) for (x in 0 until side) {
                 // The camera translates the grid but never changes its radial spacing.
-                val dx = x * STEP - half
-                val dz = z * STEP - half
+                val dx = x * step - half
+                val dz = z * step - half
                 val r = sqrt(dx * dx + dz * dz) / half
                 val t = (r / 0.70f).coerceIn(0f, 1f)
                 val outer = ((r - 0.70f) / 0.30f).coerceAtLeast(0f)
@@ -90,15 +97,15 @@ class InfiniteGround(private val stretch: Float) : Disposable {
                 verts[v++] = 0f
                 verts[v++] = dz * scale
             }
-            val idx = ShortArray(CELLS * CELLS * 6)
+            val idx = ShortArray(cells * cells * 6)
             var i = 0
             for (tile in tiles.indices) {
-                val x0 = (tile % TILES) * TILE
-                val z0 = (tile / TILES) * TILE
-                for (z in z0..z0 + TILE) for (x in x0..x0 + TILE) {
+                val x0 = (tile % TILES) * tileSize
+                val z0 = (tile / TILES) * tileSize
+                for (z in z0..z0 + tileSize) for (x in x0..x0 + tileSize) {
                     val a = z * side + x
                     tiles[tile].ext(verts[a * 3], 0f, verts[a * 3 + 2])
-                    if (x == x0 + TILE || z == z0 + TILE) continue
+                    if (x == x0 + tileSize || z == z0 + tileSize) continue
                     val b = (a + 1).toShort()
                     val c = (a + side).toShort()
                     idx[i++] = a.toShort(); idx[i++] = c; idx[i++] = b

@@ -254,14 +254,13 @@ fun jaggedBasaltMesh(subdivide: Boolean = true): Mesh {
  * Chamfered, slightly irregular weathered stone block (radius ~0.55) that breaks up rigid
  * 90-degree voxel staircases into organic ancient cyclopean stonework.
  */
-fun weatheredStoneMesh(): Mesh {
+fun weatheredStoneMesh(sub: Int = 2): Mesh {
     // Start from a 2x2 subdivided cube projected softly toward a rounded-beveled boulder block.
     val faces = arrayOf(
         floatArrayOf(1f, 0f, 0f), floatArrayOf(-1f, 0f, 0f),
         floatArrayOf(0f, 1f, 0f), floatArrayOf(0f, -1f, 0f),
         floatArrayOf(0f, 0f, 1f), floatArrayOf(0f, 0f, -1f),
     )
-    val sub = 2
     val grid = sub + 1
     val vertsPerFace = grid * grid
     val trisPerFace = sub * sub * 2

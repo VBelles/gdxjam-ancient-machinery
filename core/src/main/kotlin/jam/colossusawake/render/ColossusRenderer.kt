@@ -43,7 +43,16 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
 
     /** Draws the rocks with the coarse mesh; for a Colossus far enough away that the facets can't be seen. */
     var lowDetail = false
-    private val ledgeMesh = weatheredStoneMesh()
+    var coarse = false
+        set(value) {
+            if (field == value) return
+            field = value
+            ledgeMesh.dispose()
+            ledgeMesh = weatheredStoneMesh(if (value) 1 else 2)
+            ledgeData = FloatArray(0)
+            rebuild()
+        }
+    private var ledgeMesh = weatheredStoneMesh()
     private val shader = shader(VERTEX, withDisplayOutput(FRAGMENT, displayOutput))
 
     private val gearMesh = gearMesh(12)
@@ -161,8 +170,17 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
         var lo = 0
         val p = Vector3()
         for (part in colossus.parts) {
+            // Merge nearby surface stones only. Keep ledges and weak points intact.
+            val nx = (part.sx + 2) / 3
+            val ny = (part.sy + 2) / 3
+            val occupied = if (coarse) BooleanArray(nx * ny * ((part.sz + 2) / 3)) else null
             for (z in 0 until part.sz) for (y in 0 until part.sy) for (x in 0 until part.sx) {
                 if (!part.isSurface(x, y, z)) continue
+                if (occupied != null && part[x, y, z] == Material.STONE) {
+                    val index = (z / 3 * ny + y / 3) * nx + x / 3
+                    if (occupied[index]) continue
+                    occupied[index] = true
+                }
                 part.center(x, y, z, p)
                 val mat = part[x, y, z]
                 val seed = ((x * 73856093) xor (y * 19349663) xor (z * 83492791) xor (part.bone * 2654435)).and(0xffff) / 65535f
@@ -207,7 +225,7 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
                 data[offset++] = mat.toFloat()
                 data[offset++] = seed
                 data[offset++] = ao
-                data[offset++] = if (rock) 1f else 0f
+                data[offset++] = if (!rock) 0f else if (coarse) 2.45f else 1f
                 data[offset++] = mnx
                 data[offset++] = mny
                 data[offset++] = mnz
@@ -415,6 +433,7 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
             shader.setUniformf("u_stepStrength", colossus.stepStrength)
             shader.setUniform4fv("u_hitPos[0]", hitPosUniform, 0, hitPosUniform.size)
             shader.setUniform4fv("u_hitDir[0]", hitDirUniform, 0, hitDirUniform.size)
+            shader.setUniformi("u_coarse", if (coarse) 1 else 0)
             shader.setUniformf("u_collapseTime", collapseTime)
             shader.setUniformf("u_assembly", assembly)
             shader.setUniformf("u_eyeGlow", if (dormant) 0f else colossus.eyeGlow)
@@ -655,7 +674,7 @@ void main() {
         1.54 + 0.24 * flowB + 0.14 * h2,
         1.40 - 0.18 * flowA + 0.14 * h3
     );
-    vec3 scale = isRock ? rockScale : vec3(u_cell * 1.04, u_cell * 0.99, u_cell * 1.04);
+    vec3 scale = isRock ? rockScale * a_inst1.w : vec3(u_cell * 1.04, u_cell * 0.99, u_cell * 1.04);
     vec3 jitter = isRock
         ? (vec3(h1, h2, h3) - 0.5) * (u_cell * 0.14) - a_inst2.xyz * (u_cell * 0.10)
         : vec3(0.0);
@@ -863,6 +882,7 @@ in vec3 v_local;
 in float v_energy;
 in float v_ridge;
 in float v_buried;
+uniform bool u_coarse;
 flat in vec4 v_mat;
 in vec3 v_facetPos;
 uniform vec3 u_camPos;
@@ -912,9 +932,9 @@ void main() {
     float voxelAO = v_mat.z;
 
     // Bone-space strata plus fine grain, so the voxels do not checkerboard.
-    float strata = snoise(v_bonePos.xy * 0.34 + vec2(0.0, v_bonePos.z * 0.22)) * 0.62 +
+    float strata = u_coarse ? seed : snoise(v_bonePos.xy * 0.34 + vec2(0.0, v_bonePos.z * 0.22)) * 0.62 +
                    snoise(v_bonePos.zy * 0.72 + vec2(3.1, -1.7)) * 0.38;
-    float grain = 0.5 * (snoise(v_bonePos.xy * 2.1 + v_local.xy * 1.4) + snoise(v_bonePos.zy * 2.1 + v_local.zy * 1.4));
+    float grain = u_coarse ? 0.5 : 0.5 * (snoise(v_bonePos.xy * 2.1 + v_local.xy * 1.4) + snoise(v_bonePos.zy * 2.1 + v_local.zy * 1.4));
     float fineMod = mix(1.0, 0.80 + 0.38 * grain, detailFade);
 
     // Dark bronze-basalt body with warm sandstone, reads well against the sky.
@@ -937,7 +957,7 @@ void main() {
     }
 
     // Organic volcanic basalt normal map + Cook-Torrance GGX PBR (obsidian stone vs forged blackened bronze)
-    vec3 surfN = perturbNormal(v_world, n, strata * 0.55 + grain * 0.45, (isBronze ? 0.16 : 0.30) * detailFade);
+    vec3 surfN = u_coarse ? n : perturbNormal(v_world, n, strata * 0.55 + grain * 0.45, (isBronze ? 0.16 : 0.30) * detailFade);
     // Smooth terminator across the limb, with less direct light in enclosed cracks.
     float facing = smoothstep(-0.09, 0.18, dot(macroN, u_lightDir));
     float shadow = mix(0.25, 1.0, facing * smoothstep(0.22, 0.75, voxelAO));
@@ -973,7 +993,7 @@ void main() {
     color += vec3(1.35, 0.20, 0.035) * coreAtten * (0.20 + 0.80 * coreDot) * corePulse * glowAmt;
 
     // Razor-thin smoldering volcanic fissures burning strictly in the deepest cavities & joints
-    float veinField = snoise(v_bonePos.xy * 0.62 + vec2(u_time * 0.05, -u_time * 0.07)) *
+    float veinField = u_coarse ? seed : snoise(v_bonePos.xy * 0.62 + vec2(u_time * 0.05, -u_time * 0.07)) *
                       snoise(v_bonePos.zy * 0.72 - vec2(u_time * 0.04, v_bonePos.x * 0.28));
     float veinMask = smoothstep(0.46, 0.74, veinField);
     float deepCrevice = 1.0 - smoothstep(0.18, 0.42, voxelAO);

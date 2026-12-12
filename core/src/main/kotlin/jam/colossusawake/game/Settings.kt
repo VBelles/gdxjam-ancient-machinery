@@ -11,10 +11,16 @@ object Settings {
     var cameraSpeed = 1f
     var invertY = false
 
+    // Preserve the saved indices of Low, Medium, High and Auto.
     const val AUTO = 3
+    private const val POTATO = 4
     private val benchmark = AutoQuality()
     private var measured = GraphicsQuality.MEDIUM
-    val preset get() = if (quality == AUTO) measured else GraphicsQuality.entries[quality]
+    val preset get() = when (quality) {
+        AUTO -> measured
+        POTATO -> GraphicsQuality.POTATO
+        else -> GraphicsQuality.entries[quality]
+    }
     var quality = 2
         set(value) {
             field = value
@@ -45,7 +51,7 @@ object Settings {
         cameraSpeed = p.getFloat("cameraSpeed", cameraSpeed)
         invertY = p.getBoolean("invertY", invertY)
         val web = Gdx.app.type == com.badlogic.gdx.Application.ApplicationType.WebGL
-        quality = p.getInteger("quality", if (web) AUTO else 2).coerceIn(0, AUTO)
+        quality = p.getInteger("quality", if (web) AUTO else 2).coerceIn(0, POTATO)
         measured = GraphicsQuality.entries[p.getInteger("autoQuality", 1).coerceIn(0, 2)]
         checkpoint = p.getInteger("checkpoint", checkpoint)
     }

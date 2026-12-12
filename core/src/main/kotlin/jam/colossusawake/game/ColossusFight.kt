@@ -46,10 +46,6 @@ class ColossusFight(
     }
     var rally = 0
         private set
-    var banner = ""
-        private set
-    var bannerTime = 0f
-        private set
     var hitStop = 0f
     var shake = 0f
     var flash = 0f
@@ -235,11 +231,6 @@ class ColossusFight(
         phaseTime = 0f
     }
 
-    private fun setBanner(text: String, seconds: Float) {
-        banner = text
-        bannerTime = seconds
-    }
-
     private val promptPos = Vector3()
 
     fun harpoonPrompt(): Vector3? =
@@ -250,7 +241,6 @@ class ColossusFight(
     fun update(dt: Float, time: Float) {
         clock = time
         phaseTime += dt
-        bannerTime = max(0f, bannerTime - dt)
         colossus.chestCoreWorldPos(chest)
         playerCenter.set(controller.body.pos).add(0f, 1.0f, 0f)
 
@@ -543,7 +533,6 @@ class ColossusFight(
             fx.burst(tmpA.set(harpoonBase.x, 0.5f, harpoonBase.z), 5f, 0.9f, 0x6cf0ff)
             hitStop = max(hitStop, 0.1f)
             shake = max(shake, 0.6f)
-            setBanner("GRAB THE HARPOON CHAIN", 3.2f)
         }
     }
 
@@ -592,11 +581,10 @@ class ColossusFight(
         fx.burst(tmpA.set(harpoonBase).add(0f, 1.2f, 0f), 5f, 0.7f, 0xffd24a)
         Audio.play("gear_crank", 0.9f, pitch = 0.8f, jitter = 0.03f)
         shake = max(shake, 0.35f)
-        setBanner("", 0f)
     }
 
     /** Point [u] (0 harpoon tip .. 1 chest) along the chain's sagging curve, matching [FightFx.setChain]. */
-    private fun chainPoint(u: Float, out: Vector3): Vector3 = out.set(harpoonTip).lerp(chest, u).also { it.y -= CHAIN_SAG * 4f * u * (1f - u) }
+    private fun chainPoint(u: Float, out: Vector3): Vector3 = FightFx.chainPoint(harpoonTip, chest, u, out)
 
     private fun updateLaunch(dt: Float) {
         colossus.holdKneelingPose()
@@ -637,7 +625,6 @@ class ColossusFight(
             enter(Phase.STRIKE)
             controller.scriptYaw = atan2(headFwdXZ().x, headFwdXZ().z)
             fx.burst(tmpA.set(controller.body.pos).add(0f, 0.3f, 0f), 3.5f, 0.6f, 0xffd24a)
-            setBanner("STRIKE THE CORE!", 6f)
         }
     }
 
@@ -1104,7 +1091,6 @@ class ColossusFight(
         flash = max(flash, 0.75f)
         if (hearts <= 0) {
             enter(Phase.DEFEAT)
-            setBanner("", 2.8f)
             fx.hideOrb()
             rogue.deathTime = 0f
         }

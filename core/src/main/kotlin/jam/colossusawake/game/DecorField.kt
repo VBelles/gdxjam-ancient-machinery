@@ -78,6 +78,7 @@ class DecorField(
     }
 
     fun render(camera: Camera, center: Vector3, shader: ShaderProgram) {
+        val range = if (Settings.preset == GraphicsQuality.POTATO) minOf(distance, 32f) else distance
         for (k in models.indices) {
             val model = models[k]
             val pool = instances[k]
@@ -88,8 +89,8 @@ class DecorField(
                 val dx = p.x - center.x
                 val dz = p.z - center.z
                 val d2 = dx * dx + dz * dz
-                if (d2 >= distance * distance || !camera.frustum.sphereInFrustum(p, model.radius * obj.scale)) continue
-                val t = ((distance - sqrt(d2)) / (distance * 0.25f)).coerceIn(0f, 1f)
+                if (d2 >= range * range || !camera.frustum.sphereInFrustum(p, model.radius * obj.scale)) continue
+                val t = ((range - sqrt(d2)) / (range * 0.25f)).coerceIn(0f, 1f)
                 data[n++] = p.x
                 data[n++] = p.y
                 data[n++] = p.z

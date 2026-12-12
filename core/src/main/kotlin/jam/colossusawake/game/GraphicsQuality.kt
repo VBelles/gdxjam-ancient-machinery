@@ -3,7 +3,8 @@ package jam.colossusawake.game
 enum class GraphicsQuality(val pixels: Int, val nearShadow: Int, val farShadow: Int, val bloom: Float) {
     LOW(1280 * 720, 1024, 1024, 0.6f),
     MEDIUM(1920 * 1080, 2048, 2048, 0.85f),
-    HIGH(Int.MAX_VALUE, 2048, 4096, 1f);
+    HIGH(Int.MAX_VALUE, 2048, 4096, 1f),
+    POTATO(480 * 270, 1, 1, 0f);
 
     fun scale(width: Int, height: Int) =
         kotlin.math.sqrt(pixels.toDouble() / width / height).coerceAtMost(1.0)

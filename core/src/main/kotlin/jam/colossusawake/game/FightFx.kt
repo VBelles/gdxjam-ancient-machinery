@@ -2,6 +2,7 @@ package jam.colossusawake.game
 
 import com.badlogic.gdx.graphics.Mesh
 import com.badlogic.gdx.math.MathUtils
+import com.badlogic.gdx.math.Quaternion
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
 import kotlin.math.PI
@@ -88,10 +89,13 @@ class FightFx : Disposable {
     private val stomp = FloatArray(4)
     private val wake = FloatArray(4)
 
-    private val chainMat = glow(0xffb830, 2.6f)
-    private val chainBeads = Array(CHAIN_BEADS) { StandardNode(sphere, chainMat) }
-    private val chainTipMat = glow(0xfff0b0, 3.4f)
-    private val chainTip = StandardNode(sphere, chainTipMat)
+    private val linkMesh = own(PolyhedronBuilder.createTorusMesh(1f, 0.21f, 4, 10))
+    private val bronze = StandardMaterial(Colors.hexToLinear(0xad652b), Colors.hexToLinear(0xff7618), 0.36f, 0.32f, 0.7f)
+    private val charged = glow(0xffbc42, 2f)
+    private val links = Array(CHAIN_LINKS) { StandardNode(linkMesh, if (it % 4 == 0) charged else bronze).apply { useQuaternion = true } }
+    private val linkTwist = Quaternion()
+    private val tangent = Vector3()
+    private val chainTip = StandardNode(octa, glow(0xfff0b0, 3.4f))
 
     private val beamMat = flat(0xffd24a, 0f)
     private val beam = BasicNode(beamMesh, beamMat)
@@ -129,7 +133,7 @@ class FightFx : Disposable {
         for (l in lanes) { all.add(l.frame); all.add(l.fill) }
         all.add(shield)
         all.addAll(runeNodes); all.addAll(runeHalos)
-        all.addAll(chainBeads); all.add(chainTip)
+        all.addAll(links); all.add(chainTip)
         all.add(beam)
         for (n in all) {
             n.visible = false
@@ -421,36 +425,34 @@ class FightFx : Disposable {
 
     fun setChain(from: Vector3?, to: Vector3?, progress: Float, time: Float, start: Float = 0f) {
         if (from == null || to == null || progress <= 0.001f || start >= 0.999f) {
-            for (b in chainBeads) b.visible = false
+            for (b in links) b.visible = false
             chainTip.visible = false
             return
         }
-        val sag = ColossusFight.CHAIN_SAG
-        val scroll = (time * 0.9f) % 1f
-        for (i in 0 until CHAIN_BEADS) {
-            val u = ((i + scroll) / CHAIN_BEADS)
-            val n = chainBeads[i]
-            if (u > progress || u < start) {
-                n.visible = false
-                continue
-            }
-            n.visible = true
-            n.position.set(
-                MathUtils.lerp(from.x, to.x, u),
-                MathUtils.lerp(from.y, to.y, u) - sag * 4f * u * (1f - u),
-                MathUtils.lerp(from.z, to.z, u),
-            )
-            val s = 0.2f + 0.05f * sin(time * 6f + i)
-            n.scale.set(s, s, s)
+        val end = progress.coerceIn(0f, 1f)
+        charged.emissiveIntensity = 1.65f + 0.75f * sin(time * 7f)
+        for (i in links.indices) {
+            val lo = maxOf(start, i.toFloat() / CHAIN_LINKS)
+            val hi = minOf(end, (i + 1f) / CHAIN_LINKS)
+            val link = links[i]
+            link.visible = hi - lo > 0.0001f
+            if (!link.visible) continue
+
+            val u = (lo + hi) * 0.5f
+            chainPoint(from, to, u, link.position)
+            // The curve derivative gives both the orientation and the local link spacing.
+            tangent.set(to).sub(from)
+            tangent.y -= ColossusFight.CHAIN_SAG * 4f * (1f - 2f * u)
+            val pitch = tangent.len() * (hi - lo)
+            val twist = (i % 2) * MathUtils.PI * 0.5f + 0.35f + 0.15f * sin(time * 4f - u * 8f)
+            linkTwist.setFromAxisRad(Vector3.Y, twist)
+            link.quaternion.setFromCross(Vector3.Y, tangent.nor()).mul(linkTwist)
+            link.scale.set(pitch * 0.32f, pitch * 0.66f, pitch * 0.46f)
         }
-        val tu = progress.coerceIn(0f, 1f)
-        chainTip.visible = true
-        chainTip.position.set(
-            MathUtils.lerp(from.x, to.x, tu),
-            MathUtils.lerp(from.y, to.y, tu) - sag * 4f * tu * (1f - tu),
-            MathUtils.lerp(from.z, to.z, tu),
-        )
-        chainTip.scale.set(0.5f, 0.5f, 0.5f)
+        chainTip.visible = end > start
+        chainPoint(from, to, end, chainTip.position)
+        chainTip.rotY = time * 4f
+        chainTip.scale.set(0.39f, 0.6f, 0.39f)
     }
 
     fun setBeam(base: Vector3?, height: Float, alpha: Float) {
@@ -652,7 +654,10 @@ class FightFx : Disposable {
         private const val WARD_HEX = 0x9fe4ff
         private const val DUST_HEX = 0xb08a5e
         private const val CHIP_HEX = 0x5a4632
-        private const val CHAIN_BEADS = 30
+        private const val CHAIN_LINKS = 48
+
+        fun chainPoint(from: Vector3, to: Vector3, u: Float, out: Vector3): Vector3 =
+            out.set(from).lerp(to, u).also { it.y -= ColossusFight.CHAIN_SAG * 4f * u * (1f - u) }
         private const val MAX_SHARDS = 140
         private const val SHARD_GRAVITY = 20f
         const val SHARD_STONE = 0

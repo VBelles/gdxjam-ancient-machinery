@@ -329,7 +329,7 @@ class Menu(private val ui: Ui, private val host: Host, private val touch: Boolea
                 Item("Sound Effects", slider = { v -> v?.let { Settings.sfx = it }; Settings.sfx }),
                 Item("Camera Speed", slider = { v -> v?.let { Settings.cameraSpeed = 0.4f + it * 1.6f }; (Settings.cameraSpeed - 0.4f) / 1.6f }),
                 Item("Invert Camera", toggle = { v -> v?.let { Settings.invertY = it }; Settings.invertY }),
-                Item("Graphics", choices = arrayOf("Low", "Medium", "High", "Auto"), choice = { v -> v?.let { Settings.quality = it }; Settings.quality }),
+                Item("Graphics", choices = arrayOf("Low", "Medium", "High", "Auto", "Potato"), choice = { v -> v?.let { Settings.quality = it }; Settings.quality }),
                 Item("Back", action = { back() }),
             )
             Screen.CREDITS, Screen.ROLL, Screen.NONE -> emptyList()
