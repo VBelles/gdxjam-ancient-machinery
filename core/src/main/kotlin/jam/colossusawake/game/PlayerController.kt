@@ -457,7 +457,7 @@ class PlayerController(
         const val HANG_VY = 3f
         const val DODGE_HOP = 0.2f
         const val DODGE_SPEED = 8.5f
-        const val SPRINT_BOOST = 1.32f
+        const val SPRINT_BOOST = 1.40f
         const val DODGE_DURATION = 0.36f
         const val DODGE_IFRAMES = 0.30f
     }

@@ -603,9 +603,25 @@ class RogueCharacter : Disposable {
         // --- LAYER 2: UPPER BODY + TWO-HANDED GREATSWORD ---
         var ikSideHint = comboSide
         floorBlend = if (upperState == "attack") 0f else min(1f, floorBlend + dt / FLOOR_EASE)
-        if (upperState != "pose") {
-            idleHandL.position.set(-0.36f, -0.24f, 0.07f)
-            idleHandR.position.set(0.36f, -0.24f, 0.07f)
+        val free = !swordModel.visible && upperState != "pose"
+        if (free) {
+            val running = upperState == "run"
+            val swing = sin(runPhase - 0.12f)
+            val breath = sin(t * 2.1f)
+            for (side in -1..1 step 2) {
+                val hand = if (side < 0) idleHandL else idleHandR
+                val forward = -side * swing
+                when {
+                    running -> dampPos(hand, side * (0.36f - 0.055f * forward),
+                        -0.13f + 0.16f * forward + 0.09f * forward * forward,
+                        0.14f + 0.38f * forward, 21f, dt)
+                    upperState == "jump" -> dampPos(hand, side * (0.48f + 0.20f * sin(PI * airT).toFloat()),
+                        -0.12f, 0.13f + side * 0.14f, 14f, dt)
+                    upperState == "dodge" -> dampPos(hand, side * 0.31f, 0.12f, 0.38f, 20f, dt)
+                    else -> dampPos(hand, side * 0.37f, -0.325f + breath * 0.009f,
+                        0.085f + side * 0.035f + breath * 0.018f, 12f, dt)
+                }
+            }
         }
         when (upperState) {
             "dead" -> {
@@ -643,7 +659,7 @@ class RogueCharacter : Disposable {
             }
             "idle" -> {
                 val breath = sin(t * 2.1f)
-                val s = comboSide
+                val s = if (free) 0.2f else comboSide
                 dampRot(torso, 0.07f + breath * 0.02f, s * 0.24f, 0f, 10f, dt)
                 dampRot(head, -0.05f, -s * 0.34f, 0f, 10f, dt)
                 val px = if (s > 0f) 0.26f else -0.18f
@@ -651,20 +667,25 @@ class RogueCharacter : Disposable {
                 dampRot(swordRig, 0f, 0f, s * 0.16f, 10f, dt)
                 swordYawGrp.rotY = dampVal(swordYawGrp.rotY, s * 1.62f, 10f, dt)
                 swordPitchGrp.rotX = dampVal(swordPitchGrp.rotX, 0.28f + breath * 0.025f, 10f, dt)
-                if (lowerState == "idle" || lowerState == "run") dragTipOnFloor(floorY + 0.02f)
+                if (!free && (lowerState == "idle" || lowerState == "run")) dragTipOnFloor(floorY + 0.02f)
             }
             "run" -> {
                 val w = runPhase
                 val osc = sin(w)
-                val s = comboSide
-                dampRot(torso, 0.30f, s * 0.26f + osc * 0.08f, -s * 0.04f, 14f, dt)
-                dampRot(head, -0.20f, -s * 0.26f - osc * 0.06f, 0f, 14f, dt)
-                val px = if (s > 0f) 0.30f else -0.22f
-                dampPos(swordRig, px, 0.06f + abs(osc) * 0.02f, 0.32f, 14f, dt)
-                dampRot(swordRig, 0f, 0f, s * 0.14f, 14f, dt)
-                swordYawGrp.rotY = dampVal(swordYawGrp.rotY, s * 2.26f + osc * 0.04f, 14f, dt)
-                swordPitchGrp.rotX = dampVal(swordPitchGrp.rotX, 0.74f - abs(osc) * 0.04f, 14f, dt)
-                if (lowerState == "run") dragTipOnFloor(floorY + 0.02f)
+                if (free) {
+                    dampRot(torso, 0.17f, osc * 0.34f, -osc * 0.045f, 18f, dt)
+                    dampRot(head, -0.17f, -osc * 0.18f, 0f, 18f, dt)
+                } else {
+                    val s = comboSide
+                    dampRot(torso, 0.30f, s * 0.26f + osc * 0.08f, -s * 0.04f, 14f, dt)
+                    dampRot(head, -0.20f, -s * 0.26f - osc * 0.06f, 0f, 14f, dt)
+                    val px = if (s > 0f) 0.30f else -0.22f
+                    dampPos(swordRig, px, 0.06f + abs(osc) * 0.02f, 0.32f, 14f, dt)
+                    dampRot(swordRig, 0f, 0f, s * 0.14f, 14f, dt)
+                    swordYawGrp.rotY = dampVal(swordYawGrp.rotY, s * 2.26f + osc * 0.04f, 14f, dt)
+                    swordPitchGrp.rotX = dampVal(swordPitchGrp.rotX, 0.74f - abs(osc) * 0.04f, 14f, dt)
+                    if (lowerState == "run") dragTipOnFloor(floorY + 0.02f)
+                }
             }
             "jump" -> {
                 val s = comboSide
@@ -845,9 +866,9 @@ class RogueCharacter : Disposable {
     private fun updateTwoHandedArmIK(sideSign: Float) {
         root.updateWorldMatrices(null)
         val armed = swordModel.visible
-        ikPole.set(1.08f, -0.26f, -0.32f)
+        if (!armed) ikPole.set(0.18f, -0.25f, -1f) else ikPole.set(1.08f, -0.26f, -0.32f)
         solveDetachedArmIK(rightArm, if (armed) gripTop else idleHandR, ikPole, 0.075f)
-        ikPole.set(-1.08f, -0.26f, -0.32f - (if (armed && sideSign > 0f) 0.14f else 0f))
+        if (!armed) ikPole.set(-0.18f, -0.25f, -1f) else ikPole.set(-1.08f, -0.26f, -0.32f - (if (armed && sideSign > 0f) 0.14f else 0f))
         solveDetachedArmIK(leftArm, if (armed) gripBottom else idleHandL, ikPole, 0.075f)
     }
 

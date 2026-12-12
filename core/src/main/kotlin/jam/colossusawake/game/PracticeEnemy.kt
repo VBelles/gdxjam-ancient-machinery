@@ -1,6 +1,7 @@
 package jam.colossusawake.game
 
 import com.badlogic.gdx.math.MathUtils
+import com.badlogic.gdx.math.Quaternion
 import com.badlogic.gdx.math.Vector3
 import kotlin.math.PI
 import kotlin.math.atan2
@@ -52,6 +53,17 @@ class PracticeEnemy(
     override val alive: Boolean get() = state != State.DEAD
     var hitsTaken = 0
         private set
+    // The carried relic sits flush against the back, with its tip above the shoulder.
+    fun alignRelic(relic: SceneNode) {
+        root.updateWorldMatrix(null)
+        rig.bodyGrp.updateWorldMatrix(root.worldMatrix)
+        relic.position.set(0.08f, 1.38f, -0.36f).mul(rig.bodyGrp.worldMatrix)
+        rig.bodyGrp.getWorldQuaternion(relic.quaternion).mul(backMount)
+        relic.useQuaternion = true
+    }
+
+    private val backMount = Quaternion().setFromAxisRad(Vector3.Z, -0.56f).mul(Quaternion().setFromAxisRad(Vector3.X, -MathUtils.PI * 0.5f))
+
     val bob: Float get() = rig.bodyGrp.position.y
 
     private val warded = fierce

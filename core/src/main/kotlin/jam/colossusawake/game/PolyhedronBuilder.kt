@@ -689,6 +689,39 @@ object PolyhedronBuilder {
         return buildNonIndexedMesh(verts)
     }
 
+    /** Tapered strands and detached sparks share one mesh per winding direction. */
+    fun createSealStrands(hand: Float): Mesh {
+        val verts = ArrayList<Float>()
+        for (i in 0..4) {
+            val phase = i * MathUtils.PI2 / 5f
+            var left = Vector3()
+            var right = Vector3()
+            for (j in 0..26) {
+                val u = j / 26f
+                val width = sin(u * MathUtils.PI)
+                val angle = phase + hand * (u * 3.4f + 0.26f * sin(8f * u + phase))
+                val r = (0.13f + 0.85f * width) * (1f + 0.1f * sin(13f * u + phase))
+                val y = (u * 2f - 1f) * (1.12f + 0.11f * cos(phase))
+                val w = 0.045f * width * (1f + 0.55f * sin(15f * u + phase))
+                val a = Vector3(r * cos(angle - w), y - w, r * sin(angle - w))
+                val b = Vector3(r * cos(angle + w), y + w, r * sin(angle + w))
+                if (j > 1) appendFlatTri(verts, left, right, a)
+                if (j in 1..25) {
+                    appendFlatTri(verts, right, b, a)
+                }
+                left = a
+                right = b
+                if (j % 4 == 2) {
+                    val p = Vector3(a).scl(1.13f + 0.13f * sin(phase + j))
+                    val tip = Vector3(p).add(0.01f, 0.078f, 0f)
+                    val edge = Vector3(p).add(0.023f, 0.025f, 0.021f)
+                    appendFlatTri(verts, p, edge, tip)
+                }
+            }
+        }
+        return buildNonIndexedMesh(verts)
+    }
+
     /** Flat-shaded torus in the XY plane. */
     fun createTorusMesh(
         radius: Float,

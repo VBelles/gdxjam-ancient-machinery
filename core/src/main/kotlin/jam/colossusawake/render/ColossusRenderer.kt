@@ -354,14 +354,33 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
         mesh.unbind(s)
     }
 
-    fun render(camera: Camera, time: Float, sanctuaryX: Float = 0f, sanctuaryZ: Float = 92f) {
+    // The ending reuses the living skeleton for every member of the horde.
+    // Keep the launch transforms immutable from the first fracture to the credits.
+    private val collapseBones = FloatArray(MAX_BONES * 16)
+    private val collapseOrigin = Vector3()
+
+    private fun copyBones(out: FloatArray) {
+        for ((i, bone) in colossus.skeleton.bones.withIndex()) System.arraycopy(bone.world.`val`, 0, out, i * 16, 16)
+    }
+
+    fun captureCollapsePose() {
+        copyBones(collapseBones)
+        collapseOrigin.set(colossus.position)
+    }
+
+    fun render(
+        camera: Camera, time: Float, sanctuaryX: Float = 0f, sanctuaryZ: Float = 92f,
+        collapseTime: Float = 0f, assembly: Float = colossus.assembly,
+    ) {
         if (alpha <= 0.005f) return
-        val dormant = colossus.assembly == 0f
+        val dormant = assembly == 0f
         if (resting != dormant) uploadInstances(dormant)
-        val rocks = colorRocks(camera)
+        val collapsing = collapseTime > 0f
+        val rocks = if (collapsing) rockMesh else colorRocks(camera)
         val fading = alpha < 0.999f
         val bones = colossus.skeleton.bones
-        for ((i, bone) in bones.withIndex()) System.arraycopy(bone.world.`val`, 0, boneMatrices, i * 16, 16)
+        if (!collapsing) copyBones(boneMatrices)
+        val transforms = if (collapsing) collapseBones else boneMatrices
 
         colossus.eyeWorldPos(0, eyePos0)
         colossus.eyeWorldPos(1, eyePos1)
@@ -388,7 +407,7 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
         fun drawParts() {
             shader.bind()
             shader.setUniformMatrix("u_projView", camera.combined)
-            shader.setUniformMatrix4fv("u_bones[0]", boneMatrices, 0, bones.size * 16)
+            shader.setUniformMatrix4fv("u_bones[0]", transforms, 0, bones.size * 16)
             shader.setUniformf("u_cell", colossus.cell)
             shader.setUniformf("u_time", time)
             shader.setUniformf("u_gaitPhase", colossus.gaitPhase)
@@ -396,10 +415,11 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
             shader.setUniformf("u_stepStrength", colossus.stepStrength)
             shader.setUniform4fv("u_hitPos[0]", hitPosUniform, 0, hitPosUniform.size)
             shader.setUniform4fv("u_hitDir[0]", hitDirUniform, 0, hitDirUniform.size)
-            shader.setUniformf("u_assembly", colossus.assembly)
-            shader.setUniformf("u_eyeGlow", colossus.eyeGlow)
+            shader.setUniformf("u_collapseTime", collapseTime)
+            shader.setUniformf("u_assembly", assembly)
+            shader.setUniformf("u_eyeGlow", if (dormant) 0f else colossus.eyeGlow)
             shader.setUniformf("u_crownExposed", if (colossus.isCrownVulnerable) 1.0f else if (colossus.isTethered) 0.55f else 0.16f)
-            shader.setUniformf("u_colossusOrigin", colossus.position)
+            shader.setUniformf("u_colossusOrigin", if (collapsing) collapseOrigin else colossus.position)
             shader.setUniformf("u_corePos", colossus.corePos)
             shader.setUniformf("u_sanctuaryXZ", sanctuaryX, sanctuaryZ)
             shader.setUniformf("u_camPos", camera.position)
@@ -417,14 +437,14 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
             if (activeLedges > 0) draw(ledgeMesh, shader)
 
             // 2. Recessed blackened-iron infernal clockwork gears inside ribcage & joints
-            if (gearCount > 0 && colossus.assembly > 0.60f) {
-                val gearScale = ((colossus.assembly - 0.60f) / 0.36f).coerceIn(0f, 1f)
+            if (gearCount > 0 && assembly > 0.60f) {
+                val gearScale = ((assembly - 0.60f) / 0.36f).coerceIn(0f, 1f)
                 gearShader.bind()
                 gearShader.setUniformMatrix("u_projView", camera.combined)
-                gearShader.setUniformMatrix4fv("u_bones[0]", boneMatrices, 0, bones.size * 16)
+                gearShader.setUniformMatrix4fv("u_bones[0]", transforms, 0, bones.size * 16)
                 gearShader.setUniformf("u_time", time)
                 gearShader.setUniformf("u_gearScale", gearScale)
-                gearShader.setUniformf("u_eyeGlow", colossus.eyeGlow)
+                gearShader.setUniformf("u_eyeGlow", if (dormant) 0f else colossus.eyeGlow)
                 gearShader.setUniformf("u_stepInfo", colossus.stepOrigin.x, colossus.stepOrigin.y, colossus.stepOrigin.z, colossus.stepAge)
                 gearShader.setUniformf("u_stepStrength", colossus.stepStrength)
                 gearShader.setUniformf("u_camPos", camera.position)
@@ -580,6 +600,7 @@ uniform float u_stepStrength;
 uniform vec4 u_hitPos[${Colossus.MAX_HITS}];
 uniform vec4 u_hitDir[${Colossus.MAX_HITS}];
 uniform float u_assembly;
+uniform float u_collapseTime;
 uniform vec3 u_colossusOrigin;
 uniform vec3 u_corePos;
 uniform vec2 u_sanctuaryXZ;
@@ -695,7 +716,7 @@ void main() {
         }
     }
 
-    if (tumble > 0.002) {
+    if (tumble > 0.002 && u_collapseTime <= 0.0) {
         float tc = min(tumble, 1.45);
         rot = smallRot(tc * (h1 - 0.5) * 1.5, tc * (h2 - 0.5) * 1.5, tc * (h3 - 0.5) * 1.5) * rot;
     }
@@ -708,8 +729,33 @@ void main() {
     v_facetPos = boneRot * (rot * a_position);
     float buriedFactor = 0.0;
 
-    // 4. Scattered in the desert -> flying in to assemble around the core.
-    if (u_assembly < 0.999) {
+    if (u_collapseTime > 0.0) {
+        // A fracture wave travels down the body. Each instance follows one ballistic arc.
+        vec3 rel = worldCenter - u_colossusOrigin;
+        float age = max(0.0, u_collapseTime - 0.45 * h1 - 0.55 * clamp(1.0 - rel.y / 44.0, 0.0, 1.0));
+        vec2 dir = normalize(rel.xz + 9.0 * (vec2(h2, h3) - 0.5) + vec2(0.001));
+        float vy = 2.0 + 13.0 * h2;
+        float g = 27.0;
+        float hit = (vy + sqrt(vy * vy + 2.0 * g * max(0.0, rel.y))) / g;
+        float flight = min(age, hit);
+        float bounce = clamp(age - hit, 0.0, 0.42);
+        vec2 travel = dir * (2.5 + 13.0 * h3 * h3) * (flight + 0.32 * bounce);
+        // Leave the hero's landing spot clear of debris.
+        travel *= min(1.0, max(0.0, 46.0 - length(rel.xz)) / max(0.001, length(travel) + 2.0));
+        float y = worldCenter.y + flight * (vy - 0.5 * g * flight);
+        y += bounce * (0.42 - bounce) * (6.0 + 10.0 * h1);
+        float settle = smoothstep(hit, hit + 0.48, age);
+        float spin = flight + 0.48 * bounce;
+        mat3 tumbleRot = smallRot((h3 - 0.5) * 7.0 * spin, (h1 - 0.5) * 5.0 * spin, (h2 - 0.5) * 6.0 * spin);
+        // Keep only the pre-partitioned resting instances after the dust settles.
+        float size = mix(1.0, seed < $REST_FRACTION ? 0.85 : 0.0, settle);
+        vec3 center = vec3(worldCenter.x + travel.x, y - settle * u_cell * 0.18, worldCenter.z + travel.y);
+        world.xyz = center + tumbleRot * (world.xyz - worldCenter) * size + disp * (1.0 - smoothstep(0.0, 0.25, age));
+        worldFacetN = tumbleRot * worldFacetN;
+        worldMacroN = tumbleRot * worldMacroN;
+        v_facetPos = tumbleRot * v_facetPos;
+        buriedFactor = smoothstep(0.15, 1.4, age);
+    } else if (u_assembly < 0.999) {
         float boneId = a_inst0.w;
         float h4 = fract(sin(seed * 91.7 + boneId * 17.3 + bp.x * 1.13 + bp.z * 0.77) * 43758.5453);
         float h5 = fract(sin(seed * 173.3 + boneId * 31.7 + bp.y * 1.41) * 29712.1507);

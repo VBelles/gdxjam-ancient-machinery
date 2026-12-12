@@ -70,7 +70,8 @@ class ColossusAwake(
     private lateinit var fight: ColossusFight
     private lateinit var puzzle: PuzzleWorld
     private lateinit var decor: DecorField
-    private val coreNode = SceneNode()
+    private lateinit var coreNode: AltarSpirit
+    private var seal = 1f
     private val corePt = Vector3()
     private var eyeBurst = false
     private var bladeFreed = false
@@ -183,16 +184,7 @@ class ColossusAwake(
             add(rogue.worldEffectsRoot)
         }
 
-        val coreMat = StandardMaterial(
-            colorLinear = Colors.hexToLinear(0xffd29a),
-            emissiveLinear = Colors.hexToLinear(0xff8a2a),
-            emissiveIntensity = 3.2f,
-            roughness = 0.2f,
-            metalness = 0.1f,
-        )
-        coreNode.add(StandardNode(structures.track(PolyhedronBuilder.createOctahedronMesh(0.5f)), coreMat))
-        coreNode.add(LightNode(Colors.hexToLinear(0xff8a2a), 4.5f, 22f))
-        coreNode.visible = false
+        coreNode = AltarSpirit(structures)
         sceneRoot.add(coreNode)
         colossusRenderer = ColossusRenderer(colossus, displayOutput = true)
 
@@ -345,7 +337,7 @@ class ColossusAwake(
         }
         c.command("ending", "") {
             menu.close(); toFight()
-            colossus.assembly = 0f
+            colossusRenderer.captureCollapsePose()
             beginEnding()
             "ending"
         }
@@ -508,7 +500,7 @@ class ColossusAwake(
 
     /**
      * Awakening, after the old cinematic: hero close-up of the blade heaved out of the stone and hoisted overhead,
-     * the core leaving the cradle for the Colossus, then the titan assembling against the sun while the sanctuary
+     * the seal rising from the hilt toward the Colossus, then the titan assembling against the sun while the sanctuary
      * pieces fly up and become part of it. The fight starts right there.
      */
     private fun updateAwakening(dt: Float) {
@@ -541,10 +533,11 @@ class ColossusAwake(
             if (bladeFreed) {
                 val k = ((t - BLADE_FREE) / (PULL_END - BLADE_FREE)).coerceIn(0f, 1f)
                 val e = k * k * (3f - 2f * k)
-                corePt.set(puzzle.cradleCorePos).add(0f, e * 9.5f, -e * 3f)
+                corePt.set(al).add(0f, 4.65f + e * 8f, -e * 6f)
                 coreScale = 0.9f + e * 0.7f
             } else {
-                corePt.set(puzzle.cradleCorePos)
+                corePt.set(al).add(0f, 3.6f + heave * heave * 1.05f, 0f)
+                coreScale = 0.38f + heave * heave * 0.52f
             }
             coreFrom.set(corePt)
         } else if (t < FLIGHT_END) {
@@ -602,12 +595,7 @@ class ColossusAwake(
             }
         }
         colossus.corePos.set(corePt)
-        coreNode.position.set(corePt)
-        val pulse = 1f + 0.18f * sin(time * 9f)
-        val sc = coreScale * pulse
-        coreNode.scale.set(sc, sc, sc)
-        coreNode.rotY = time * 1.6f
-        coreNode.visible = bladeFreed && coreScale > 0.02f
+        coreNode.animate(corePt, time, coreScale, 0f)
         colossus.update(dt)
     }
 
@@ -679,6 +667,7 @@ class ColossusAwake(
         dormantColossus()
         hidePlayerFx()
         puzzle.resetAll()
+        seal = 1f
         setFightDecor(false)
         hasSword = false
         rogue.swordVisible = false
@@ -699,6 +688,7 @@ class ColossusAwake(
         puzzle.resetAll()
         setFightDecor(false)
         puzzle.solveAll()
+        seal = 0f
         hasSword = false
         rogue.swordVisible = false
         lockToggled = false
@@ -846,14 +836,7 @@ class ColossusAwake(
 
     /** After the collapse the camera stays put: a whole horde of Colossi walks in from the haze it is already
      *  looking at. Then the credits. */
-    private val fallenPos = Vector3()
-    private var fallenHeading = 0f
-    private var fallenAssembly = 0f
-
     private fun beginEnding() {
-        fallenPos.set(colossus.position)
-        fallenHeading = colossus.heading
-        fallenAssembly = colossus.assembly
         val eye = endingCamPos.set(camera.position)
         horizonDir.set(camera.direction.x, 0f, camera.direction.z).nor()
         stage = Stage.ENDING
@@ -890,33 +873,15 @@ class ColossusAwake(
         MathUtils.lerp(ENDING_FAR, ENDING_DIST, ((stageTime - ENDING_EMERGE) / (ENDING_ROLL - ENDING_EMERGE)).coerceIn(0f, 1f))
 
     /** The rubble of the Colossus just slain, still lying where it fell while the horde rises behind it. */
-    private fun renderFallen() = withFallen {
+    private fun renderFallen() {
         val haze = colossusRenderer.hazeMix
         val fog = colossusRenderer.fogAmount
         colossusRenderer.hazeMix = 0f
         colossusRenderer.fogAmount = 1f
         colossusRenderer.lowDetail = true
-        colossusRenderer.render(camera, time, 0f, 0f)
+        colossusRenderer.render(camera, time, 0f, 0f, ColossusFight.COLLAPSE_TIME, assembly = 0f)
         colossusRenderer.hazeMix = haze
         colossusRenderer.fogAmount = fog
-    }
-
-    /** Runs [block] with the Colossus posed as the rubble it left, then puts the walking horde leader back. */
-    private inline fun withFallen(block: () -> Unit) {
-        val heading = colossus.heading
-        val walking = colossus.walking
-        val pos = Vector3(colossus.position)
-        colossus.position.set(fallenPos)
-        colossus.heading = fallenHeading
-        colossus.assembly = fallenAssembly
-        colossus.walking = false
-        colossus.update(0f)
-        block()
-        colossus.assembly = 1f
-        colossus.walking = walking
-        colossus.heading = heading
-        colossus.position.set(pos)
-        colossus.update(0f)
     }
 
     /** 0 at the moment the Colossus falls, easing to 1 as the view settles into the far horizon haze. */
@@ -1094,6 +1059,11 @@ class ColossusAwake(
             Stage.PUZZLES -> {
                 puzzle.update(dt, time, controller, world)
                 fx.update(dt)
+                val target = if (puzzle.solved) 0f else 1f
+                seal += (target - seal).coerceIn(-dt * 1.35f, dt * 1.35f)
+                val lock = seal * seal * (3f - 2f * seal)
+                corePt.set(puzzle.altarPos).add(0f, 3.6f - 1.53f * lock, 0f)
+                coreNode.animate(corePt, time, 0.38f + 0.62f * lock, lock)
                 if (puzzle.solved) Settings.reachCheckpoint(2)
                 if (puzzle.solved != altarOpen) {
                     altarOpen = puzzle.solved
@@ -1106,7 +1076,9 @@ class ColossusAwake(
                 fx.update(dt)
             }
             Stage.FIGHT -> {
+                val beforeCollapse = fight.collapseU <= 0f
                 fight.update(dt, time)
+                if (beforeCollapse && fight.collapseU > 0f) colossusRenderer.captureCollapsePose()
                 fightSounds()
                 clampToArena()
                 hitStop = max(hitStop, fight.hitStop); fight.hitStop = 0f
@@ -1230,7 +1202,9 @@ class ColossusAwake(
         colossusRenderer.baseMist = if (stage == Stage.TITLE) BASE_MIST else 0f
         colossusRenderer.alpha = if (stage == Stage.ENDING) endingFade(0f) else 1f
         profiler?.beforeColossus()
-        if (bigColossus) colossusRenderer.render(camera, time, 0f, 0f)
+        val collapseTime = if (stage == Stage.FIGHT && fight.phase == ColossusFight.Phase.VICTORY)
+            fight.collapseU * ColossusFight.COLLAPSE_TIME else 0f
+        if (bigColossus) colossusRenderer.render(camera, time, 0f, 0f, collapseTime)
         else colossusRenderer.render(camera, time, PuzzleWorld.HUB_X, PuzzleWorld.SANCT_Z)
         if (stage == Stage.ENDING) {
             renderHorde()
@@ -1271,7 +1245,10 @@ class ColossusAwake(
                 tmpCamPos.set(al.x + sin(ang) * d, al.y + 2.35f + e * 0.45f, al.z + 0.45f + cos(ang) * d)
                 val hoist = ((u - 0.65f) / 0.35f).coerceIn(0f, 1f)
                 cineLook.set(al.x, al.y + 2.15f + hoist * 1.15f, al.z + 0.42f)
-                fov = 50f - e * 3f
+                val lift = smoothstep(BLADE_FREE, PULL_END, t)
+                tmpCamPos.lerp(tmpV.set(p.x + 3.2f, p.y + 1.9f, p.z + 7.2f), lift)
+                cineLook.lerp(tmpV.set(corePt.x, corePt.y - 3.4f, corePt.z), lift)
+                fov = 50f - e * 3f + 2f * lift
             }
             t < FLIGHT_END -> {
                 val u = ((t - PULL_END) / (FLIGHT_END - PULL_END)).coerceIn(0f, 1f)
@@ -1279,7 +1256,7 @@ class ColossusAwake(
                 tmpCamPos.set(p.x + 3.2f + e * 2.8f, p.y + 1.9f + e * 1.4f, p.z + 7.2f + e * 3.5f)
                 cineLook.set(corePt)
                 val hd = hypot(cineLook.x - tmpCamPos.x, cineLook.z - tmpCamPos.z)
-                cineLook.y = min(cineLook.y, tmpCamPos.y + hd * 0.32f)
+                cineLook.y = min(cineLook.y, tmpCamPos.y + hd * (0.43f - 0.11f * e))
                 fov = 49f + e * 11f
             }
             else -> {
@@ -1851,6 +1828,7 @@ class ColossusAwake(
     }
 
     override fun resize(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
         camera.viewportWidth = width.toFloat()
         camera.viewportHeight = height.toFloat()
         camera.update()

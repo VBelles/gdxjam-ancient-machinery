@@ -1,6 +1,7 @@
 package jam.colossusawake.game
 
 import com.badlogic.gdx.math.MathUtils
+import com.badlogic.gdx.math.Quaternion
 import com.badlogic.gdx.math.Vector3
 import jam.colossusawake.colossus.Colossus
 import jam.colossusawake.colossus.ColossusFightState
@@ -92,6 +93,7 @@ class ColossusFight(
     private val swarmSwing = IntArray(swarm.size) { -1 }
     private var swarmLock: PracticeEnemy? = null
     private var attackGap = 0f
+    private val dropRotation = Quaternion()
     private var harpoonDropT = 0f
     private var harpoonLanded = false
     private var interactQueued = false
@@ -158,6 +160,7 @@ class ColossusFight(
         colossus.update(0f)
         controller.place(playerStart.x, playerStart.y, playerStart.z, Math.PI.toFloat())
         fx.reset()
+        harpoon.useQuaternion = false
         harpoon.visible = false
         harpoon.scale.set(1f, 1f, 1f)
         harpoon.setCollidableSubtree(true)
@@ -212,6 +215,7 @@ class ColossusFight(
                 enter(Phase.VICTORY)
                 victoryLeapDone = false
                 landedAt = -1f
+                collapseU = 0f
             }
             "kneel", "reel" -> {
                 landHarpoon(controller.body.pos.x, controller.body.pos.z - 6f)
@@ -667,7 +671,7 @@ class ColossusFight(
 
     /** Leaps off the crown, lands hero-style facing the Colossus and watches it burst apart. */
     private fun updateVictory(dt: Float) {
-        if (landedAt < 0f) colossus.holdKneelingPose()
+        colossus.holdKneelingPose()
         if (!victoryLeapDone) {
             colossus.weakPointWorldPos(strikePoint)
             strikePoint.y -= 0.35f
@@ -683,14 +687,12 @@ class ColossusFight(
         }
         if (victoryLeapDone && landedAt < 0f) {
             leapU = ((phaseTime - leapStartAt) / LEAP_TIME).coerceIn(0f, 1f)
-            if (leapU > 0.65f) colossus.assembly = 1f - (leapU - 0.65f) / 0.35f * 0.08f
         }
         if (victoryLeapDone && landedAt < 0f && controller.justArrived) {
             landedAt = phaseTime
             Audio.play("player_land", 0.75f, pitch = 0.85f)
-            Audio.play("colossus_collapse", 0.96f, jitter = 0.03f)
-            Audio.play("assembly_rumble", 0.95f, pitch = 0.82f, jitter = 0f)
-            Audio.play("colossus_roar", 0.7f, pitch = 0.62f, jitter = 0f)
+            Audio.play("colossus_collapse", 0.88f, jitter = 0.03f)
+            Audio.play("assembly_rumble", 0.64f, pitch = 0.82f, jitter = 0f)
             Audio.music(Audio.Track.DORMANT)
             controller.place(leapLand.x, 0f, leapLand.z, atan2(colossus.position.x - leapLand.x, colossus.position.z - leapLand.z))
             rogue.heroLanding()
@@ -699,9 +701,11 @@ class ColossusFight(
             shake = max(shake, 0.45f)
         }
         if (landedAt >= 0f) {
+            if (collapseU < 0.1f && phaseTime - landedAt >= COLLAPSE_TIME * 0.1f) {
+                Audio.play("colossus_roar", 0.62f, pitch = 0.56f, jitter = 0f)
+            }
             collapseU = ((phaseTime - landedAt) / COLLAPSE_TIME).coerceIn(0f, 1f)
-            val e = collapseU * collapseU * (3f - 2f * collapseU)
-            colossus.assembly = 0.92f * (1f - e)
+            colossus.assembly = 1f - collapseU
             colossus.eyeGlow = (1f - collapseU * 2f).coerceIn(0f, 1f)
             victoryBurstTimer -= dt
             if (victoryBurstTimer <= 0f && collapseU < 0.92f) {
@@ -709,7 +713,7 @@ class ColossusFight(
                 colossus.weakPointWorldPos(crown)
                 tmpA.set(
                     colossus.position.x + MathUtils.random(-9f, 9f),
-                    MathUtils.random(4f, crown.y),
+                    MathUtils.lerp(MathUtils.random(4f, crown.y), 0.4f, min(1f, collapseU * 1.65f)),
                     colossus.position.z + MathUtils.random(-9f, 9f),
                 )
                 fx.burst(tmpA, MathUtils.random(5f, 10f), 0.9f, 0xffa040)
@@ -749,6 +753,7 @@ class ColossusFight(
             swarmState[i] = SwarmState.OFF
             swarm[i].root.visible = false
         }
+        harpoon.useQuaternion = false
         harpoon.visible = false
         harpoon.setCollidableSubtree(false)
         harpoon.scale.set(CARRIED_SCALE, CARRIED_SCALE, CARRIED_SCALE)
@@ -803,6 +808,7 @@ class ColossusFight(
         if (swarmState[CARRIER] == SwarmState.DEAD) {
             harpoon.visible = true
             harpoonDropFrom.set(harpoon.position)
+            dropRotation.set(harpoon.quaternion)
             harpoonDropT = 0f
             harpoonLanded = false
             enter(Phase.HARPOON)
@@ -813,13 +819,8 @@ class ColossusFight(
         val e = swarm[CARRIER]
         if (swarmState[CARRIER] == SwarmState.OFF) return
         harpoon.visible = e.root.visible
-        val yaw = e.root.rotY
-        harpoon.position.set(
-            e.root.position.x - sin(yaw) * CARRY_BACK,
-            e.root.position.y + CARRY_HEIGHT + e.bob,
-            e.root.position.z - cos(yaw) * CARRY_BACK,
-        )
-        harpoon.rotY = yaw + Math.PI.toFloat()
+        e.alignRelic(harpoon)
+        harpoon.rotY = e.root.rotY + MathUtils.PI
     }
 
     private fun swarmBusy(): Boolean = swarm.indices.any {
@@ -1029,6 +1030,7 @@ class ColossusFight(
     }
 
     private fun landHarpoon(x: Float, z: Float) {
+        harpoon.useQuaternion = false
         harpoon.position.set(x, 0f, z)
         harpoon.scale.set(1f, 1f, 1f)
         harpoon.visible = true
@@ -1059,6 +1061,10 @@ class ColossusFight(
         while (diff > Math.PI) diff -= MathUtils.PI2
         while (diff < -Math.PI) diff += MathUtils.PI2
         harpoon.rotY += diff * (1f - exp(-3f * dt))
+        harpoon.useQuaternion = !harpoonLanded
+        if (!harpoonLanded) {
+            harpoon.quaternion.setFromAxisRad(Vector3.Y, harpoon.rotY).slerp(dropRotation, 1f - harpoonDropT)
+        }
 
         updateStomps(dt)
         updateSwarmEnemies(dt)
@@ -1156,8 +1162,6 @@ class ColossusFight(
         const val ATTACK_GAP = 2.4f
         const val SWARM_FLIGHT = 1.9f
         const val CARRIED_SCALE = 0.42f
-        const val CARRY_HEIGHT = 0.55f
-        const val CARRY_BACK = 0.5f
         const val HARPOON_DROP_TIME = 0.6f
         const val HARPOON_TIP_FWD = 1.6f
         const val HARPOON_TIP_Y = 1.5f

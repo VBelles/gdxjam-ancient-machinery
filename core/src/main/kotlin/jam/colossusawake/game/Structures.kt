@@ -973,46 +973,6 @@ class Structures : Disposable {
         val nockMesh = track(PolyhedronBuilder.createOctahedronMesh(0.08f))
         carriage.add(StandardNode(nockMesh, solarMat).apply { position.set(pNock) })
 
-        val spearGrp = SceneNode().apply {
-            position.set(0f, 0.22f, 0f)
-            basePos = Vector3(0f, 0.22f, 0f)
-            explodeVec = Vector3(0f, 0.45f, 0.75f)
-        }
-        carriage.add(spearGrp)
-
-        val shaftMesh = track(PolyhedronBuilder.createCylinderMesh(0.055f, 0.045f, 2.20f, 6))
-        val shaftMat = StandardMaterial(Colors.hexToLinear(0x5c4838), roughness = 0.75f, metalness = 0.0f)
-        spearGrp.add(
-            StandardNode(shaftMesh, shaftMat, castShadow = true).apply {
-                rotX = (PI * 0.5).toFloat()
-                position.set(0f, 0f, 0.38f)
-            },
-        )
-
-        val spearTipMesh = track(PolyhedronBuilder.createConeMesh(0.16f, 0.56f, 4))
-        spearGrp.add(
-            StandardNode(spearTipMesh, solarMat).apply {
-                rotX = (PI * 0.5).toFloat()
-                rotY = (PI * 0.25).toFloat()
-                position.set(0f, 0f, 1.66f)
-            },
-        )
-
-        val barbMesh = track(PolyhedronBuilder.createBoxMesh(0.28f, 0.05f, 0.14f))
-        for (s in floatArrayOf(-1f, 1f)) {
-            spearGrp.add(
-                StandardNode(barbMesh, solarMat).apply {
-                    position.set(s * 0.14f, 0f, 1.42f)
-                    rotY = s * -0.45f
-                },
-            )
-        }
-
-        val aimBeam = createLaserBeam(4.5f, 0xffaa22, 0xfff6d6, 0.026f).apply {
-            position.set(0f, 0.22f, 1.88f)
-        }
-        carriage.add(aimBeam)
-
         turretGrp.markSubtree(laserTurret = true)
 
         val harpoonLight = LightNode(Colors.hexToLinear(0xffaa2b), 2.4f, 7.5f).apply {
@@ -1024,7 +984,7 @@ class Structures : Disposable {
             AnimatedLaser(
                 turretGrp = turretGrp,
                 crystal = null,
-                outBeams = listOf(aimBeam),
+                outBeams = emptyList(),
                 inBeam = null,
                 laserGlowMat = solarMat,
                 laserLight = harpoonLight,

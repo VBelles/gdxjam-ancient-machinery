@@ -149,7 +149,6 @@ class PuzzleWorld(private val structures: Structures, private val fx: FightFx) {
 
     var swordPulled = false
         private set
-    val cradleCorePos = Vector3()
     private var cradleCore: SceneNode? = null
     private var time = 0f
 
@@ -232,7 +231,6 @@ class PuzzleWorld(private val structures: Structures, private val fx: FightFx) {
         val a = area(0, 0, Array(13) { "............." }, null)
         cradle = Cradle(a.gx(6), a.gz(6), 0, mech("core_cradle", a.gx(6), a.gz(6), 0, 0f)).also { put(it) }
         cradleCore = structures.lastCradleCore
-        cradleCorePos.set(wx(a.gx(6)), baseY + CRADLE_CORE_Y, wz(a.gz(6)))
         altar = Altar(a.gx(6), a.gz(9), 0, mech("sword_altar", a.gx(6), a.gz(9), 0, PI.toFloat())).also { put(it) }
         swordNode = structures.altarSword ?: error("altar sword")
         link(cradle, altar, listOf(a.gx(6) to a.gz(6), a.gx(6) to a.gz(9)), 1.7f, 2.4f)
@@ -1415,7 +1413,6 @@ class PuzzleWorld(private val structures: Structures, private val fx: FightFx) {
         const val BEAM_PULSE_SPEED = 7f
         const val PROMPT_RANGE = 9f
         const val SWORD_BASE_Y = 1.06f
-        const val CRADLE_CORE_Y = 2.32f
         const val ALTAR_DAIS_Y = 1.10f
         const val SANCT_Z = 92f
         const val SPAWN_BACK = 38f
