@@ -689,6 +689,39 @@ object PolyhedronBuilder {
         return buildNonIndexedMesh(verts)
     }
 
+    /** Three streams, one per puzzle wing, braid together above the crystal. */
+    fun createBeaconStreams(): Mesh {
+        val verts = ArrayList<Float>()
+        for (arm in 0..2) {
+            var left = Vector3()
+            var right = Vector3()
+            for (j in 0..80) {
+                val u = j / 80f
+                val phase = arm * MathUtils.PI2 / 3f
+                val angle = phase + 12f * u + 0.24f * sin(18f * u + phase)
+                val radius = 0.18f + 1.15f * sin(MathUtils.PI * u) + 0.31f * sin(13f * u)
+                val y = 16f * u
+                val w = 0.115f * sin(MathUtils.PI * u) * (1f + 0.5f * sin(21f * u + phase))
+                val a = Vector3(radius * cos(angle - w), y, radius * sin(angle - w))
+                val b = Vector3(radius * cos(angle + w), y, radius * sin(angle + w))
+                if (j > 0) {
+                    appendFlatTri(verts, left, right, a)
+                    appendFlatTri(verts, right, b, a)
+                }
+                left = a
+                right = b
+                if (j % 3 == 1) {
+                    val r = radius + 0.4f + 0.7f * sin(j * 7.3f + phase)
+                    val x = r * cos(angle)
+                    val z = r * sin(angle)
+                    appendFlatTri(verts, Vector3(x - 0.045f, y, z), Vector3(x + 0.045f, y, z),
+                        Vector3(x, y + 0.21f + 0.14f * cos(phase + j), z + 0.04f))
+                }
+            }
+        }
+        return buildNonIndexedMesh(verts)
+    }
+
     /** Tapered strands and detached sparks share one mesh per winding direction. */
     fun createSealStrands(hand: Float): Mesh {
         val verts = ArrayList<Float>()

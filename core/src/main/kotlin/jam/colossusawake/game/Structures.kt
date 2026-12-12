@@ -890,26 +890,55 @@ class Structures : Disposable {
             group.add(b)
             beams.add(b)
         }
-        val skyBeacon = createLaserBeam(4.2f, 0x36efff, 0xffffff, 0.055f).apply {
-            position.set(0f, 2.32f, 0f)
-            rotX = -(PI * 0.5).toFloat()
+        val skyBeacon = SceneNode().apply {
+            position.y = 2.32f
+            visible = false
         }
         group.add(skyBeacon)
+        fun column(base: Float, top: Float, color: Int, opacity: Float) {
+            val mesh = track(PolyhedronBuilder.createCylinderMesh(top, base, 96f, 10))
+            skyBeacon.add(BasicNode(mesh, BasicMaterial(Colors.hexToLinear(color), opacity)).apply { position.y = 48f })
+        }
+        column(0.17f, 0.045f, 0xf2ffff, 1f)
+        column(0.39f, 0.11f, 0x36efff, 0.52f)
+        column(0.86f, 0.17f, 0x25cfff, 0.14f)
+        val streams = StandardNode(track(PolyhedronBuilder.createBeaconStreams()),
+            StandardMaterial(Colors.hexToLinear(0x64fcff), Colors.hexToLinear(0x32eaff), 2.1f,
+                opacity = 0.76f, doubleSided = true))
+        skyBeacon.add(streams)
+        val waveMat = BasicMaterial(Colors.hexToLinear(0x94ffff), doubleSided = true)
+        val wave = BasicNode(track(PolyhedronBuilder.createTorusMesh(1f, 0.026f, 4, 40)), waveMat)
+        wave.rotX = MathUtils.PI * 0.5f
+        skyBeacon.add(wave)
+        var charge = 0f
 
         val cradleLight = LightNode(Colors.hexToLinear(0x36efff), 2.8f, 10.0f).apply {
             position.set(0f, 2.4f, 0.4f)
         }
         group.add(cradleLight)
 
-        animUpdaters.add { _, t, pulse, mechActive ->
-            core.rotY = t * (if (mechActive) 1.8f else 0.35f)
+        animUpdaters.add { dt, t, pulse, mechActive ->
+            val active = mechActive && core.visible
+            charge = if (active) min(1f, charge + dt * 1.55f) else 0f
+            val surge = sin(charge * MathUtils.PI)
+            core.rotY += dt * (0.35f + 1.45f * charge)
             core.position.y = 2.32f + sin(t * 2.2f) * 0.08f
-            orbitRing.rotX = t * (if (mechActive) 1.3f else 0.25f)
+            orbitRing.rotX += dt * (0.25f + 1.05f * charge)
             orbitRing.rotY = t * 0.9f
-            for (b in beams) b.visible = mechActive
-            skyBeacon.visible = mechActive
-            coreMat.emissiveIntensity = if (mechActive) 2.3f * pulse else 0.25f
-            cradleLight.intensity = if (mechActive) 2.8f * pulse else 0.2f
+            for (b in beams) b.visible = active
+            skyBeacon.visible = active
+            if (active) {
+                val width = 0.9f + 0.13f * pulse + 0.85f * surge
+                skyBeacon.scale.set(width, charge * charge, width)
+                streams.rotY = -t * 2.2f
+                val u = (t * 0.56f) % 1f
+                val radius = 0.52f + 1.5f * u
+                wave.scale.set(radius, radius, 1f)
+                wave.position.y = 9f * u
+                waveMat.opacity = 0.65f * sin(u * MathUtils.PI)
+            }
+            coreMat.emissiveIntensity = if (active) 3f * pulse + 3f * surge else 0.25f
+            cradleLight.intensity = if (active) 3.5f * pulse + 5f * surge else 0.2f
         }
         return group
     }
