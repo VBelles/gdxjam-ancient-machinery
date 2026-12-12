@@ -549,7 +549,7 @@ class Menu(private val ui: Ui, private val host: Host, private val touch: Boolea
 
     companion object {
         val CREDITS = listOf(
-            "# COLOSSUS AWAKE", "", "Made for libGDX Jam #39, December 2026", "Theme: Colossus Awake", "", "",
+            "# COLOSSUS AWAKE", "", "Made for libGDX Jam #39, December 2026", "Theme: Ancient Machinery", "", "",
             "## DESIGN, CODE AND ART", "Vicent Bellés", "", "",
             "## BUILT WITH", "libGDX  ·  LWJGL 3  ·  gdx-teavm  ·  Kotlin", "", "",
             "## CONTROL ICONS", "Input Prompts  by  Kenney  (CC0)", "", "",
