@@ -1,17 +1,20 @@
 package jam.colossusawake.game
 
 import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.graphics.Camera
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.Mesh
 import com.badlogic.gdx.graphics.VertexAttribute
-import com.badlogic.gdx.math.Vector3
+import com.badlogic.gdx.math.collision.BoundingBox
 import com.badlogic.gdx.utils.Disposable
 import jam.colossusawake.render.shader
 import jam.colossusawake.world.Terrain
+import kotlin.math.sqrt
 
 /** Endless desert terrain: a camera-centred grid displaced by [Terrain.height] and lit like the rest of the scene. */
-class InfiniteGround : Disposable {
-    private val mesh = buildGrid()
+class InfiniteGround(private val stretch: Float) : Disposable {
+    private val tiles = Array(TILES * TILES) { BoundingBox().inf() }
+    private val mesh = buildGrid(stretch, tiles)
     private val program = shader(VERTEX, FRAGMENT)
 
     /** Shockwave ripples: (x, z, radius, amplitude) for up to [FightFx.MAX_WAVES] waves. */
@@ -19,31 +22,42 @@ class InfiniteGround : Disposable {
     val wake = FloatArray(4)
     val ripples = FloatArray(FightFx.MAX_WAVES * 4)
 
-    /** Stretch the outer grid towards the horizon, keeping the valley walls finely sampled. */
-    var stretch = 0f
     var paving = 0f
 
     /** Scales the distance used for fog, so the far sand can match a Colossus drawn with thinner haze. */
     var fogScale = 1f
 
-    fun render(ctx: RenderContext, projView: com.badlogic.gdx.math.Matrix4, camPos: Vector3) {
+    fun render(ctx: RenderContext, camera: Camera) {
+        val camPos = camera.position
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)
         Gdx.gl.glDepthMask(true)
         Gdx.gl.glDisable(GL20.GL_BLEND)
         Gdx.gl.glEnable(GL20.GL_CULL_FACE)
         Gdx.gl.glCullFace(GL20.GL_BACK)
         program.bind()
-        ctx.bindLandscape(program, projView, camPos, fogScale)
+        ctx.bindLandscape(program, camera.combined, camPos, fogScale)
         ctx.sandTexture.bind(0)
         program.setUniformi("u_sandTex", 0)
         program.setUniformf("u_origin", camPos.x, camPos.z)
-        program.setUniformf("u_stretch", stretch)
         program.setUniformf("u_court", PuzzleWorld.HUB_X, PuzzleWorld.SANCT_Z, PuzzleWorld.CELL, paving)
         program.setUniformf("u_hazeEnd", 210f * (1f + stretch))
         program.setUniform4fv("u_waves", ripples, 0, ripples.size)
         program.setUniform4fv("u_stomp", stomp, 0, 4)
         program.setUniform4fv("u_wake", wake, 0, 4)
-        mesh.render(program, GL20.GL_TRIANGLES)
+
+        // The procedural height field stays between -9 and 69 metres. Include
+        // overlapping waves and the charge wake, and submit adjacent tiles together.
+        mesh.bind(program)
+        var start = 0
+        for (i in tiles.indices) {
+            val b = tiles[i]
+            if (camera.frustum.boundsInFrustum(camPos.x + b.centerX, 30f, camPos.z + b.centerZ,
+                    b.width * 0.5f, 46f, b.depth * 0.5f)) continue
+            if (i > start) mesh.render(program, GL20.GL_TRIANGLES, start * INDICES, (i - start) * INDICES, false)
+            start = i + 1
+        }
+        if (start < tiles.size) mesh.render(program, GL20.GL_TRIANGLES, start * INDICES, (tiles.size - start) * INDICES, false)
+        mesh.unbind(program)
     }
 
     override fun dispose() {
@@ -55,25 +69,41 @@ class InfiniteGround : Disposable {
         const val CELLS = 220
         const val STEP = 2f
 
-        fun buildGrid(): Mesh {
+        const val TILES = 10
+        const val TILE = CELLS / TILES
+        const val INDICES = TILE * TILE * 6
+
+        fun buildGrid(stretch: Float, tiles: Array<BoundingBox>): Mesh {
             val side = CELLS + 1
             val half = CELLS * STEP * 0.5f
             val verts = FloatArray(side * side * 3)
             var v = 0
             for (z in 0 until side) for (x in 0 until side) {
-                verts[v++] = x * STEP - half
+                // The camera translates the grid but never changes its radial spacing.
+                val dx = x * STEP - half
+                val dz = z * STEP - half
+                val r = sqrt(dx * dx + dz * dz) / half
+                val t = (r / 0.70f).coerceIn(0f, 1f)
+                val outer = ((r - 0.70f) / 0.30f).coerceAtLeast(0f)
+                val scale = 1f + stretch * (0.30f * t * t * (3f - 2f * t) + 0.70f * outer * outer)
+                verts[v++] = dx * scale
                 verts[v++] = 0f
-                verts[v++] = z * STEP - half
+                verts[v++] = dz * scale
             }
             val idx = ShortArray(CELLS * CELLS * 6)
             var i = 0
-            for (z in 0 until CELLS) for (x in 0 until CELLS) {
-                val a = (z * side + x).toShort()
-                val b = (a + 1).toShort()
-                val c = ((z + 1) * side + x).toShort()
-                val d = (c + 1).toShort()
-                idx[i++] = a; idx[i++] = c; idx[i++] = b
-                idx[i++] = b; idx[i++] = c; idx[i++] = d
+            for (tile in tiles.indices) {
+                val x0 = (tile % TILES) * TILE
+                val z0 = (tile / TILES) * TILE
+                for (z in z0..z0 + TILE) for (x in x0..x0 + TILE) {
+                    val a = z * side + x
+                    tiles[tile].ext(verts[a * 3], 0f, verts[a * 3 + 2])
+                    if (x == x0 + TILE || z == z0 + TILE) continue
+                    val b = (a + 1).toShort()
+                    val c = (a + side).toShort()
+                    idx[i++] = a.toShort(); idx[i++] = c; idx[i++] = b
+                    idx[i++] = b; idx[i++] = c; idx[i++] = (a + side + 1).toShort()
+                }
             }
             return Mesh(true, side * side, idx.size, VertexAttribute.Position()).apply {
                 setVertices(verts)
@@ -87,7 +117,6 @@ uniform mat4 u_projView;
 uniform vec2 u_origin;
 uniform vec4 u_waves[4];
 uniform vec4 u_wake;
-uniform float u_stretch;
 out vec3 v_worldPos;
 out vec3 v_worldNormal;
 out float v_ripple;
@@ -116,11 +145,7 @@ float wakeHeight(vec2 xz) {
 float groundHeight(vec2 xz) { return terrainHeight(xz) + ripple(xz) + wakeHeight(xz); }
 
 void main() {
-    float r = length(a_position.xz) / ${CELLS * STEP * 0.5f};
-    // Reserve the steep part of the stretch for the last rings, past the valley rim.
-    float outer = max(0.0, (r - 0.70) / 0.30);
-    float stretch = 0.30 * smoothstep(0.0, 0.70, r) + 0.70 * outer * outer;
-    vec2 xz = a_position.xz * (1.0 + u_stretch * stretch) + u_origin;
+    vec2 xz = a_position.xz + u_origin;
     // Filter the normal over a wider footprint as the stretched grid gets coarser.
     float e = mix(0.8, 14.0, smoothstep(70.0, 250.0, length(xz - u_origin)));
     float hl = groundHeight(xz - vec2(e, 0.0));

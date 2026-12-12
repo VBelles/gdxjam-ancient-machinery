@@ -635,8 +635,14 @@ void main() {
 }
 """
 
-    const val STONE_BATCH_SIZE = 5
     const val STONE_STRIDE = 4 + PolyhedronBuilder.MAX_SHADER_PLANES
+    // WebGL2 devices vary widely in fragment uniform capacity. Reserve 64 vec4s
+    // for lights, shadow maps and surface controls. Keep the original desktop budget.
+    val STONE_BATCH_SIZE = if (Gdx.app.type == com.badlogic.gdx.Application.ApplicationType.WebGL) {
+        val limit = com.badlogic.gdx.utils.BufferUtils.newIntBuffer(1)
+        Gdx.gl.glGetIntegerv(GL20.GL_MAX_FRAGMENT_UNIFORM_VECTORS, limit)
+        ((limit.get(0) - 64) / STONE_STRIDE).coerceIn(5, 12)
+    } else 5
     const val STONE_VERTEX = """
 in vec4 a_position;
 flat out int v_stone;

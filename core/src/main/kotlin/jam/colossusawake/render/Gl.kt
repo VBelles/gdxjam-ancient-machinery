@@ -233,27 +233,18 @@ fun jaggedBasaltMesh(subdivide: Boolean = true): Mesh {
     }
     for (n in smoothNormals) n.nor()
 
-    val verts = FloatArray(triCount * 3 * 6)
-    val idx = ShortArray(triCount * 3)
-    val mixedN = Vector3()
+    // Keep the 42 (or 12) shared corners. The shader recovers the flat part of
+    // the normal per fragment, so adjacent facets can reuse transformed vertices.
+    val verts = FloatArray(vertsList.size * 6)
+    val idx = ShortArray(subFaces.size) { subFaces[it].toShort() }
     var v = 0
-    for (f in 0 until triCount) {
-        val i0 = subFaces[f * 3]; val i1 = subFaces[f * 3 + 1]; val i2 = subFaces[f * 3 + 2]
-        e1.set(vertsList[i1]).sub(vertsList[i0])
-        e2.set(vertsList[i2]).sub(vertsList[i0])
-        fn.set(e1).crs(e2).nor()
-        for (vi in intArrayOf(i0, i1, i2)) {
-            val p = vertsList[vi]
-            // Crisp chiseled basalt cleavage (65% flat facet + 35% smooth)
-            mixedN.set(smoothNormals[vi]).scl(0.35f).mulAdd(fn, 0.65f).nor()
-            verts[v++] = p.x; verts[v++] = p.y; verts[v++] = p.z
-            verts[v++] = mixedN.x; verts[v++] = mixedN.y; verts[v++] = mixedN.z
-        }
-        idx[f * 3] = (f * 3).toShort()
-        idx[f * 3 + 1] = (f * 3 + 1).toShort()
-        idx[f * 3 + 2] = (f * 3 + 2).toShort()
+    for (i in vertsList.indices) {
+        val p = vertsList[i]
+        val n = smoothNormals[i]
+        verts[v++] = p.x; verts[v++] = p.y; verts[v++] = p.z
+        verts[v++] = n.x; verts[v++] = n.y; verts[v++] = n.z
     }
-    return Mesh(true, triCount * 3, idx.size, VertexAttribute.Position(), VertexAttribute.Normal()).apply {
+    return Mesh(true, vertsList.size, idx.size, VertexAttribute.Position(), VertexAttribute.Normal()).apply {
         setVertices(verts)
         setIndices(idx)
     }

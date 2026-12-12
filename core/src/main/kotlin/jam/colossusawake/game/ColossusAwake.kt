@@ -154,7 +154,7 @@ class ColossusAwake(
         structures = Structures()
         rogue = RogueCharacter()
         fx = FightFx()
-        ground = InfiniteGround()
+        ground = InfiniteGround(HORIZON_STRETCH)
         bloom = Bloom()
         sky = SkyRenderer(displayOutput = true)
         mountains = DistantMountains()
@@ -1184,14 +1184,13 @@ class ColossusAwake(
 
         fx.updateGround(ground)
         val hb = horizonBlend()
-        ground.stretch = HORIZON_STRETCH
         ground.fogScale = MathUtils.lerp(PLAY_GROUND_FOG, HORIZON_GROUND_FOG, hb)
         ground.paving = when (stage) {
             Stage.PUZZLES -> 1f
             Stage.AWAKENING -> 1f - smoothstep(0.05f, 0.45f, colossus.assembly)
             else -> 0f
         }
-        ground.render(renderCtx, camera.combined, camera.position)
+        ground.render(renderCtx, camera)
         sky.render(camera, time)
         mountains.render(camera)
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST)

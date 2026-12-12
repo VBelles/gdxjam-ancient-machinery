@@ -229,11 +229,11 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
         if (activeLedges > 0) ledgeMesh.setInstanceData(ledgeData, 0, activeLedges * FLOATS)
     }
 
-    /** Cull the expensive high-detail body by bone. During assembly the stones fly far
+    /** Cull the assembled body by bone. During assembly the stones fly far
      * outside their bone bounds, so that pass must always use the complete mesh. */
     private fun colorRocks(camera: Camera): Mesh? {
         if (activeRocks == 0) return null
-        if (lowDetail || colossus.assembly < 1f) return rockMesh
+        if (colossus.assembly < 1f) return rockMesh
 
         // Conservative bounds for facet size, jitter, breathing and shader displacement.
         var padding = 2.5f * colossus.cell + 0.2f
@@ -249,6 +249,9 @@ class ColossusRenderer(private val colossus: Colossus, displayOutput: Boolean = 
             if (boneBounds.inView(camera, padding)) mask = mask or bit
         }
         if (mask == 0) return null
+        // The coarse mesh is cheap enough to avoid rebuilding partial instance
+        // buffers, but it can still be skipped entirely when looking away.
+        if (lowDetail) return rockMeshFar
         return visibleRocks.select { i ->
             val bone = rockData[i + 3].toInt()
             mask and (1 shl bone) != 0 && camera.frustum.sphereInFrustum(centerOfRock(i), padding)
@@ -554,7 +557,8 @@ out vec3 v_local;
 out float v_energy;
 out float v_ridge;
 out float v_buried;
-flat out vec3 v_mat;
+flat out vec4 v_mat;
+out vec3 v_facetPos;
 
 ${Terrain.GLSL_HEIGHT}
 
@@ -663,6 +667,9 @@ void main() {
     vec3 localPos = a_inst0.xyz + jitter + rot * (a_position * scale);
     vec4 world = bone * vec4(localPos, 1.0);
     vec3 worldFacetN = normalize(boneRot * (rot * a_normal));
+    // Use the unscaled offset so the face normal follows the original rotation
+    // even on stretched rocks. Local coordinates avoid cancellation far from the origin.
+    v_facetPos = boneRot * (rot * a_position);
     float buriedFactor = 0.0;
 
     // 4. Scattered in the desert -> flying in to assemble around the core.
@@ -745,15 +752,14 @@ void main() {
         vec3 pieceOffset = boneRot * (jitter + rot * (a_position * scale * restScale));
         world.xyz = curCenter + scatterRot * pieceOffset + disp * ease;
         worldFacetN = normalize(scatterRot * worldFacetN);
-        worldMacroN = normalize(mix(worldFacetN, worldMacroN, ease));
+        v_facetPos = scatterRot * v_facetPos;
         // Keep flying desert stones natural weathered rock (no red magma glow during assembly).
         buriedFactor = restAmt;
     } else {
         world.xyz += disp;
     }
 
-    // Blend the facet normal with the smooth body normal so the whole figure is lit as one shape.
-    v_normal = normalize(mix(worldFacetN, worldMacroN, isRock ? 0.58 : 0.14));
+    v_normal = worldFacetN;
     v_macroN = worldMacroN;
     v_world = world.xyz;
     v_bonePos = a_inst0.xyz + a_position * u_cell * 0.45;
@@ -761,7 +767,7 @@ void main() {
     v_energy = energy;
     v_ridge = ridge;
     v_buried = buriedFactor;
-    v_mat = a_inst1.xyz;
+    v_mat = a_inst1;
     gl_Position = u_projView * world;
 }
 """
@@ -775,7 +781,8 @@ in vec3 v_local;
 in float v_energy;
 in float v_ridge;
 in float v_buried;
-flat in vec3 v_mat;
+flat in vec4 v_mat;
+in vec3 v_facetPos;
 uniform vec3 u_camPos;
 uniform vec3 u_lightDir;
 uniform vec3 u_fog;
@@ -806,8 +813,14 @@ float snoise(vec2 p) {
 }
 
 void main() {
+    vec3 facet = cross(dFdx(v_facetPos), dFdy(v_facetPos));
     vec3 n = normalize(v_normal);
-    vec3 macroN = normalize(v_macroN);
+    bool rock = v_mat.w > 0.5;
+    if (rock && dot(facet, facet) > 0.0) {
+        n = normalize(mix(n, normalize(facet), 0.65));
+    }
+    vec3 macroN = normalize(mix(v_macroN, n, v_buried));
+    n = normalize(mix(n, macroN, rock ? 0.58 : 0.14));
     vec3 toCam = u_camPos - v_world;
     float camDist = length(toCam);
     vec3 viewDir = toCam / max(camDist, 0.0001);
