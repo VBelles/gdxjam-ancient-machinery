@@ -1,9 +1,11 @@
 package jam.colossusawake.game
 
+import com.badlogic.gdx.Application
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.audio.Music
 import com.badlogic.gdx.audio.Sound
 import com.badlogic.gdx.math.MathUtils
+import com.badlogic.gdx.utils.TimeUtils
 import kotlin.math.max
 import kotlin.math.min
 
@@ -18,6 +20,7 @@ object Audio {
     }
 
     private val sounds = HashMap<String, Sound>()
+    private val lastEffect = HashMap<String, Long>()
     private val tracks = HashMap<Track, Music>()
     private val muffledTracks = HashMap<Track, Music>()
     private var muffleMix = 0f
@@ -57,8 +60,7 @@ object Audio {
         hum = loadMusic("amb_beam_hum.mp3", true)
         glow = loadMusic("amb_sword_glow.mp3", true)
         dreadLoop = loadMusic("amb_dread.mp3", true)
-        listOfNotNull(wind, hum, glow, dreadLoop).forEach(::safePlay)
-        Gdx.app.log("audio", "${sounds.size}/${SOUNDS.size} sounds, ${tracks.size + listOfNotNull(wind, hum, glow, dreadLoop).size}/7 loops")
+        Gdx.app.log("audio", "${sounds.size}/${SOUNDS.size} sounds, ${tracks.size + listOfNotNull(wind, hum, glow, dreadLoop).size}/${Track.entries.size + 4} loops")
     }
 
     private fun loadMusic(file: String, looping: Boolean): Music? = runCatching {
@@ -71,7 +73,8 @@ object Audio {
     fun unlock() {
         if (unlocked) return
         unlocked = true
-        for (m in listOfNotNull(wind, hum, glow, dreadLoop, active)) if (!m.isPlaying) safePlay(m)
+        for (m in audibleLoops) if (!m.isPlaying) safePlay(m)
+        active?.let { if (!it.isPlaying) safePlay(it) }
     }
 
     fun toggleMute() {
@@ -85,6 +88,14 @@ object Audio {
         val v = volume.coerceIn(0f, 1f) * sfxGain
         if (v <= 0.01f) return
         val s = sounds[name] ?: return
+        // Several enemies can land or shatter together, especially after a slow frame.
+        // Avoid summing near-identical waveforms and creating a burst of Web Audio nodes.
+        if (Gdx.app.type == Application.ApplicationType.WebGL) {
+            val now = TimeUtils.millis()
+            val previous = lastEffect[name]
+            if (previous != null && now - previous in 0L..34L) return
+            lastEffect[name] = now
+        }
         try { s.play(v, (pitch + MathUtils.random(-jitter, jitter)).coerceIn(0.5f, 2f), 0f) } catch (_: Throwable) {}
     }
 
@@ -98,7 +109,13 @@ object Audio {
         try {
             when {
                 v <= 0.005f -> if (id != null) { s.stop(id); loops.remove(name) }
-                id == null -> s.loop(v, pitch, 0f).let { if (it != -1L) loops[name] = it }
+                // TeaVM's three-argument loop uses volume as pan and ignores pitch.
+                id == null -> s.loop(v).let {
+                    if (it != -1L) {
+                        loops[name] = it
+                        s.setPitch(it, pitch)
+                    }
+                }
                 else -> { s.setVolume(id, v); s.setPitch(id, pitch) }
             }
         } catch (_: Throwable) {}
@@ -150,6 +167,19 @@ object Audio {
         try { s.play(v, MathUtils.random(0.9f, 1.08f), MathUtils.random(-0.7f, 0.7f)) } catch (_: Throwable) {}
     }
 
+    // Track requests ourselves so asynchronous browser startup cannot queue play() every frame.
+    private val audibleLoops = mutableSetOf<Music>()
+
+    private fun ambientLoop(track: Music?, volume: Float) {
+        if (track == null) return
+        if (volume <= 0.001f) {
+            if (audibleLoops.remove(track)) track.pause()
+            return
+        }
+        track.volume = volume
+        if (audibleLoops.add(track)) safePlay(track)
+    }
+
     fun update(dt: Float, altitude: Float, beam: Float, sword: Float) {
         ambienceTick(dt)
         val gain = musicGain
@@ -176,11 +206,11 @@ object Audio {
         windVol = approach(windVol, 0.16f + 0.24f * (altitude / 55f).coerceIn(0f, 1f), dt * 2.5f)
         humVol = approach(humVol, beam.coerceIn(0f, 1f) * 0.4f, dt * 4f)
         glowVol = approach(glowVol, sword.coerceIn(0f, 1f) * 0.3f, dt * 3.2f)
-        wind?.volume = windVol * sfxGain
-        hum?.volume = humVol * sfxGain
-        glow?.volume = glowVol * sfxGain
+        ambientLoop(wind, windVol * sfxGain)
+        ambientLoop(hum, humVol * sfxGain)
+        ambientLoop(glow, glowVol * sfxGain)
         dreadVol = approach(dreadVol, if (dread) DREAD_VOL else 0f, dt * (if (dread) 0.45f else 1.4f))
-        dreadLoop?.volume = dreadVol * sfxGain
+        ambientLoop(dreadLoop, dreadVol * sfxGain)
     }
 
     private fun approach(v: Float, target: Float, k: Float) = v + (target - v) * min(1f, k)
@@ -196,6 +226,9 @@ object Audio {
         muffledTracks.values.forEach { it.dispose() }
         muffledTracks.clear()
         listOfNotNull(wind, hum, glow, dreadLoop).forEach { it.dispose() }
+        lastEffect.clear()
+        audibleLoops.clear()
+        unlocked = false
         sounds.clear()
         tracks.clear()
         wind = null; hum = null; glow = null; dreadLoop = null; active = null; fading = null; activeTrack = null

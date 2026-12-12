@@ -52,8 +52,14 @@ class Bloom : Disposable {
     }
 
     private fun ensure() {
-        val bw = (Gdx.graphics.backBufferWidth * renderScale).toInt().coerceAtLeast(1)
-        val bh = (Gdx.graphics.backBufferHeight * renderScale).toInt().coerceAtLeast(1)
+        val width = Gdx.graphics.backBufferWidth.coerceAtLeast(1)
+        val height = Gdx.graphics.backBufferHeight.coerceAtLeast(1)
+        // Apply quality relative to a 720p pixel budget on web. Keep the HUD at native resolution.
+        val scale = if (Gdx.app.type == com.badlogic.gdx.Application.ApplicationType.WebGL) {
+            renderScale * kotlin.math.sqrt(1280.0 * 720 / width / height).coerceAtMost(1.0)
+        } else renderScale.toDouble()
+        val bw = (width * scale).toInt().coerceAtLeast(1)
+        val bh = (height * scale).toInt().coerceAtLeast(1)
         if (scene != null && bw == w && bh == h) return
         disposeBuffers()
         w = bw
@@ -121,20 +127,22 @@ class Bloom : Disposable {
             quad.render(rayShader, GL20.GL_TRIANGLES)
         }
         r.end()
-        b.begin()
-        r.colorBufferTexture.bind(0)
-        blur.bind()
-        blur.setUniformi("u_tex", 0)
-        blur.setUniformf("u_dir", tx * 1.05f, 0f)
-        quad.render(blur, GL20.GL_TRIANGLES)
-        b.end()
-        r.begin()
-        b.colorBufferTexture.bind(0)
-        blur.bind()
-        blur.setUniformi("u_tex", 0)
-        blur.setUniformf("u_dir", 0f, ty * 1.05f)
-        quad.render(blur, GL20.GL_TRIANGLES)
-        r.end()
+        if (rayStrength > 0.005f) {
+            b.begin()
+            r.colorBufferTexture.bind(0)
+            blur.bind()
+            blur.setUniformi("u_tex", 0)
+            blur.setUniformf("u_dir", tx * 1.05f, 0f)
+            quad.render(blur, GL20.GL_TRIANGLES)
+            b.end()
+            r.begin()
+            b.colorBufferTexture.bind(0)
+            blur.bind()
+            blur.setUniformi("u_tex", 0)
+            blur.setUniformf("u_dir", 0f, ty * 1.05f)
+            quad.render(blur, GL20.GL_TRIANGLES)
+            r.end()
+        }
 
         Gdx.gl.glViewport(0, 0, Gdx.graphics.backBufferWidth, Gdx.graphics.backBufferHeight)
         s.colorBufferTexture.bind(0)
